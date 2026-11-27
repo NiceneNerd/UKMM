@@ -452,7 +452,7 @@ pub fn main(ipc: Receiver<uk_app::host::oneclick::IpcMessage>) -> Result<(), efr
                     IconData {
                         height: 256,
                         width:  256,
-                        rgba:   image::load_from_memory(include_bytes!("../assets/ukmm.png"))
+                        rgba:   image::load_from_memory(include_bytes!("../../assets/ukmm.png"))
                             .unwrap()
                             .to_rgba8()
                             .into_vec(),

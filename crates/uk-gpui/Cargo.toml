@@ -1,0 +1,32 @@
+[package]
+name = "uk-gpui"
+edition = "2024"
+version.workspace = true
+
+[dependencies]
+anyhow_ext = { workspace = true }
+dirs2 = { workspace = true }
+flume = { workspace = true }
+fs-err = { workspace = true }
+gpui-kit = { workspace = true }
+log = { workspace = true }
+parking_lot = { workspace = true }
+rfd = { workspace = true }
+rustc-hash = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+strfmt = { workspace = true }
+tempfile = "3.3"
+tracing = "0.1.44"
+tracing-subscriber = { version = "0.3.20", features = ["env-filter"] }
+uk-app = { path = "../uk-app" }
+uk-fonts = { path = "../uk-fonts" }
+uk-localization = { path = "../uk-localization" }
+
+[dev-dependencies]
+# The headless UI test harness: real components in a real window, driven by
+# synthetic clicks.
+gpui-kit = { workspace = true, features = ["test-support"] }
+image = { version = "0.25.10", default-features = false, features = ["png"] }
+serde_yaml = { workspace = true }
+zip = { workspace = true }

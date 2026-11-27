@@ -93,22 +93,63 @@ impl Session {
 
     /// Enqueues a blocking command and returns its job id: while it runs,
     /// [`Snapshot::busy`] is set and the frontend should show a busy state.
-    /// If the worker has shut down the command is silently dropped.
+    ///
+    /// If the worker has shut down, the failure is emitted as a failed
+    /// [`Event::JobDone`] so event-driven clients do not wait forever. Frontends
+    /// that can keep a submission open should use [`Session::try_dispatch`].
     pub fn dispatch(&self, cmd: Command) -> JobId {
-        self.dispatch_inner(cmd, false)
+        let (job, result) = self.dispatch_inner(cmd, false);
+        if let Err(error) = result {
+            self.report_dispatch_failure(job, error);
+        }
+        job
+    }
+
+    /// Enqueues a blocking command and reports worker admission synchronously.
+    pub fn try_dispatch(&self, cmd: Command) -> std::result::Result<JobId, AppError> {
+        let (job, result) = self.dispatch_inner(cmd, false);
+        result.map(|()| job)
     }
 
     /// Enqueues a background command (e.g. a startup update check): it runs
     /// like any other job — events, revision bumps, `JobDone` — but never
     /// sets [`Snapshot::busy`], so the frontend stays interactive.
     pub fn dispatch_background(&self, cmd: Command) -> JobId {
-        self.dispatch_inner(cmd, true)
+        let (job, result) = self.dispatch_inner(cmd, true);
+        if let Err(error) = result {
+            self.report_dispatch_failure(job, error);
+        }
+        job
     }
 
-    fn dispatch_inner(&self, cmd: Command, background: bool) -> JobId {
+    /// Enqueues a background command and reports worker admission synchronously.
+    pub fn try_dispatch_background(&self, cmd: Command) -> std::result::Result<JobId, AppError> {
+        let (job, result) = self.dispatch_inner(cmd, true);
+        result.map(|()| job)
+    }
+
+    fn dispatch_inner(
+        &self,
+        cmd: Command,
+        background: bool,
+    ) -> (JobId, std::result::Result<(), AppError>) {
         let job = JobId(self.next_job.fetch_add(1, Ordering::Relaxed));
-        let _ = self.tx.send((job, cmd, background));
-        job
+        let result = self
+            .tx
+            .send((job, cmd, background))
+            .map_err(|_| AppError::WorkerUnavailable);
+        (job, result)
+    }
+
+    /// Reports a command that could not be admitted to the worker.
+    fn report_dispatch_failure(&self, job: JobId, error: AppError) {
+        for sender in self.subscribers.read().iter() {
+            let _ = sender.send(Event::Error(error.clone()));
+            let _ = sender.send(Event::JobDone {
+                job,
+                result: Err(error.clone()),
+            });
+        }
     }
 }
 
@@ -154,7 +195,11 @@ impl State {
 
     fn run(mut self, rx: flume::Receiver<(JobId, Command, bool)>) {
         while let Ok((job, cmd, background)) = rx.recv() {
-            self.emit(Event::JobStarted(job));
+            if background {
+                self.emit(Event::BackgroundJobStarted(job));
+            } else {
+                self.emit(Event::JobStarted(job));
+            }
             if !background {
                 self.busy = Some(job);
             }

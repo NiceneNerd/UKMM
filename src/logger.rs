@@ -1,7 +1,7 @@
 use std::{
     fmt::Write,
     ops::Deref,
-    path::{Path, PathBuf},
+    path::PathBuf,
     sync::{Arc, LazyLock, OnceLock},
 };
 
@@ -22,7 +22,7 @@ pub static LOGGER: LazyLock<Logger> = LazyLock::new(|| {
 });
 
 pub fn init() {
-    if let Ok(_) = log::set_logger(LOGGER.deref()) {
+    if log::set_logger(LOGGER.deref()).is_ok() {
         log::set_max_level(log::LevelFilter::max());
         LOGGER.set_file(Settings::config_dir().join("log.txt"));
     }
@@ -65,10 +65,6 @@ impl Logger {
             std::fs::remove_file(&file).unwrap();
         }
         self.file.set(file).unwrap_or(());
-    }
-
-    pub fn log_path(&self) -> Option<&Path> {
-        self.file.get().map(|f| f.as_path())
     }
 
     pub fn get_progress(&self) -> Option<String> {

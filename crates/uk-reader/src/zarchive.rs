@@ -28,13 +28,10 @@ impl ZArchive {
             Ok(Ok(archive)) => Ok(Arc::new(archive)),
             Ok(Err(err)) => Err(err),
             Err(_) => {
-                Err(ROMError::Any(
-                    anyhow::anyhow!(
-                        "Failed to open ZArchive at {}. The archive may be invalid or unreadable.",
-                        path.display()
-                    )
-                    .into(),
-                ))
+                Err(ROMError::Any(anyhow::anyhow!(
+                    "Failed to open ZArchive at {}. The archive may be invalid or unreadable.",
+                    path.display()
+                )))
             }
         }
     }
@@ -48,13 +45,13 @@ impl ZArchive {
         for dir in archive.iter()? {
             if dir.name().starts_with("0005000") && dir.name().ends_with("v0") {
                 content_dir = Some(Path::new(dir.name()).join("content"));
-                log::debug!("Found content folder in ZArchive at {:?}", &content_dir);
+                log::debug!("Found content folder in ZArchive at {:?}", content_dir);
             } else if dir.name().starts_with("0005000") && dir.name().ends_with("v208") {
                 update_dir = Some(Path::new(dir.name()).join("content"));
-                log::debug!("Found update folder in ZArchive at {:?}", &update_dir);
+                log::debug!("Found update folder in ZArchive at {:?}", update_dir);
             } else if dir.name().starts_with("0005000") && dir.name().ends_with("v80") {
                 aoc_dir = Some(Path::new(dir.name()).join("content/0010"));
-                log::debug!("Found DLC folder in ZArchive at {:?}", &aoc_dir);
+                log::debug!("Found DLC folder in ZArchive at {:?}", aoc_dir);
             }
         }
         Ok(Self {

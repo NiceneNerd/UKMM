@@ -47,9 +47,21 @@ jobs:
           ~/.cargo/registry
           ~/.cargo/git
           ./target
-    - name: Install GTK (Linux)
+    - name: Install frontend system dependencies (Linux)
       if: matrix.platform == 'ubuntu-latest'
-      run: sudo apt update && sudo apt install libgtk-3-dev
+      run: |
+        sudo apt update
+        sudo apt install -y \
+          libgtk-3-dev \
+          libfontconfig-dev \
+          libwayland-dev \
+          libxkbcommon-x11-dev \
+          libx11-xcb-dev \
+          libssl-dev \
+          libzstd-dev \
+          libasound2-dev \
+          libvulkan1 \
+          mesa-vulkan-drivers
     - name: Install NASM (Windows)
       if: matrix.platform == 'windows-latest'
       uses: ilammy/setup-nasm@v1
@@ -59,10 +71,19 @@ jobs:
         toolchain: nightly
     - name: Build
       run: cargo +nightly build
+    - name: Build both frontends
+      run: cargo +nightly build --all-features --all-targets
     - name: Run `uk-content` tests
       run: cargo +nightly test --package uk-content
     - name: Run `uk-app` tests
       run: cargo +nightly test --package uk-app
+    - name: Run `uk-gpui` unit tests
+      run: cargo +nightly test --package uk-gpui --lib -- --test-threads=1
+    - name: Run `uk-gpui` frontend tests
+      if: matrix.platform == 'ubuntu-latest'
+      run: cargo +nightly test --package uk-gpui --all-targets -- --test-threads=1
+    - name: Run root IPC and startup tests
+      run: cargo +nightly test --all-features --lib -- --test-threads=1
     - name: Run CLI smoke test
       run: cargo +nightly test --test cli
     - name: Run `uk-cli` command-coverage test
@@ -70,16 +91,16 @@ jobs:
     - name: Check `uk-app` has no GUI dependencies
       run: |
         set -o pipefail
-        if cargo tree -p uk-app | grep -Eq 'egui|eframe|rfd|winit'; then
-          echo "::error::uk-app must not depend on GUI crates (egui/eframe/rfd/winit)"
-          cargo tree -p uk-app | grep -E 'egui|eframe|rfd|winit'
+        if cargo tree -p uk-app | grep -Eq 'egui|eframe|rfd|winit|gpui'; then
+          echo "::error::uk-app must not depend on GUI crates (egui/eframe/rfd/winit/gpui)"
+          cargo tree -p uk-app | grep -E 'egui|eframe|rfd|winit|gpui'
           exit 1
         fi
     - name: Check `uk-cli` has no GUI dependencies
       run: |
         set -o pipefail
-        if cargo tree -p uk-cli | grep -Eq 'egui|eframe|rfd|winit|uk-ui'; then
-          echo "::error::uk-cli must be a toolkit-free frontend (no egui/eframe/rfd/winit/uk-ui)"
-          cargo tree -p uk-cli | grep -E 'egui|eframe|rfd|winit|uk-ui'
+        if cargo tree -p uk-cli | grep -Eq 'egui|eframe|rfd|winit|gpui|uk-ui'; then
+          echo "::error::uk-cli must be a toolkit-free frontend (no egui/eframe/rfd/winit/gpui/uk-ui)"
+          cargo tree -p uk-cli | grep -E 'egui|eframe|rfd|winit|gpui|uk-ui'
           exit 1
         fi

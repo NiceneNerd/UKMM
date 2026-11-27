@@ -15,7 +15,7 @@ use super::App;
 /// or editing an installed mod's picks (from the snapshot).
 pub enum OptionsModal {
     Install {
-        prompt: OptionsPrompt,
+        prompt: Box<OptionsPrompt>,
         picks:  Vec<ModOption>,
     },
     Edit {

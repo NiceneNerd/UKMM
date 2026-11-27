@@ -1,0 +1,7 @@
+[package]
+name = "uk-fonts"
+edition = "2024"
+version.workspace = true
+
+[dependencies]
+include-flate = { workspace = true }

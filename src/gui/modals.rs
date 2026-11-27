@@ -148,12 +148,19 @@ impl App {
                         });
                     });
                     ui.add_space(8.);
-                    if let Some(context) = err.chain().find_map(|e| {
+                    let context = err.chain().find_map(|e| {
                         e.downcast_ref::<uk_app::model::UKError>()
                             .and_then(|e| e.context_data())
-                    }) {
+                            .map(|context| format!("{context:#?}"))
+                            .or_else(|| {
+                                e.downcast_ref::<uk_app::error::AppError>()
+                                    .and_then(|e| e.context_data())
+                                    .map(|context| format!("{context:#?}"))
+                            })
+                    });
+                    if let Some(context) = context {
                         egui::CollapsingHeader::new("Error_Context".localize()).show(ui, |ui| {
-                            ui.label(format!("{:#?}", context));
+                            ui.label(context);
                         });
                     }
                     ui.add_space(8.);
@@ -175,7 +182,7 @@ impl App {
                                 if ui.button("Generic_Copy".localize()).clicked() {
                                     ui.output_mut(|o| {
                                         o.commands
-                                            .push(OutputCommand::CopyText(format!("{:?}", &err)))
+                                            .push(OutputCommand::CopyText(format!("{:?}", err)))
                                     });
                                 }
                                 ui.shrink_width_to_current();
@@ -244,15 +251,13 @@ impl App {
                                         egui::Button::new("Generic_OK".localize()),
                                     )
                                     .clicked()
+                                    && let Some(name) = self.new_profile.take()
                                 {
-                                    if let Some(name) = self.new_profile.take() {
-                                        match ProfileName::parse(&name) {
-                                            Ok(profile) => {
-                                                self.session
-                                                    .dispatch(Command::CreateProfile(profile));
-                                            }
-                                            Err(e) => self.error = Some(e),
+                                    match ProfileName::parse(&name) {
+                                        Ok(profile) => {
+                                            self.session.dispatch(Command::CreateProfile(profile));
                                         }
+                                        Err(e) => self.error = Some(e),
                                     }
                                 }
                                 if ui.button("Generic_Close".localize()).clicked() {

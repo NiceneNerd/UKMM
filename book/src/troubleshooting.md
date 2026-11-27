@@ -19,6 +19,16 @@ Here are the most general rules for troubleshooting:
 
 Solutions to some known problems follow:
 
+## No window opens on Linux
+
+The primary `ukmm` frontend requires Vulkan on Linux. If the application exits
+without opening a window, check the terminal output for a Vulkan initialization
+error and make sure a Vulkan loader and driver are installed.
+
+Release archives include `ukmm-legacy`, an EGUI/OpenGL frontend that does not
+require Vulkan. Run it directly as the fallback; it uses the same UKMM
+configuration and mod folders.
+
 ## The UI is scaled badly and unusable.
 
 This happens on some systems, *particularly Steam Deck*, for unknown reasons,

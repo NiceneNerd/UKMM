@@ -131,6 +131,14 @@
                                 Source='$(var.CargoTargetBinDir)\ukmm.exe'
                                 KeyPath='yes'/>
                         </Component>
+                        <Component Id='binary1' Guid='*'>
+                            <File
+                                Id='exe1'
+                                Name='ukmm-legacy.exe'
+                                DiskId='1'
+                                Source='$(var.CargoTargetBinDir)\ukmm-legacy.exe'
+                                KeyPath='yes'/>
+                        </Component>
                     </Directory>
                 </Directory>
             </Directory>
@@ -164,6 +172,7 @@
             <!--<ComponentRef Id='License'/>-->
 
             <ComponentRef Id='binary0'/>
+            <ComponentRef Id='binary1'/>
             <ComponentRef Id="ApplicationShortcut" />
 
             <Feature

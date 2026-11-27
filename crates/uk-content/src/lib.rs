@@ -24,7 +24,7 @@ pub mod tips;
 pub mod util;
 pub mod worldmgr;
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub enum ContextData {
     Parameter(roead::aamp::Parameter),
     List(roead::aamp::ParameterList),

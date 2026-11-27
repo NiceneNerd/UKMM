@@ -607,7 +607,7 @@ impl Mergeable for Physics {
             rigid_contact_info: if let Some((self_info, other_info)) = self
                 .rigid_contact_info
                 .as_ref()
-                .and_then(|i| other.rigid_contact_info.as_ref().map(|oi| (i, oi)))
+                .zip(other.rigid_contact_info.as_ref())
                 .filter(|(si, oi)| si != oi)
             {
                 Some(self_info.diff(other_info))
@@ -619,7 +619,7 @@ impl Mergeable for Physics {
             rigid_body_set: if let Some((self_body, other_body)) = self
                 .rigid_body_set
                 .as_ref()
-                .and_then(|b| other.rigid_body_set.as_ref().map(|ob| (b, ob)))
+                .zip(other.rigid_body_set.as_ref())
                 .filter(|(sb, ob)| sb != ob)
             {
                 Some(util::simple_index_diff(self_body, other_body))
@@ -631,7 +631,7 @@ impl Mergeable for Physics {
             character_controller: if let Some((self_controller, other_controller)) = self
                 .character_controller
                 .as_ref()
-                .and_then(|c| other.character_controller.as_ref().map(|oc| (c, oc)))
+                .zip(other.character_controller.as_ref())
                 .filter(|(sc, oc)| sc != oc)
             {
                 Some(self_controller.diff(other_controller))
@@ -643,7 +643,7 @@ impl Mergeable for Physics {
             cloth: if let Some((self_cloth, other_cloth)) = self
                 .cloth
                 .as_ref()
-                .and_then(|c| other.cloth.as_ref().map(|oc| (c, oc)))
+                .zip(other.cloth.as_ref())
                 .filter(|(sc, oc)| sc != oc)
             {
                 Some(self_cloth.diff(other_cloth))

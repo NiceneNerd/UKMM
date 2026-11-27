@@ -63,7 +63,10 @@ pub enum Event {
         files:   usize,
     },
     ProfilesChanged,
+    /// A foreground command started and owns the session's busy state.
     JobStarted(JobId),
+    /// A background command started without taking the session's busy state.
+    BackgroundJobStarted(JobId),
     Progress {
         job:     JobId,
         message: String,

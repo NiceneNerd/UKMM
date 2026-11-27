@@ -6,7 +6,7 @@ authors = ["Caleb Smith <c.smith@tuta.io>", "Ginger Chody <chodness@gmail.com>"]
 edition = "2024"
 license = "GPL-3.0-or-later"
 version = { workspace = true }
-rust-version = "1.88"
+rust-version = "1.92"
 
 [package.metadata.wix]
 upgrade-guid = "0EC50392-193E-4A2B-9322-3CF045D8FCAE"
@@ -17,11 +17,26 @@ name = "U-King Mod Manager"
 product-name = "U-King Mod Manager"
 product-icon = "assets/ukmm.ico"
 
+[features]
+default = ["gui-egui"]
+gui-egui = [
+    "dep:astrolabe",
+    "dep:eframe",
+    "dep:egui-notify",
+    "dep:egui_commonmark",
+    "dep:egui_logger",
+    "dep:image",
+    "dep:rfd",
+    "dep:strfmt",
+    "dep:uk-ui",
+]
+gui-gpui = ["dep:uk-gpui"]
+
 [dependencies]
 anyhow = { workspace = true }
 anyhow_ext = { workspace = true }
 dirs2 = { workspace = true }
-eframe = { workspace = true, features = ["glow", "x11", "wayland"] }
+eframe = { workspace = true, features = ["glow", "x11", "wayland"], optional = true }
 env_logger = { workspace = true }
 flume = { workspace = true }
 fs-err = { workspace = true }
@@ -29,29 +44,39 @@ fs-err = { workspace = true }
 log = { workspace = true }
 parking_lot = { workspace = true, features = ["serde"] }
 #rayon = { workspace = true }
-rfd = { workspace = true }
+rfd = { workspace = true, optional = true }
 rustc-hash = { workspace = true }
 serde = { workspace = true, features = ["derive", "rc"] }
 serde_json = { workspace = true }
 serde_yaml = { workspace = true }
 smartstring = { workspace = true, features = ["serde"] }
-strfmt = { workspace = true }
+strfmt = { workspace = true, optional = true }
+tempfile = "3.3"
 zip = { workspace = true, default-features = false, features = ["deflate"] }
 
-astrolabe = "0.5.4"
-egui_commonmark = { version = "0.22.0", features = ["svg"] }
-egui-notify = "0.21.0"
-egui_logger = "0.9.3"
-image = { version = "0.25.10", features = ["jpeg", "png"] }
+astrolabe = { version = "0.5.4", optional = true }
+egui_commonmark = { version = "0.22.0", features = ["svg"], optional = true }
+egui-notify = { version = "0.21.0", optional = true }
+egui_logger = { version = "0.9.3", optional = true }
+image = { version = "0.25.10", features = ["jpeg", "png"], optional = true }
 mimalloc = { version = "0.1.52", default-features = false }
 rustls = "0.23.46"
 uk-app = { path = "crates/uk-app" }
-uk-localization = { path = "crates/uk-localization" }
-uk-ui = { path = "crates/uk-ui" }
 uk-cli = { path = "crates/uk-cli" }
+uk-gpui = { path = "crates/uk-gpui", optional = true }
+uk-localization = { path = "crates/uk-localization" }
+uk-ui = { path = "crates/uk-ui", optional = true }
+
+[[bin]]
+name = "ukmm"
+path = "src/main.rs"
+
+[[bin]]
+name = "ukmm-legacy"
+path = "src/bin/ukmm-legacy.rs"
+required-features = ["gui-egui"]
 
 [dev-dependencies]
-tempfile = "3.3"
 uk-content = { path = "crates/uk-content" }
 uk-reader = { path = "crates/uk-reader" }
 
@@ -70,6 +95,8 @@ members = [
     "crates/uk-cli",
     "crates/uk-content",
     "crates/uk-content-derive",
+    "crates/uk-fonts",
+    "crates/uk-gpui",
     "crates/uk-localization",
     "crates/uk-manager",
     "crates/uk-mod",
@@ -89,8 +116,10 @@ dirs2 = "3.0.1"
 eframe = { version = "0.33.3", default-features = false }
 env_logger = "0.11.11"
 flume = "0.12.0"
+fontdb = "0.16.0"
 fs-err = "3.3.1"
 glob = "0.3.3"
+gpui-kit = "=0.10.0"
 include-flate = "0.3.3"
 indexmap = { version = "2.14.0", features = ["serde"] }
 join_str = "0.1.0"
@@ -127,6 +156,8 @@ zstd = { version = "0.13.3", features = ["experimental"] }
 allow-dirty = ["ci", "msi"]
 # The preferred cargo-dist version to use in CI (Cargo.toml SemVer syntax)
 cargo-dist-version = "0.31.0"
+# Release builds must contain the Vulkan GPUI frontend and the OpenGL fallback.
+features = ["gui-gpui", "gui-egui"]
 # CI backends to support
 ci = "github"
 # The installers to generate for each app

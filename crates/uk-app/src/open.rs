@@ -12,7 +12,7 @@ use crate::sniff::{is_probably_a_bnp, is_probably_a_mod_and_has_meta};
 /// Result of opening an arbitrary path as a mod.
 #[derive(Debug)]
 pub enum Opened {
-    Mod(Mod),
+    Mod(Box<Mod>),
     /// A legacy-format mod that carries no metadata. Call [`open_mod`] again
     /// with the `Meta` the user supplies.
     NeedsMeta(PathBuf),
@@ -26,7 +26,7 @@ pub fn open_mod(core: &Manager, path: &Path, meta: Option<Meta>) -> Result<Opene
         return open_converted(mod_);
     }
     let err = match ModReader::open_peek(path, vec![]) {
-        Ok(reader) => return Ok(Opened::Mod(Mod::from_reader(reader))),
+        Ok(reader) => return Ok(Opened::Mod(Box::new(Mod::from_reader(reader)))),
         Err(err) => err,
     };
     log::warn!("Could not open mod, let's find out why");
@@ -59,7 +59,7 @@ pub fn open_mod(core: &Manager, path: &Path, meta: Option<Meta>) -> Result<Opene
 fn open_converted(path: impl AsRef<Path>) -> Result<Opened> {
     ModReader::open_peek(path, vec![])
         .context("Failed to open converted mod")
-        .map(|reader| Opened::Mod(Mod::from_reader(reader)))
+        .map(|reader| Opened::Mod(Box::new(Mod::from_reader(reader))))
 }
 
 #[cfg(test)]

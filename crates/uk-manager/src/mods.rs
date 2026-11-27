@@ -195,7 +195,7 @@ impl Profile {
         }
     }
 
-    pub fn validate(&mut self, all_mods: &HashMap<String, Mod>) -> () {
+    pub fn validate(&mut self, all_mods: &HashMap<String, Mod>) {
         let mut mods = self.mods.write();
         let mut mods_by_invalid_hash = HashMap::<usize, Mod>::default();
         mods.retain(|h, m| {
@@ -388,7 +388,7 @@ impl Manager {
         let profiles = settings
             .read()
             .profiles()
-            .filter_map(|profile| {
+            .map(|profile| {
                 let profile_path = path.join(profile.as_str()).join("profile.yml");
                 let data = fs::read_to_string(&profile_path)
                     .with_context(|| {
@@ -408,11 +408,11 @@ impl Manager {
                 match data {
                     Ok(mut p) => {
                         p.validate(&all_mods);
-                        Some((profile, p))
+                        (profile, p)
                     }
                     Err(e) => {
                         log::warn!("Using empty profile {profile}: {e:?}");
-                        Some((profile, Profile::default()))
+                        (profile, Profile::default())
                     }
                 }
             })
@@ -433,7 +433,7 @@ impl Manager {
             serde_yaml::to_string(self.profile().deref())?,
         )?;
         log::info!("Saved profile data");
-        log::debug!("{:#?}", &self.profile());
+        log::debug!("{:#?}", self.profile());
         Ok(())
     }
 

@@ -199,7 +199,7 @@ impl State {
     ) -> Result<()> {
         match open_mod(&self.core, path, meta)? {
             Opened::Mod(mod_) => {
-                let inspection = match self.classify(mod_, replace) {
+                let inspection = match self.classify(*mod_, replace) {
                     Classified::Ready(candidate) => Inspection::Ready(candidate),
                     Classified::NeedsOptions(prompt) => Inspection::NeedsOptions(prompt),
                     Classified::WrongPlatform { mod_is, current } => {
@@ -373,7 +373,7 @@ impl State {
     fn install_path(&mut self, path: &Path, replace: Option<ModId>) -> Result<()> {
         match open_mod(&self.core, path, None)? {
             Opened::Mod(mod_) => {
-                match self.classify(mod_, replace) {
+                match self.classify(*mod_, replace) {
                     Classified::Ready(candidate) => self.install(candidate),
                     Classified::NeedsOptions(prompt) => {
                         let defaults = prompt.defaults().to_vec();

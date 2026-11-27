@@ -348,12 +348,13 @@ impl Settings {
             Err(e) => {
                 log::error!("Failed to read settings file:\n{}", e);
                 log::info!("Loading default settings instead");
-                let mut settings = Settings::default();
-                settings.storage_dir = path
-                    .parent()
-                    .map(|p| p.join("data"))
-                    .unwrap_or_else(default_storage);
-                settings
+                Settings {
+                    storage_dir: path
+                        .parent()
+                        .map(|p| p.join("data"))
+                        .unwrap_or_else(default_storage),
+                    ..Default::default()
+                }
             }
         };
         settings.file_path = path.to_path_buf();

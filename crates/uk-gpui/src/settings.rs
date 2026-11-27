@@ -1,0 +1,1749 @@
+//! The Settings panel.
+//!
+//! The panel edits a frontend-owned [`SettingsDraft`]. The domain session
+//! validates and saves that draft through [`Command::SaveSettings`], so the
+//! panel never mutates the core settings directly.
+
+use std::{
+    path::{Path, PathBuf},
+    sync::Arc,
+};
+
+use gpui_kit::{
+    AnyElement, AnyWindowHandle, ClickEvent, Context, ElementId, Entity, EventEmitter, Focusable,
+    Hsla, IntoElement, Render, SharedString, Subscription, Task, TestSupportExt, Window,
+    base::Selectable,
+    component::{
+        Disableable, WindowExt,
+        button::{Button, ButtonVariants},
+        input::{Input, InputEvent, InputState},
+        popover::Popover,
+        theme::Theme,
+    },
+    div,
+    prelude::*,
+    px,
+};
+use rustc_hash::FxHashMap;
+use uk_app::{
+    Command, Session,
+    model::{DeployLayout, DeployMethod, Language, Platform},
+    settings::{DumpDraft, PlatformDraft, SettingsDraft},
+};
+use uk_localization::LocLang;
+
+use crate::{
+    design,
+    language::LanguagePicker,
+    localization::{Localizer, format_message},
+    session::{SessionView, dispatch_command, submit_deferred_command},
+};
+
+/// The Settings panel's frontend state.
+pub struct SettingsUi {
+    /// The shared session view and busy state.
+    view: Entity<SessionView>,
+    /// The localized strings shared with the workbench.
+    localizer: Entity<Localizer>,
+    /// The domain session.
+    session: Arc<Session>,
+    /// The interface-language picker shared with the root toolbar.
+    language: Entity<LanguagePicker>,
+    /// The editable copy of the core settings.
+    draft: SettingsDraft,
+    /// The page shown in the sidebar navigation.
+    page: SettingsPage,
+    /// The interface font scale.
+    font_scale: f32,
+    /// The editable UI-scale stepper's input.
+    scale_input: Entity<InputState>,
+    /// Whether the interface-language dropdown is open.
+    language_menu_open: bool,
+    /// The window that owns the Settings panel.
+    window_handle: AnyWindowHandle,
+    /// Editable path controls, keyed by the draft field they update.
+    path_inputs: FxHashMap<PickerTarget, Entity<InputState>>,
+    /// Whether the path controls must be refreshed from the draft.
+    pending_path_sync: bool,
+    /// Keeps native picker tasks alive.
+    _tasks: Vec<Task<()>>,
+    /// Keeps the panel synchronized with the language and localized strings.
+    _observers: Vec<Subscription>,
+}
+
+/// The pages of the Settings window's sidebar navigation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum SettingsPage {
+    /// Application-wide options.
+    General,
+    /// The Wii U platform configuration.
+    WiiU,
+    /// The Switch platform configuration.
+    Switch,
+}
+
+/// Frontend-only changes requested by the Settings panel.
+#[derive(Debug, Clone, Copy)]
+pub enum SettingsUiEvent {
+    /// The interface font scale changed.
+    FontScale(f32),
+}
+
+impl SettingsUi {
+    /// Builds the Settings panel state.
+    pub fn new(
+        view: Entity<SessionView>,
+        localizer: Entity<Localizer>,
+        session: Arc<Session>,
+        language: Entity<LanguagePicker>,
+        font_scale: f32,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let draft = draft_from_settings(&session);
+        let language_observer = cx.observe(&language, |_, _, cx| cx.notify());
+        let localizer_observer = cx.observe(&localizer, |_, _, cx| cx.notify());
+        let mut observers = vec![language_observer, localizer_observer];
+        let scale_input = cx.new(|cx| {
+            InputState::new(window, cx).default_value(format!("{:.1}", font_scale.clamp(0.1, 2.0)))
+        });
+        let scale_subscription = cx.subscribe(&scale_input, |this, input, event, cx| {
+            if !matches!(event, InputEvent::Change) {
+                return;
+            }
+            let Ok(scale) = input.read(cx).value().trim().parse::<f32>() else {
+                return;
+            };
+            this.set_font_scale(scale, cx);
+        });
+        observers.push(scale_subscription);
+        let mut path_inputs = FxHashMap::default();
+        for target in PickerTarget::ALL {
+            let value = path_text(&draft, target);
+            let input = cx.new(|cx| InputState::new(window, cx).default_value(value));
+            let subscribed = input.clone();
+            let subscription = cx.subscribe(&input, move |this, _, event, cx| {
+                if !matches!(event, InputEvent::Change) {
+                    return;
+                }
+                let value = subscribed.read(cx).value().to_string();
+                this.set_path_text(target, value, cx);
+            });
+            path_inputs.insert(target, input);
+            observers.push(subscription);
+        }
+        cx.notify();
+        Self {
+            view,
+            localizer,
+            session,
+            language,
+            draft,
+            page: SettingsPage::General,
+            font_scale: font_scale.clamp(0.1, 2.0),
+            scale_input,
+            language_menu_open: false,
+            window_handle: window.window_handle(),
+            path_inputs,
+            pending_path_sync: false,
+            _tasks: Vec::new(),
+            _observers: observers,
+        }
+    }
+
+    /// The interface font scale the panel is editing.
+    pub fn font_scale(&self) -> f32 {
+        self.font_scale
+    }
+
+    /// Rebuilds the draft from the saved core settings.
+    pub fn reset_from_core(&mut self, cx: &mut Context<Self>) {
+        self.draft = draft_from_settings(&self.session);
+        self.pending_path_sync = true;
+        cx.notify();
+    }
+
+    /// Marks the end of a settings save attempt.
+    pub fn finish_save(&mut self, cx: &mut Context<Self>) {
+        self.reset_from_core(cx);
+    }
+
+    /// Dispatches a session command when the frontend is idle.
+    fn dispatch(&self, command: Command, cx: &mut Context<Self>) -> bool {
+        if self.view.read(cx).is_busy() {
+            return false;
+        }
+        let view = self.view.clone();
+        let session = self.session.clone();
+        dispatch_command(&view, &session, command, cx).is_ok_and(|job| job.is_some())
+    }
+
+    /// Opens a native folder or file picker and applies the selected path.
+    fn pick_path(
+        &mut self,
+        target: PickerTarget,
+        title: SharedString,
+        folder: bool,
+        cx: &mut Context<Self>,
+    ) {
+        if self.view.read(cx).is_busy() {
+            return;
+        }
+        let title = title.to_string();
+        let task = cx.spawn(async move |weak, cx| {
+            let dialog = rfd::AsyncFileDialog::new().set_title(title);
+            let selected = if folder {
+                dialog.pick_folder().await
+            } else {
+                dialog.pick_file().await
+            };
+            let Some(selected) = selected else {
+                return;
+            };
+            let path = selected.path().to_path_buf();
+            let Ok(()) = weak.update(cx, |this, cx| this.apply_picked_path(target, path, cx))
+            else {
+                return;
+            };
+        });
+        self._tasks.push(task);
+    }
+
+    /// Applies a path selected in a native picker.
+    fn apply_picked_path(&mut self, target: PickerTarget, path: PathBuf, cx: &mut Context<Self>) {
+        self.set_path_text(target, path.to_string_lossy().into_owned(), cx);
+        self.pending_path_sync = true;
+        cx.notify();
+    }
+
+    /// Applies an edited path to the frontend-owned draft.
+    fn set_path_text(&mut self, target: PickerTarget, value: String, cx: &mut Context<Self>) {
+        let value = value.trim().to_string();
+        match target {
+            PickerTarget::Storage => self.draft.storage_dir = PathBuf::from(&value),
+            PickerTarget::DumpContent(platform) => {
+                let config = self.draft.platform_draft_mut(platform);
+                match &mut config.dump {
+                    DumpDraft::Unpacked {
+                        host_path,
+                        content_dir,
+                        ..
+                    } => {
+                        *host_path = "/".into();
+                        *content_dir = (!value.is_empty()).then(|| PathBuf::from(&value));
+                    }
+                    DumpDraft::ZArchive { content_dir, .. } => *content_dir = PathBuf::from(value),
+                }
+            }
+            PickerTarget::DumpUpdate(platform) => {
+                let config = self.draft.platform_draft_mut(platform);
+                match &mut config.dump {
+                    DumpDraft::Unpacked {
+                        host_path,
+                        update_dir,
+                        ..
+                    } => {
+                        *host_path = "/".into();
+                        *update_dir = (!value.is_empty()).then(|| PathBuf::from(&value));
+                    }
+                    DumpDraft::ZArchive { update_dir, .. } => *update_dir = PathBuf::from(value),
+                }
+            }
+            PickerTarget::DumpDlc(platform) => {
+                let config = self.draft.platform_draft_mut(platform);
+                match &mut config.dump {
+                    DumpDraft::Unpacked {
+                        host_path, aoc_dir, ..
+                    } => {
+                        *host_path = "/".into();
+                        *aoc_dir = (!value.is_empty()).then(|| PathBuf::from(&value));
+                    }
+                    DumpDraft::ZArchive { aoc_dir, .. } => {
+                        *aoc_dir = (!value.is_empty()).then(|| PathBuf::from(value));
+                    }
+                }
+            }
+            PickerTarget::DumpWua(platform) => {
+                let config = self.draft.platform_draft_mut(platform);
+                match &mut config.dump {
+                    DumpDraft::Unpacked { .. } => {}
+                    DumpDraft::ZArchive { host_path, .. } => *host_path = PathBuf::from(value),
+                }
+            }
+            PickerTarget::DeployOutput(platform) => {
+                self.draft.platform_draft_mut(platform).deploy_config.output = PathBuf::from(value);
+            }
+            PickerTarget::Emulator(platform) => {
+                self.draft
+                    .platform_draft_mut(platform)
+                    .deploy_config
+                    .executable = (!value.is_empty()).then_some(value);
+            }
+        }
+        cx.notify();
+    }
+
+    /// Refreshes the path controls after an external draft change.
+    fn sync_path_inputs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.pending_path_sync {
+            return;
+        }
+        self.pending_path_sync = false;
+        let values = self
+            .path_inputs
+            .keys()
+            .map(|target| (*target, path_text(&self.draft, *target)))
+            .collect::<Vec<_>>();
+        for (target, value) in values {
+            let Some(input) = self.path_inputs.get(&target).cloned() else {
+                continue;
+            };
+            input.update(cx, |input, cx| input.set_value(value, window, cx));
+        }
+    }
+
+    /// Imports Cemu settings from a selected directory.
+    fn import_cemu(&mut self, cx: &mut Context<Self>) {
+        if self.view.read(cx).is_busy() {
+            return;
+        }
+        let title = self
+            .localizer
+            .read(cx)
+            .get("Settings_SelectFolder_Cemu")
+            .to_string();
+        let window_handle = self.window_handle;
+        let task = cx.spawn(async move |weak, cx| {
+            let Some(selected) = rfd::AsyncFileDialog::new()
+                .set_title(title)
+                .pick_folder()
+                .await
+            else {
+                return;
+            };
+            let path = selected.path().to_path_buf();
+            let modal_open = cx
+                .update_window(window_handle, |_, window, cx| window.has_active_dialog(cx))
+                .unwrap_or(true);
+            let Ok(()) = weak.update(cx, |this, cx| {
+                this.import_cemu_path(path, modal_open, cx);
+            }) else {
+                return;
+            };
+        });
+        self._tasks.push(task);
+    }
+
+    /// Submits a completed Cemu import through the shared foreground queue.
+    fn import_cemu_path(&mut self, path: PathBuf, modal_open: bool, cx: &mut Context<Self>) {
+        let command = Command::ImportCemu(path);
+        let view = self.view.clone();
+        let session = self.session.clone();
+        let _ = submit_deferred_command(&view, &session, command, modal_open, cx);
+    }
+
+    /// Changes the interface font scale and asks the root app to persist it.
+    fn set_font_scale(&mut self, scale: f32, cx: &mut Context<Self>) {
+        let scale = (scale * 10.).round() / 10.;
+        let scale = scale.clamp(0.1, 2.0);
+        if (scale - self.font_scale).abs() < f32::EPSILON {
+            return;
+        }
+        self.font_scale = scale;
+        cx.emit(SettingsUiEvent::FontScale(self.font_scale));
+        cx.notify();
+    }
+
+    /// Changes the interface language through the shared picker.
+    fn set_language(&self, lang: LocLang, cx: &mut Context<Self>) {
+        self.language
+            .update(cx, |picker, cx| picker.set_lang(lang, cx));
+        cx.notify();
+    }
+
+    /// Renders the interface-language dropdown: one trigger showing the
+    /// current language in its native script, opening a popup that lists every
+    /// available language the same way.
+    fn render_language_menu(
+        &self,
+        current: LocLang,
+        description: SharedString,
+        panel: &Entity<Self>,
+    ) -> AnyElement {
+        let open = self.language_menu_open;
+        let toggle_panel = panel.clone();
+        let trigger = Button::new("settings-language-trigger")
+            .label(current.to_str())
+            .dropdown_caret(true)
+            .tooltip(description)
+            .selected(open)
+            .on_click(settings_click(panel, move |this, _| {
+                this.language_menu_open = !this.language_menu_open;
+            }));
+        Popover::new("settings-language-popup")
+            .anchor(gpui_kit::Anchor::BottomLeft)
+            .appearance(true)
+            .overlay_closable(true)
+            .open(open)
+            .on_open_change(move |is_open, _, cx| {
+                toggle_panel.update(cx, |this, cx| {
+                    this.language_menu_open = *is_open;
+                    cx.notify();
+                });
+            })
+            .trigger(trigger)
+            .content({
+                let panel = panel.clone();
+                move |_, _, cx| {
+                    let theme = Theme::global(cx);
+                    div()
+                        .flex()
+                        .flex_col()
+                        .min_w(px(180.))
+                        .children(LocLang::iter().enumerate().map(|(index, lang)| {
+                            Button::new(("settings-language", index))
+                                .label(lang.to_str())
+                                .ghost()
+                                .selected(*lang == current)
+                                .on_click(settings_click(&panel, move |this, cx| {
+                                    this.language_menu_open = false;
+                                    this.set_language(*lang, cx);
+                                }))
+                        }))
+                        .bg(theme.tokens.popover)
+                }
+            })
+            .into_any_element()
+    }
+
+    /// Saves the edited draft through the domain session.
+    fn save(&mut self, cx: &mut Context<Self>) {
+        if self.view.read(cx).is_busy() {
+            return;
+        }
+        let saved = self.session.core().settings().clone();
+        if !self.draft.differs_from(&saved) {
+            return;
+        }
+        self.dispatch(Command::SaveSettings(self.draft.clone()), cx);
+    }
+
+    /// Discards the edited draft.
+    fn reset(&mut self, cx: &mut Context<Self>) {
+        self.reset_from_core(cx);
+    }
+
+    /// Renders an editable path with its native picker and an optional
+    /// inline validation warning underneath.
+    #[allow(clippy::too_many_arguments)]
+    fn render_path_control(
+        &self,
+        target: PickerTarget,
+        input_id: impl Into<ElementId>,
+        picker_id: impl Into<ElementId>,
+        label: SharedString,
+        title: SharedString,
+        browse_label: SharedString,
+        _description: SharedString,
+        folder: bool,
+        disabled: bool,
+        warning: Option<PathWarning>,
+        panel: &Entity<Self>,
+        _muted_foreground: Hsla,
+    ) -> AnyElement {
+        let Some(input) = self.path_inputs.get(&target) else {
+            return div().into_any_element();
+        };
+        let input = Input::new(input)
+            .id(input_id)
+            .w_full()
+            .aria_label(label.clone())
+            .disabled(disabled);
+        let panel = panel.clone();
+        let picker = Button::new(picker_id)
+            .label(browse_label)
+            .disabled(disabled)
+            .on_click(settings_click(&panel, move |this, cx| {
+                this.pick_path(target, title.clone(), folder, cx);
+            }));
+        div()
+            .w_full()
+            .min_w_0()
+            .flex()
+            .flex_col()
+            .gap_1()
+            .child(div().w_full().flex().gap_2().child(input).child(picker))
+            .when_some(warning, |this, warning| {
+                this.child(
+                    div()
+                        .id(warning.id)
+                        .test_support()
+                        .text_size(px(12.))
+                        .text_color(warning.color)
+                        .child(warning.text),
+                )
+            })
+            .into_any_element()
+    }
+
+    /// Renders the sidebar navigation between the settings pages.
+    fn render_nav(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let ui = Theme::global(cx);
+        let localizer = self.localizer.read(cx);
+        let panel = cx.entity();
+        let entries = [
+            (
+                SettingsPage::General,
+                "settings-nav-general",
+                localizer.get("Settings_General"),
+            ),
+            (
+                SettingsPage::WiiU,
+                "settings-nav-wiiu",
+                localizer.get("Settings_Config_WiiU"),
+            ),
+            (
+                SettingsPage::Switch,
+                "settings-nav-nx",
+                localizer.get("Settings_Config_NX"),
+            ),
+        ];
+        div()
+            .id("settings-nav")
+            .test_support()
+            .w(px(190.))
+            .flex_shrink_0()
+            .flex()
+            .flex_col()
+            .gap_1()
+            .p_2()
+            .border_r_1()
+            .border_color(ui.border)
+            .bg(ui.secondary)
+            .children(entries.into_iter().map(|(page, id, label)| {
+                Button::new(id)
+                    .label(label)
+                    .ghost()
+                    .compact()
+                    .w_full()
+                    .justify_start()
+                    .selected(self.page == page)
+                    .on_click(settings_click(&panel, move |this, cx| {
+                        this.page = page;
+                        cx.notify();
+                    }))
+            }))
+    }
+
+    /// Renders the General section.
+    #[allow(clippy::large_unopt_stack_frames)]
+    fn render_general(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let ui = Theme::global(cx);
+        let localizer = self.localizer.read(cx);
+        let general = localizer.get("Settings_General");
+        let migrate = localizer.get("Settings_Migrate");
+        let one_click = localizer.get("Settings_OneClick");
+        let one_click_desc = localizer.get("Settings_OneClick_Desc");
+        let theme_label = localizer.get("Settings_Theme");
+        let theme_desc = localizer.get("Settings_Theme_Desc");
+        let theme_name = localizer.get("Settings_Theme_Sheikah");
+        let language = localizer.get("Settings_Language");
+        let language_desc = localizer.get("Settings_Language_Desc");
+        let zoom = localizer.get("Settings_Zoom");
+        let zoom_desc = localizer.get("Settings_Zoom_Description");
+        let zoom_decrease = localizer.get("Settings_UI_Scale_Decrease");
+        let zoom_increase = localizer.get("Settings_UI_Scale_Increase");
+        let mode = localizer.get("Settings_Mode");
+        let mode_desc = localizer.get("Settings_Mode_Desc");
+        let wiiu = localizer.get("Settings_Mode_WiiU");
+        let switch = localizer.get("Settings_Mode_Switch");
+        let storage = localizer.get("Settings_Storage");
+        let storage_desc = localizer.get("Settings_Storage_Desc");
+        let browse = localizer.get("Settings_Browse");
+        let system_7z = localizer.get("Settings_Sys7z");
+        let system_7z_desc = localizer.get("Settings_Sys7z_Desc");
+        let changelog = localizer.get("Settings_Changelog");
+        let changelog_desc = localizer.get("Settings_Changelog_Desc");
+        let current_mode = self.draft.current_mode;
+        let current_lang = self.language.read(cx).lang();
+        let font_scale = self.font_scale;
+        let zoom_value = format_message(localizer.get("Settings_UI_Scale_Value"), &[(
+            "value",
+            format!("{font_scale:.1}"),
+        )]);
+        let panel = cx.entity();
+
+        design::section(ui, general)
+            .id("settings-general")
+            .test_support()
+            .child(
+                div()
+                    .w_full()
+                    .flex()
+                    .gap_2()
+                    .child(
+                        Button::new("settings-migrate")
+                            .label(migrate)
+                            .on_click(settings_click(&panel, move |this, cx| {
+                                this.dispatch(Command::MigrateBcml, cx);
+                            })),
+                    )
+                    .child(
+                        Button::new("settings-register-oneclick")
+                            .label(one_click)
+                            .tooltip(one_click_desc)
+                            .on_click(settings_click(&panel, move |this, cx| {
+                                this.dispatch(Command::RegisterUrlHandler, cx);
+                            })),
+                    ),
+            )
+            .child(
+                div()
+                    .id("settings-theme")
+                    .test_support()
+                    .w_full()
+                    .child(design::setting_row(
+                        ui,
+                        theme_label,
+                        Some(theme_desc),
+                        // Only one theme ships, so this is read-only text, not a
+                        // disabled-looking button. A selector appears here only
+                        // if a second theme ever lands.
+                        div()
+                            .id("settings-theme-value")
+                            .test_support()
+                            .text_color(ui.foreground)
+                            .child(theme_name),
+                    )),
+            )
+            .child(
+                div()
+                    .id("settings-ui-language")
+                    .test_support()
+                    .w_full()
+                    .child(design::setting_row(
+                        ui,
+                        language,
+                        Some(language_desc.clone()),
+                        self.render_language_menu(current_lang, language_desc.clone(), &panel),
+                    )),
+            )
+            .child(
+                div()
+                    .id("settings-zoom")
+                    .test_support()
+                    .w_full()
+                    .child(design::setting_row(
+                        ui,
+                        zoom,
+                        Some(zoom_desc.clone()),
+                        // One unambiguous stepper: −, an editable value, +.
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .child(
+                                Button::new("settings-zoom-decrement")
+                                    .label("-")
+                                    .accessibility_label(zoom_decrease)
+                                    .compact()
+                                    .on_click(settings_click(&panel, move |this, cx| {
+                                        this.set_font_scale(font_scale - 0.1, cx);
+                                    })),
+                            )
+                            .child(
+                                Input::new(&self.scale_input)
+                                    .id("settings-zoom-value")
+                                    .w(px(64.))
+                                    .h(px(30.))
+                                    .aria_label(zoom_value),
+                            )
+                            .child(
+                                Button::new("settings-zoom-increment")
+                                    .label("+")
+                                    .accessibility_label(zoom_increase)
+                                    .compact()
+                                    .on_click(settings_click(&panel, move |this, cx| {
+                                        this.set_font_scale(font_scale + 0.1, cx);
+                                    })),
+                            ),
+                    )),
+            )
+            .child(
+                div()
+                    .id("settings-mode")
+                    .test_support()
+                    .w_full()
+                    .child(design::setting_row(
+                        ui,
+                        mode,
+                        Some(mode_desc.clone()),
+                        div()
+                            .flex()
+                            .gap_2()
+                            .child(
+                                Button::new("settings-mode-wiiu")
+                                    .label(wiiu)
+                                    .selected(current_mode == Platform::WiiU)
+                                    .tooltip(mode_desc.clone())
+                                    .on_click(settings_click(&panel, move |this, cx| {
+                                        this.draft.current_mode = Platform::WiiU;
+                                        cx.notify();
+                                    })),
+                            )
+                            .child(
+                                Button::new("settings-mode-switch")
+                                    .label(switch)
+                                    .selected(current_mode == Platform::Switch)
+                                    .tooltip(mode_desc.clone())
+                                    .on_click(settings_click(&panel, move |this, cx| {
+                                        this.draft.current_mode = Platform::Switch;
+                                        cx.notify();
+                                    })),
+                            ),
+                    )),
+            )
+            .child(
+                div()
+                    .id("settings-storage")
+                    .test_support()
+                    .w_full()
+                    .child(design::setting_row(
+                        ui,
+                        storage.clone(),
+                        Some(storage_desc.clone()),
+                        self.render_path_control(
+                            PickerTarget::Storage,
+                            "settings-storage-input",
+                            "settings-storage-picker",
+                            storage.clone(),
+                            storage.clone(),
+                            browse.clone(),
+                            storage_desc.clone(),
+                            true,
+                            false,
+                            None,
+                            &panel,
+                            ui.muted_foreground,
+                        ),
+                    )),
+            )
+            .child(
+                div()
+                    .id("settings-system-7z")
+                    .test_support()
+                    .w_full()
+                    .child(design::setting_row(
+                        ui,
+                        system_7z.clone(),
+                        Some(system_7z_desc.clone()),
+                        Button::new("settings-system-7z-toggle")
+                            .label(system_7z)
+                            .selected(self.draft.system_7z)
+                            .tooltip(system_7z_desc)
+                            .on_click(settings_click(&panel, move |this, cx| {
+                                this.draft.system_7z = !this.draft.system_7z;
+                                cx.notify();
+                            })),
+                    )),
+            )
+            .child(
+                div()
+                    .id("settings-show-changelog")
+                    .test_support()
+                    .w_full()
+                    .child(design::setting_row(
+                        ui,
+                        changelog.clone(),
+                        Some(changelog_desc.clone()),
+                        Button::new("settings-show-changelog-toggle")
+                            .label(changelog)
+                            .selected(self.draft.show_changelog)
+                            .tooltip(changelog_desc)
+                            .on_click(settings_click(&panel, move |this, cx| {
+                                this.draft.show_changelog = !this.draft.show_changelog;
+                                cx.notify();
+                            })),
+                    )),
+            )
+    }
+
+    /// Renders one platform's page: a dump-status pill above the config card.
+    #[allow(clippy::large_unopt_stack_frames)]
+    fn render_platform(
+        &self,
+        platform: Platform,
+        config: PlatformDraft,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let ui = Theme::global(cx);
+        let localizer = self.localizer.read(cx);
+        let platform_index = match platform {
+            Platform::WiiU => 0usize,
+            Platform::Switch => 1usize,
+        };
+        let base_label = localizer.get(match platform {
+            Platform::WiiU => "Settings_Platform_Dump_WiiU_Base",
+            Platform::Switch => "Settings_Platform_Dump_NX_Base",
+        });
+        let update_label = localizer.get("Settings_Platform_Dump_Update");
+        let wua_label = localizer.get("Settings_Platform_Dump_WUA");
+        let problems = dump_problems(&config, platform, &base_label, &update_label, &wua_label);
+        let (status_label, status_color, status_id): (SharedString, Hsla, ElementId) =
+            if problems.is_empty() {
+                (
+                    localizer.get("Settings_Dump_Status_OK"),
+                    ui.success,
+                    ("settings-dump-status-ok", platform_index).into(),
+                )
+            } else {
+                (
+                    format_message(localizer.get("Settings_Dump_Status_Missing"), &[(
+                        "items",
+                        problems.join(", "),
+                    )])
+                    .into(),
+                    ui.warning,
+                    ("settings-dump-status-missing", platform_index).into(),
+                )
+            };
+        div()
+            .w_full()
+            .flex()
+            .flex_col()
+            .gap_3()
+            .child(
+                div()
+                    .id(("settings-dump-status", platform_index))
+                    .test_support()
+                    .w_full()
+                    .flex()
+                    .items_center()
+                    .child(div().id(status_id).test_support().child(design::pill(
+                        ui,
+                        status_label,
+                        status_color,
+                    ))),
+            )
+            .child(self.render_platform_section(platform, config, cx))
+    }
+
+    /// Renders one platform's configuration card.
+    #[allow(clippy::large_unopt_stack_frames)]
+    fn render_platform_section(
+        &self,
+        platform: Platform,
+        config: PlatformDraft,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let ui = Theme::global(cx);
+        let localizer = self.localizer.read(cx);
+        let section = localizer.get(match platform {
+            Platform::WiiU => "Settings_Config_WiiU",
+            Platform::Switch => "Settings_Config_NX",
+        });
+        let import_cemu = localizer.get("Settings_Config_WiiU_ImportCemu");
+        let language = localizer.get("Settings_Platform_Language");
+        let language_desc = localizer.get("Settings_Platform_Language_Desc");
+        let dump_type = localizer.get("Settings_Platform_Dump_Type");
+        let dump_type_desc = localizer.get("Settings_Platform_Dump_Type_Desc");
+        let unpacked = localizer.get("Settings_Platform_Dump_Type_Unpacked");
+        let wua = localizer.get("Settings_Platform_Dump_Type_WUA");
+        let base = localizer.get(match platform {
+            Platform::WiiU => "Settings_Platform_Dump_WiiU_Base",
+            Platform::Switch => "Settings_Platform_Dump_NX_Base",
+        });
+        let base_desc = localizer.get(match platform {
+            Platform::WiiU => "Settings_Platform_Dump_WiiU_Base_Desc",
+            Platform::Switch => "Settings_Platform_Dump_NX_Base_Desc",
+        });
+        let update = localizer.get("Settings_Platform_Dump_Update");
+        let update_desc = localizer.get("Settings_Platform_Dump_Update_Desc");
+        let dlc = localizer.get("Settings_Platform_Dump_DLC");
+        let dlc_desc = localizer.get(match platform {
+            Platform::WiiU => "Settings_Platform_Dump_DLC_WiiU_Desc",
+            Platform::Switch => "Settings_Platform_Dump_DLC_NX_Desc",
+        });
+        let wua_path = localizer.get("Settings_Platform_Dump_WUA");
+        let wua_desc = localizer.get("Settings_Platform_Dump_WUA_Desc");
+        let browse = localizer.get("Settings_Browse");
+        let deployment = localizer.get("Settings_Platform_Deploy");
+        let method = localizer.get("Settings_Platform_Deploy_Method");
+        let method_desc = localizer.get("Settings_Platform_Deploy_Method_Desc");
+        let layout = localizer.get("Settings_Platform_Deploy_Layout");
+        let layout_desc = localizer.get(match platform {
+            Platform::WiiU => "Settings_Platform_Deploy_Layout_WiiU_Desc",
+            Platform::Switch => "Settings_Platform_Deploy_Layout_NX_Desc",
+        });
+        let without_name = localizer.get(match platform {
+            Platform::WiiU => "Settings_Platform_Deploy_Layout_WiiU_WithoutName",
+            Platform::Switch => "Settings_Platform_Deploy_Layout_NX_WithoutName",
+        });
+        let with_name = localizer.get(match platform {
+            Platform::WiiU => "Settings_Platform_Deploy_Layout_WiiU_WithName",
+            Platform::Switch => "Settings_Platform_Deploy_Layout_NX_WithName",
+        });
+        let auto = localizer.get("Settings_Platform_Deploy_Auto");
+        let auto_desc = localizer.get("Settings_Platform_Deploy_Auto_Desc");
+        let rules = localizer.get("Settings_Platform_Deploy_Rules");
+        let rules_desc = localizer.get("Settings_Platform_Deploy_Rules_Desc");
+        let output = localizer.get("Settings_Platform_Deploy_Output");
+        let output_desc = localizer.get("Settings_Platform_Deploy_Output_Desc");
+        let emulator = localizer.get("Settings_Platform_Deploy_Emu");
+        let emulator_desc = localizer.get("Settings_Platform_Deploy_Emu_Desc");
+
+        let panel = cx.entity();
+        let section_id = match platform {
+            Platform::WiiU => "settings-wiiu",
+            Platform::Switch => "settings-nx",
+        };
+        let platform_index = match platform {
+            Platform::WiiU => 0usize,
+            Platform::Switch => 1usize,
+        };
+
+        design::section(ui, section)
+            .id(section_id)
+            .test_support()
+            .when(platform == Platform::WiiU, |this| {
+                this.child(
+                    div().w_full().flex().gap_2().child(
+                        Button::new("settings-import-cemu")
+                            .label(import_cemu)
+                            .on_click(settings_click(&panel, move |this, cx| {
+                                this.import_cemu(cx);
+                            })),
+                    ),
+                )
+            })
+            .child(
+                div()
+                    .id(("settings-game-language", platform_index))
+                    .test_support()
+                    .w_full()
+                    .child(design::setting_row(
+                        ui,
+                        language,
+                        Some(language_desc.clone()),
+                        div().flex().flex_wrap().gap_1().children(
+                            Language::iter().enumerate().map(|(index, lang)| {
+                                let panel = panel.clone();
+                                Button::new(("settings-game-language-option", index))
+                                    .label(lang.to_str())
+                                    .compact()
+                                    .selected(*lang == config.language)
+                                    .tooltip(language_desc.clone())
+                                    .on_click(settings_click(&panel, move |this, cx| {
+                                        this.draft.platform_draft_mut(platform).language = *lang;
+                                        cx.notify();
+                                    }))
+                            }),
+                        ),
+                    )),
+            )
+            .child(
+                div()
+                    .id(("settings-dump", platform_index))
+                    .test_support()
+                    .w_full()
+                    .child(design::setting_row(
+                        ui,
+                        dump_type,
+                        Some(dump_type_desc.clone()),
+                        div()
+                            .flex()
+                            .gap_2()
+                            .child(
+                                Button::new(("settings-dump-unpacked", platform_index))
+                                    .label(unpacked)
+                                    .selected(matches!(config.dump, DumpDraft::Unpacked { .. }))
+                                    .tooltip(dump_type_desc.clone())
+                                    .on_click(settings_click(&panel, move |this, cx| {
+                                        this.set_dump_type(platform, false, cx);
+                                    })),
+                            )
+                            .child(
+                                Button::new(("settings-dump-wua", platform_index))
+                                    .label(wua)
+                                    .selected(matches!(config.dump, DumpDraft::ZArchive { .. }))
+                                    .tooltip(dump_type_desc.clone())
+                                    .on_click(settings_click(&panel, move |this, cx| {
+                                        this.set_dump_type(platform, true, cx);
+                                    })),
+                            ),
+                    )),
+            )
+            .when(matches!(config.dump, DumpDraft::Unpacked { .. }), |this| {
+                this.child(
+                    div()
+                        .id(("settings-dump-base", platform_index))
+                        .test_support()
+                        .w_full()
+                        .child(design::setting_row(
+                            ui,
+                            base.clone(),
+                            Some(base_desc.clone()),
+                            self.render_path_control(
+                                PickerTarget::DumpContent(platform),
+                                ("settings-dump-base-input", platform_index),
+                                ("settings-dump-base-picker", platform_index),
+                                base.clone(),
+                                base.clone(),
+                                browse.clone(),
+                                base_desc.clone(),
+                                true,
+                                false,
+                                dump_warning(
+                                    dump_content_path(&config),
+                                    ("settings-dump-base-warning", platform_index),
+                                    localizer,
+                                    ui.warning,
+                                ),
+                                &panel,
+                                ui.muted_foreground,
+                            ),
+                        )),
+                )
+                .when(
+                    platform == Platform::WiiU && matches!(config.dump, DumpDraft::Unpacked { .. }),
+                    |this| {
+                        this.child(
+                            div()
+                                .id("settings-dump-update")
+                                .test_support()
+                                .w_full()
+                                .child(design::setting_row(
+                                    ui,
+                                    update.clone(),
+                                    Some(update_desc.clone()),
+                                    self.render_path_control(
+                                        PickerTarget::DumpUpdate(platform),
+                                        ("settings-dump-update-input", platform_index),
+                                        "settings-dump-update-picker",
+                                        update.clone(),
+                                        update.clone(),
+                                        browse.clone(),
+                                        update_desc.clone(),
+                                        true,
+                                        false,
+                                        dump_warning(
+                                            dump_update_path(&config),
+                                            "settings-dump-update-warning",
+                                            localizer,
+                                            ui.warning,
+                                        ),
+                                        &panel,
+                                        ui.muted_foreground,
+                                    ),
+                                )),
+                        )
+                    },
+                )
+                .child(
+                    div()
+                        .id(("settings-dump-dlc", platform_index))
+                        .test_support()
+                        .w_full()
+                        .child(design::setting_row(
+                            ui,
+                            dlc.clone(),
+                            Some(dlc_desc.clone()),
+                            self.render_path_control(
+                                PickerTarget::DumpDlc(platform),
+                                ("settings-dump-dlc-input", platform_index),
+                                ("settings-dump-dlc-picker", platform_index),
+                                dlc.clone(),
+                                dlc.clone(),
+                                browse.clone(),
+                                dlc_desc.clone(),
+                                true,
+                                false,
+                                // The DLC folder is optional; only warn when
+                                // it is set but does not exist.
+                                optional_path_warning(
+                                    dump_dlc_path(&config),
+                                    ("settings-dump-dlc-warning", platform_index),
+                                    localizer,
+                                    ui.warning,
+                                ),
+                                &panel,
+                                ui.muted_foreground,
+                            ),
+                        )),
+                )
+            })
+            .when(matches!(config.dump, DumpDraft::ZArchive { .. }), |this| {
+                this.child(
+                    div()
+                        .id(("settings-dump-wua-path", platform_index))
+                        .test_support()
+                        .w_full()
+                        .child(design::setting_row(
+                            ui,
+                            wua_path.clone(),
+                            Some(wua_desc.clone()),
+                            self.render_path_control(
+                                PickerTarget::DumpWua(platform),
+                                ("settings-dump-wua-input", platform_index),
+                                ("settings-dump-wua-picker", platform_index),
+                                wua_path.clone(),
+                                wua_path.clone(),
+                                browse.clone(),
+                                wua_desc.clone(),
+                                false,
+                                false,
+                                dump_warning(
+                                    dump_wua_path(&config),
+                                    ("settings-dump-wua-warning", platform_index),
+                                    localizer,
+                                    ui.warning,
+                                ),
+                                &panel,
+                                ui.muted_foreground,
+                            ),
+                        )),
+                )
+            })
+            .child(
+                div()
+                    .id(("settings-deploy", platform_index))
+                    .test_support()
+                    .w_full()
+                    .flex()
+                    .flex_col()
+                    .gap_3()
+                    .child(design::section_header(ui, deployment))
+                    .child(
+                        div()
+                            .id(("settings-deploy-method", platform_index))
+                            .test_support()
+                            .w_full()
+                            .child(design::setting_row(
+                                ui,
+                                method,
+                                Some(method_desc.clone()),
+                                div()
+                                    .flex()
+                                    .flex_wrap()
+                                    .gap_1()
+                                    .child(
+                                        Button::new((
+                                            "settings-deploy-method-copy",
+                                            platform_index,
+                                        ))
+                                        .label(
+                                            localizer.get("Settings_Platform_Deploy_Method_Copy"),
+                                        )
+                                        .selected(config.deploy_config.method == DeployMethod::Copy)
+                                        .tooltip(method_desc.clone())
+                                        .on_click(
+                                            settings_click(&panel, move |this, cx| {
+                                                this.draft
+                                                    .platform_draft_mut(platform)
+                                                    .deploy_config
+                                                    .method = DeployMethod::Copy;
+                                                cx.notify();
+                                            }),
+                                        ),
+                                    )
+                                    .child(
+                                        Button::new((
+                                            "settings-deploy-method-hardlink",
+                                            platform_index,
+                                        ))
+                                        .label(
+                                            localizer
+                                                .get("Settings_Platform_Deploy_Method_HardLink"),
+                                        )
+                                        .selected(
+                                            config.deploy_config.method == DeployMethod::HardLink,
+                                        )
+                                        .tooltip(method_desc.clone())
+                                        .on_click(
+                                            settings_click(&panel, move |this, cx| {
+                                                this.draft
+                                                    .platform_draft_mut(platform)
+                                                    .deploy_config
+                                                    .method = DeployMethod::HardLink;
+                                                cx.notify();
+                                            }),
+                                        ),
+                                    )
+                                    .child(
+                                        Button::new((
+                                            "settings-deploy-method-symlink",
+                                            platform_index,
+                                        ))
+                                        .label(
+                                            localizer
+                                                .get("Settings_Platform_Deploy_Method_Symlink"),
+                                        )
+                                        .selected(
+                                            config.deploy_config.method == DeployMethod::Symlink,
+                                        )
+                                        .tooltip(method_desc.clone())
+                                        .on_click(
+                                            settings_click(&panel, move |this, cx| {
+                                                this.draft
+                                                    .platform_draft_mut(platform)
+                                                    .deploy_config
+                                                    .method = DeployMethod::Symlink;
+                                                cx.notify();
+                                            }),
+                                        ),
+                                    ),
+                            )),
+                    )
+                    .child(
+                        div()
+                            .id(("settings-deploy-layout", platform_index))
+                            .test_support()
+                            .w_full()
+                            .child(design::setting_row(
+                                ui,
+                                layout,
+                                Some(layout_desc.clone()),
+                                div()
+                                    .flex()
+                                    .gap_1()
+                                    .child(
+                                        Button::new((
+                                            "settings-deploy-layout-without",
+                                            platform_index,
+                                        ))
+                                        .label(without_name)
+                                        .selected(
+                                            config.deploy_config.layout
+                                                == DeployLayout::WithoutName,
+                                        )
+                                        .tooltip(layout_desc.clone())
+                                        .on_click(
+                                            settings_click(&panel, move |this, cx| {
+                                                this.draft
+                                                    .platform_draft_mut(platform)
+                                                    .deploy_config
+                                                    .layout = DeployLayout::WithoutName;
+                                                cx.notify();
+                                            }),
+                                        ),
+                                    )
+                                    .child(
+                                        Button::new((
+                                            "settings-deploy-layout-with",
+                                            platform_index,
+                                        ))
+                                        .label(with_name)
+                                        .selected(
+                                            config.deploy_config.layout == DeployLayout::WithName,
+                                        )
+                                        .tooltip(layout_desc.clone())
+                                        .on_click(
+                                            settings_click(&panel, move |this, cx| {
+                                                this.draft
+                                                    .platform_draft_mut(platform)
+                                                    .deploy_config
+                                                    .layout = DeployLayout::WithName;
+                                                cx.notify();
+                                            }),
+                                        ),
+                                    ),
+                            )),
+                    )
+                    .child(
+                        div()
+                            .id(("settings-deploy-auto", platform_index))
+                            .test_support()
+                            .w_full()
+                            .child(design::setting_row(
+                                ui,
+                                auto.clone(),
+                                Some(auto_desc.clone()),
+                                Button::new(("settings-deploy-auto-toggle", platform_index))
+                                    .label(auto.clone())
+                                    .selected(config.deploy_config.auto)
+                                    .tooltip(auto_desc.clone())
+                                    .on_click(settings_click(&panel, move |this, cx| {
+                                        let config = this.draft.platform_draft_mut(platform);
+                                        config.deploy_config.auto = !config.deploy_config.auto;
+                                        cx.notify();
+                                    })),
+                            )),
+                    )
+                    .when(platform == Platform::WiiU, |this| {
+                        this.child(
+                            div()
+                                .id("settings-deploy-rules")
+                                .test_support()
+                                .w_full()
+                                .child(design::setting_row(
+                                    ui,
+                                    rules.clone(),
+                                    Some(rules_desc.clone()),
+                                    Button::new("settings-deploy-rules-toggle")
+                                        .label(rules.clone())
+                                        .selected(config.deploy_config.cemu_rules)
+                                        .tooltip(rules_desc.clone())
+                                        .on_click(settings_click(&panel, move |this, cx| {
+                                            let config = this.draft.platform_draft_mut(platform);
+                                            config.deploy_config.cemu_rules =
+                                                !config.deploy_config.cemu_rules;
+                                            cx.notify();
+                                        })),
+                                )),
+                        )
+                    })
+                    .child(
+                        div()
+                            .id(("settings-deploy-output", platform_index))
+                            .test_support()
+                            .w_full()
+                            .child(design::setting_row(
+                                ui,
+                                output.clone(),
+                                Some(output_desc.clone()),
+                                self.render_path_control(
+                                    PickerTarget::DeployOutput(platform),
+                                    ("settings-deploy-output-input", platform_index),
+                                    ("settings-deploy-output-picker", platform_index),
+                                    output.clone(),
+                                    output.clone(),
+                                    browse.clone(),
+                                    output_desc.clone(),
+                                    true,
+                                    false,
+                                    None,
+                                    &panel,
+                                    ui.muted_foreground,
+                                ),
+                            )),
+                    )
+                    .child(
+                        div()
+                            .id(("settings-deploy-emulator", platform_index))
+                            .test_support()
+                            .w_full()
+                            .child(design::setting_row(
+                                ui,
+                                emulator.clone(),
+                                Some(emulator_desc.clone()),
+                                self.render_path_control(
+                                    PickerTarget::Emulator(platform),
+                                    ("settings-deploy-emulator-input", platform_index),
+                                    ("settings-deploy-emulator-picker", platform_index),
+                                    emulator.clone(),
+                                    emulator.clone(),
+                                    browse.clone(),
+                                    emulator_desc.clone(),
+                                    false,
+                                    false,
+                                    None,
+                                    &panel,
+                                    ui.muted_foreground,
+                                ),
+                            )),
+                    ),
+            )
+    }
+
+    /// Changes a Wii U dump's representation.
+    fn set_dump_type(&mut self, platform: Platform, zarchive: bool, cx: &mut Context<Self>) {
+        let config = self.draft.platform_draft_mut(platform);
+        config.dump = if zarchive {
+            DumpDraft::ZArchive {
+                content_dir: Default::default(),
+                update_dir:  Default::default(),
+                aoc_dir:     None,
+                host_path:   Default::default(),
+            }
+        } else {
+            DumpDraft::Unpacked {
+                host_path:   Default::default(),
+                content_dir: None,
+                update_dir:  None,
+                aoc_dir:     None,
+            }
+        };
+        cx.notify();
+    }
+}
+
+impl EventEmitter<SettingsUiEvent> for SettingsUi {}
+
+impl Render for SettingsUi {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.sync_path_inputs(window, cx);
+        // Keep the scale stepper's text in step with the effective value when
+        // the change came from the −/+ buttons; while the user is typing in
+        // the input, leave its text alone.
+        let input_focused = self
+            .scale_input
+            .read(cx)
+            .focus_handle(cx)
+            .is_focused(window);
+        if !input_focused {
+            let scale_text = format!("{:.1}", self.font_scale);
+            if self.scale_input.read(cx).value() != scale_text {
+                self.scale_input.update(cx, |input, cx| {
+                    input.set_value(scale_text, window, cx);
+                });
+            }
+        }
+        let saved = self.session.core().settings().clone();
+        let changed = self.draft.differs_from(&saved);
+        let busy = self.view.read(cx).is_busy();
+        let disabled = busy || window.has_active_dialog(cx);
+        let ui = Theme::global(cx).clone();
+        let danger = ui.danger;
+        let localizer = self.localizer.read(cx);
+        let save = localizer.get("Generic_Save");
+        let reset = localizer.get("Generic_Reset");
+        let unsaved = localizer.get("Settings_Unsaved");
+        let wiiu = self.draft.platform_draft_mut(Platform::WiiU).clone();
+        let switch = self.draft.platform_draft_mut(Platform::Switch).clone();
+        let panel = cx.entity();
+        // One page renders at a time; the sidebar switches between them.
+        let page_content: AnyElement = match self.page {
+            SettingsPage::General => self.render_general(cx).into_any_element(),
+            SettingsPage::WiiU => {
+                self.render_platform(Platform::WiiU, wiiu, cx)
+                    .into_any_element()
+            }
+            SettingsPage::Switch => {
+                self.render_platform(Platform::Switch, switch, cx)
+                    .into_any_element()
+            }
+        };
+
+        div()
+            .id("settings-panel")
+            .test_support()
+            .size_full()
+            .flex()
+            .flex_col()
+            .overflow_hidden()
+            .child(
+                div()
+                    .id("settings-body")
+                    .test_support()
+                    .flex_1()
+                    .min_h_0()
+                    .flex()
+                    .child(self.render_nav(cx))
+                    .child(
+                        div()
+                            .id("settings-content")
+                            .test_support()
+                            .flex_1()
+                            .min_w_0()
+                            .overflow_y_scroll()
+                            .bg(ui.tokens.background)
+                            .child(design::content(&ui).child(page_content)),
+                    ),
+            )
+            .child(
+                div()
+                    .id("settings-actions")
+                    .test_support()
+                    .w_full()
+                    .flex()
+                    .items_center()
+                    .gap_3()
+                    .bg(ui.secondary)
+                    .border_t_1()
+                    .border_color(ui.border)
+                    .px_5()
+                    .py_3()
+                    .child(div().flex_1())
+                    .when(changed, |this| {
+                        this.child(
+                            div()
+                                .id("settings-unsaved")
+                                .test_support()
+                                .child(design::pill(&ui, unsaved, danger)),
+                        )
+                    })
+                    .child(
+                        Button::new("settings-reset")
+                            .label(reset)
+                            .disabled(disabled || !changed)
+                            .on_click(settings_click(&panel, move |this, cx| {
+                                this.reset(cx);
+                            })),
+                    )
+                    .child(
+                        Button::new("settings-save")
+                            .label(save)
+                            .primary()
+                            .disabled(disabled || !changed)
+                            .on_click(settings_click(&panel, move |this, cx| {
+                                this.save(cx);
+                            })),
+                    ),
+            )
+    }
+}
+
+/// Builds a button handler that updates the Settings entity.
+fn settings_click<F>(
+    panel: &Entity<SettingsUi>,
+    action: F,
+) -> impl Fn(&ClickEvent, &mut Window, &mut gpui_kit::App) + 'static
+where
+    F: Fn(&mut SettingsUi, &mut Context<SettingsUi>) + 'static,
+{
+    let panel = panel.clone();
+    move |_, window, cx| {
+        if window.has_active_dialog(cx) {
+            return;
+        }
+        panel.update(cx, |settings, cx| action(settings, cx))
+    }
+}
+
+/// An inline validation warning shown under a path control.
+struct PathWarning {
+    id:    ElementId,
+    text:  SharedString,
+    color: Hsla,
+}
+
+/// Whether a required path is set and exists on disk.
+fn path_ok(path: Option<&Path>) -> bool {
+    path.is_some_and(|path| !path.as_os_str().is_empty() && path.exists())
+}
+
+/// The warning for a dump path row: required when empty, invalid when the
+/// path does not exist. `None` when the path is fine.
+fn dump_path_warning(path: Option<&Path>, localizer: &Localizer) -> Option<SharedString> {
+    match path {
+        None => Some(localizer.get("Settings_Path_Required")),
+        Some(path) if path.as_os_str().is_empty() => Some(localizer.get("Settings_Path_Required")),
+        Some(path) if !path.exists() => Some(localizer.get("Settings_Path_NotFound")),
+        _ => None,
+    }
+}
+
+/// Builds the warning for a dump path row, if the row has one.
+fn dump_warning(
+    path: Option<&Path>,
+    id: impl Into<ElementId>,
+    localizer: &Localizer,
+    color: Hsla,
+) -> Option<PathWarning> {
+    dump_path_warning(path, localizer).map(|text| {
+        PathWarning {
+            id: id.into(),
+            text,
+            color,
+        }
+    })
+}
+
+/// The warning for an optional path row: only when it is set but missing.
+fn optional_path_warning(
+    path: Option<&Path>,
+    id: impl Into<ElementId>,
+    localizer: &Localizer,
+    color: Hsla,
+) -> Option<PathWarning> {
+    match path {
+        Some(path) if !path.as_os_str().is_empty() && !path.exists() => {
+            Some(PathWarning {
+                id: id.into(),
+                text: localizer.get("Settings_Path_NotFound"),
+                color,
+            })
+        }
+        _ => None,
+    }
+}
+
+/// The base dump path of a platform draft, in the active dump representation.
+fn dump_content_path(config: &PlatformDraft) -> Option<&Path> {
+    match &config.dump {
+        DumpDraft::Unpacked { content_dir, .. } => content_dir.as_deref(),
+        DumpDraft::ZArchive { content_dir, .. } => Some(content_dir),
+    }
+}
+
+/// The update path of a platform draft, in the active dump representation.
+fn dump_update_path(config: &PlatformDraft) -> Option<&Path> {
+    match &config.dump {
+        DumpDraft::Unpacked { update_dir, .. } => update_dir.as_deref(),
+        DumpDraft::ZArchive { update_dir, .. } => Some(update_dir),
+    }
+}
+
+/// The DLC path of a platform draft, in the active dump representation.
+fn dump_dlc_path(config: &PlatformDraft) -> Option<&Path> {
+    match &config.dump {
+        DumpDraft::Unpacked { aoc_dir, .. } => aoc_dir.as_deref(),
+        DumpDraft::ZArchive { aoc_dir, .. } => aoc_dir.as_deref(),
+    }
+}
+
+/// The .wua archive path of a platform draft, when it uses one.
+fn dump_wua_path(config: &PlatformDraft) -> Option<&Path> {
+    match &config.dump {
+        DumpDraft::Unpacked { .. } => None,
+        DumpDraft::ZArchive { host_path, .. } => Some(host_path),
+    }
+}
+
+/// The labels of the required dump paths that are missing or invalid.
+fn dump_problems(
+    config: &PlatformDraft,
+    platform: Platform,
+    base: &SharedString,
+    update: &SharedString,
+    wua: &SharedString,
+) -> Vec<SharedString> {
+    let mut missing = Vec::new();
+    match &config.dump {
+        DumpDraft::Unpacked {
+            content_dir,
+            update_dir,
+            ..
+        } => {
+            if !path_ok(content_dir.as_deref()) {
+                missing.push(base.clone());
+            }
+            if platform == Platform::WiiU && !path_ok(update_dir.as_deref()) {
+                missing.push(update.clone());
+            }
+        }
+        DumpDraft::ZArchive { host_path, .. } => {
+            if !path_ok(Some(host_path)) {
+                missing.push(wua.clone());
+            }
+        }
+    }
+    missing
+}
+
+/// The path a native picker updates.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum PickerTarget {
+    /// The mod storage folder.
+    Storage,
+    /// A platform's base content folder.
+    DumpContent(Platform),
+    /// A platform's update folder.
+    DumpUpdate(Platform),
+    /// A platform's DLC folder.
+    DumpDlc(Platform),
+    /// A Wii U WUA archive.
+    DumpWua(Platform),
+    /// A platform's deploy output folder.
+    DeployOutput(Platform),
+    /// A platform's emulator executable.
+    Emulator(Platform),
+}
+
+impl PickerTarget {
+    /// Every editable path field.
+    const ALL: [Self; 13] = [
+        Self::Storage,
+        Self::DumpContent(Platform::WiiU),
+        Self::DumpUpdate(Platform::WiiU),
+        Self::DumpDlc(Platform::WiiU),
+        Self::DumpWua(Platform::WiiU),
+        Self::DeployOutput(Platform::WiiU),
+        Self::Emulator(Platform::WiiU),
+        Self::DumpContent(Platform::Switch),
+        Self::DumpUpdate(Platform::Switch),
+        Self::DumpDlc(Platform::Switch),
+        Self::DumpWua(Platform::Switch),
+        Self::DeployOutput(Platform::Switch),
+        Self::Emulator(Platform::Switch),
+    ];
+}
+
+/// Builds an editable draft from the saved core settings.
+fn draft_from_settings(session: &Session) -> SettingsDraft {
+    let settings = session.core().settings().clone();
+    match SettingsDraft::try_from_settings(&settings) {
+        Ok(draft) => draft,
+        Err(error) => {
+            log::error!("Failed to decode saved settings for editing: {error}");
+            SettingsDraft {
+                current_mode: settings.current_mode,
+                system_7z: settings.system_7z,
+                storage_dir: settings.storage_dir.clone(),
+                check_updates: settings.check_updates.clone(),
+                show_changelog: settings.show_changelog,
+                wiiu: None,
+                switch: None,
+            }
+        }
+    }
+}
+
+/// The editable text for a draft path field.
+fn path_text(draft: &SettingsDraft, target: PickerTarget) -> String {
+    match target {
+        PickerTarget::Storage => draft.storage_dir.display().to_string(),
+        PickerTarget::DumpContent(platform) => {
+            let Some(config) = platform_draft_ref(draft, platform) else {
+                return String::new();
+            };
+            match &config.dump {
+                DumpDraft::Unpacked { content_dir, .. } => {
+                    optional_path_text(content_dir.as_deref())
+                }
+                DumpDraft::ZArchive { content_dir, .. } => content_dir.display().to_string(),
+            }
+        }
+        PickerTarget::DumpUpdate(platform) => {
+            let Some(config) = platform_draft_ref(draft, platform) else {
+                return String::new();
+            };
+            match &config.dump {
+                DumpDraft::Unpacked { update_dir, .. } => optional_path_text(update_dir.as_deref()),
+                DumpDraft::ZArchive { update_dir, .. } => update_dir.display().to_string(),
+            }
+        }
+        PickerTarget::DumpDlc(platform) => {
+            let Some(config) = platform_draft_ref(draft, platform) else {
+                return String::new();
+            };
+            match &config.dump {
+                DumpDraft::Unpacked { aoc_dir, .. } => optional_path_text(aoc_dir.as_deref()),
+                DumpDraft::ZArchive { aoc_dir, .. } => optional_path_text(aoc_dir.as_deref()),
+            }
+        }
+        PickerTarget::DumpWua(platform) => {
+            let Some(config) = platform_draft_ref(draft, platform) else {
+                return String::new();
+            };
+            match &config.dump {
+                DumpDraft::Unpacked { .. } => String::new(),
+                DumpDraft::ZArchive { host_path, .. } => host_path.display().to_string(),
+            }
+        }
+        PickerTarget::DeployOutput(platform) => {
+            platform_draft_ref(draft, platform)
+                .map(|config| config.deploy_config.output.display().to_string())
+                .unwrap_or_default()
+        }
+        PickerTarget::Emulator(platform) => {
+            platform_draft_ref(draft, platform)
+                .and_then(|config| config.deploy_config.executable.clone())
+                .unwrap_or_default()
+        }
+    }
+}
+
+/// A platform's saved draft, if one exists.
+fn platform_draft_ref(draft: &SettingsDraft, platform: Platform) -> Option<&PlatformDraft> {
+    match platform {
+        Platform::WiiU => draft.wiiu.as_ref(),
+        Platform::Switch => draft.switch.as_ref(),
+    }
+}
+
+/// The editable text for an optional path.
+fn optional_path_text(path: Option<&Path>) -> String {
+    path.map(|path| path.display().to_string())
+        .unwrap_or_default()
+}

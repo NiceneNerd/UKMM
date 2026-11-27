@@ -66,7 +66,7 @@ impl Manager {
                     Ok(log) => {
                         if log.has_some() {
                             log::info!("Pending deployment data found");
-                            log::debug!("{:#?}", &log);
+                            log::debug!("{:#?}", log);
                         } else {
                             log::info!("No files pending deployment");
                         }
@@ -77,20 +77,20 @@ impl Manager {
                             Ok(old_log) => {
                                 if !old_log.files.is_empty() || !old_log.delete.is_empty() {
                                     log::info!("Pending deployment data found");
-                                    log::debug!("{:#?}", &old_log);
+                                    log::debug!("{:#?}", old_log);
                                 } else {
                                     log::info!("No files pending deployment");
                                 }
                                 old_log
                             }
                             Err(e) => {
-                                log::warn!("Could not load pending deployment data:\n{}", &e);
+                                log::warn!("Could not load pending deployment data:\n{}", e);
                                 log::info!("No files pending deployment");
                                 Default::default()
                             }
                         };
                         old_pending.try_into().unwrap_or_else(|e| {
-                            log::warn!("Could not load pending deployment data:\n{}", &e);
+                            log::warn!("Could not load pending deployment data:\n{}", e);
                             log::info!("No files pending deployment");
                             Default::default()
                         })
@@ -98,7 +98,7 @@ impl Manager {
                 }
             }
             Err(e) => {
-                log::warn!("Could not load pending deployment data:\n{}", &e);
+                log::warn!("Could not load pending deployment data:\n{}", e);
                 log::info!("No files pending deployment");
                 Default::default()
             }
@@ -169,7 +169,7 @@ impl Manager {
                 c.deploy_config.as_ref()
             })
             .context("No deployment config for current platform")?;
-        log::debug!("Deployment config:\n{:#?}", &config);
+        log::debug!("Deployment config:\n{:#?}", config);
 
         // Determine src and dest folders
         let (content, aoc) = platform_prefixes(settings.current_mode.into());
@@ -248,7 +248,7 @@ impl Manager {
             }
 
             let log = self.pending_log.read();
-            log::debug!("Pending log:\n{:#?}", &log);
+            log::debug!("Pending log:\n{:#?}", log);
             log::info!("Deploying by {}", match config.method {
                 DeployMethod::Copy => "copy",
                 DeployMethod::HardLink => "hard links",
@@ -313,8 +313,8 @@ impl Manager {
         }
         log::debug!(
             "Orphans to delete:\n{:#?}\n{:#?}",
-            &orphans_content,
-            &orphans_aoc
+            orphans_content,
+            orphans_aoc
         );
         manifest
             .content_files
@@ -355,7 +355,7 @@ impl Manager {
         updates: DashMap<String, Option<u32>>,
     ) -> Result<()> {
         static RSTB_PATH: &str = "System/Resource/ResourceSizeTable.product.srsizetable";
-        log::debug!("RSTB updates:\n{:#?}", &updates);
+        log::debug!("RSTB updates:\n{:#?}", updates);
         let content = uk_content::platform_content(platform.into());
         let table_path = merged.join(content).join(RSTB_PATH);
         let mut table = if table_path.exists() {
@@ -422,7 +422,7 @@ impl Manager {
                 &out_dir,
                 settings.current_mode,
             )?;
-            log::debug!("Change manifest: {:#?}", &manifest);
+            log::debug!("Change manifest: {:#?}", manifest);
             self.pending_log.write().extend_copies(&manifest)?;
             ModUnpacker::new(
                 dump,

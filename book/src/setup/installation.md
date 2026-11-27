@@ -2,16 +2,21 @@
 
 Once you have all your prerequisites in order, you can begin to use UKMM.
 
-UKMM consists of a single binary with all dependencies statically linked, making
-installation over 9000 times easier than BCML.
+UKMM's primary `ukmm` binary has its dependencies statically linked, making
+installation over 9000 times easier than BCML. Releases also include
+`ukmm-legacy`, an EGUI/OpenGL fallback for Linux systems without a usable
+Vulkan driver.
 
 ## Steps
 
 - [Download the latest UKMM release for your operating system from
   GitHub](https://github.com/NiceneNerd/UKMM/releases/latest)
-- Extract the archive (ZIP on Windows, tar on Linux) wherever suits you
-- (Linux only) You may need to set the executable bit: `chmod +x ./ukmm`
-- Run the executable. You have UKMM ready to go!
+- On Windows, run the MSI installer or extract the ZIP archive.
+- On Linux, install the Debian package or extract the tar archive.
+- On macOS, open the application bundle or extract the tar archive.
+- (Linux archive only) You may need to set the executable bits:
+  `chmod +x ./ukmm ./ukmm-legacy`
+- Run `ukmm`. You have UKMM ready to go!
 
 ## Configuration Storage
 

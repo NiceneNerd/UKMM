@@ -5,7 +5,7 @@ version.workspace = true
 
 [dependencies]
 eframe = { workspace = true }
-include-flate = { workspace = true }
+fontdb = { workspace = true }
 rfd = { workspace = true }
 rustc-hash = { workspace = true }
 serde = { workspace = true }
@@ -26,7 +26,6 @@ egui = { version = "0.33.3", default-features = false, features = [
 ] }
 egui_dock = { version = "0.18.0", features = ["serde"] }
 egui_extras = { version = "0.33.3", features = ["image", "svg", "svg_text"] }
-font-loader = "0.11.0"
 #hex = "0.4.3"
 syntect = { version = "5.3.0", default-features = false, features = [
     "yaml-load",
@@ -35,6 +34,7 @@ syntect = { version = "5.3.0", default-features = false, features = [
     "dump-load",
     "default-syntaxes",
 ] }
+uk-fonts = { path = "../uk-fonts" }
 
 [dev-dependencies]
 eframe = { workspace = true }

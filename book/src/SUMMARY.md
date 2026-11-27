@@ -3,7 +3,8 @@
 # Setup
 
 - [Prerequisites](setup/prerequisites.md)
-  - [Game Dump](setup/dump.md)
+- [System Requirements](setup/system-requirements.md)
+- [Game Dump](setup/dump.md)
 - [Installation](setup/installation.md)
 - [Configuration](setup/configuration.md)
   - [Dump Settings](setup/dump-settings.md)

@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=U-King Mod Manager
+Comment=Manage and merge Breath of the Wild mods
+Exec=ukmm %f
+TryExec=ukmm
+Icon=ukmm
+Terminal=false
+Categories=Game;
+MimeType=application/zip;application/x-7z-compressed;application/vnd.rar;application/octet-stream;
+StartupNotify=true

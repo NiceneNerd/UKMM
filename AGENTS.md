@@ -9,11 +9,12 @@ changes, and `CHANGELOG.md` on releases.
 ## Repository layout
 
 Cargo workspace. Root package `ukmm` is the binary (edition 2024, `rust-version`
-1.85 in `Cargo.toml` — authoritative over the README's older MSRV note).
+1.92 in `Cargo.toml` — authoritative over older MSRV notes).
 
 ```
-src/            main.rs (entry: CLI vs GUI dispatch, allocator, IPC), cli.rs (xflags CLI),
-                gui/ (the egui frontend), logger.rs
+src/            main.rs (entry: CLI vs GUI dispatch, allocator), lib.rs/startup.rs
+                (shared startup), ipc.rs (authenticated local IPC), gui/ (legacy EGUI),
+                logger.rs, bin/ukmm-legacy.rs (EGUI-only binary)
 crates/
   uk-content    Pure game-file domain (actors, events, messages, RSTB…). Standalone tests.
   uk-content-derive
@@ -22,22 +23,25 @@ crates/
   uk-manager    core::Manager facade; mods, deploy/merge, settings, BNP/legacy conversion.
   uk-util       Shared helpers.
   uk-localization  LocLang + string tables; en.json is canonical.
-  uk-ui         egui helpers: icons, themes/visuals, ext, PathNode, syntect. Re-exports
-                egui/egui_dock/egui_extras so everyone uses one egui version.
   uk-app        Frontend-agnostic operations on top of uk-manager.
+  uk-cli        Toolkit-free command-line frontend.
+  uk-fonts      Shared Noto font payload.
+  uk-gpui       GPUI Kit frontend.
+  uk-ui         Legacy EGUI helpers. Re-exports one egui/egui_dock/egui_extras version.
 ```
 
 **Layering rule:** the dependency direction is
 `uk-content → uk-mod / uk-reader → uk-manager → uk-app`, with `uk-util`,
-`uk-localization` as side crates. Only the root binary and `uk-ui` may depend on
-egui/eframe/rfd/winit. Keep it that way: no GUI toolkit or dialog library may
-appear in `cargo tree -p uk-app` or any lower crate.
+`uk-localization`, and `uk-cli` as side crates. Only the root binary,
+`uk-gpui`, and the legacy `uk-ui` may depend on a GUI toolkit or dialog library.
+Keep it that way: no GUI toolkit or dialog library may appear in
+`cargo tree -p uk-app` or any lower crate.
 
 ## Building
 
-Requirements: recent Rust toolchain, a C++17 compiler, CMake 4+ (C dependencies
-such as roead/rstb build via cmake). On Linux install `libgtk-3-dev` (eframe);
-on Windows, NASM. Then:
+Requirements: Rust 1.92+, a C++17 compiler, and CMake 4+ (C dependencies such as
+roead/rstb build via cmake). On Linux install `libgtk-3-dev` for EGUI and a
+Vulkan loader/driver for GPUI; on Windows, NASM. Then:
 
 ```sh
 cargo build --release      # from repo root

@@ -67,7 +67,10 @@ impl App {
                     }
                     Inspection::NeedsOptions(prompt) => {
                         let picks = prompt.defaults().to_vec();
-                        self.options_modal = Some(OptionsModal::Install { prompt, picks });
+                        self.options_modal = Some(OptionsModal::Install {
+                            prompt: Box::new(prompt),
+                            picks,
+                        });
                     }
                     Inspection::NeedsMeta {
                         path,
@@ -154,7 +157,7 @@ impl App {
                 result: Err(error), ..
             }
             | Event::Error(error) => {
-                log::error!("{:?}", &error);
+                log::error!("{:?}", error);
                 self.error = Some(error.into());
             }
             _ => {}
@@ -163,7 +166,7 @@ impl App {
 
     fn restart(&mut self, ctx: &egui::Context) {
         if let Err(e) = uk_app::host::shell::restart() {
-            self.error = Some(e.into());
+            self.error = Some(e);
             return;
         }
         ctx.send_viewport_cmd(egui::ViewportCommand::Close);
@@ -192,25 +195,24 @@ impl App {
                 self.drag = None;
             }
             Message::SelectThrough(id) => {
-                if let Some(index) = self.visible.iter().position(|v| *v == id) {
-                    if let Some(start) = self
+                if let Some(index) = self.visible.iter().position(|v| *v == id)
+                    && let Some(start) = self
                         .selected
                         .first()
                         .and_then(|s| self.visible.iter().position(|v| v == s))
-                    {
-                        let range = if start < index {
-                            start..=index
-                        } else {
-                            index..=start
-                        };
-                        self.selected = self
-                            .visible
-                            .iter()
-                            .enumerate()
-                            .filter(|(i, _)| range.contains(i))
-                            .map(|(_, id)| *id)
-                            .collect();
-                    }
+                {
+                    let range = if start < index {
+                        start..=index
+                    } else {
+                        index..=start
+                    };
+                    self.selected = self
+                        .visible
+                        .iter()
+                        .enumerate()
+                        .filter(|(i, _)| range.contains(i))
+                        .map(|(_, id)| *id)
+                        .collect();
                 }
                 self.drag = None;
             }

@@ -6,18 +6,8 @@ pub mod visuals;
 pub use egui;
 pub use egui_dock;
 pub use egui_extras;
-use font_loader::system_fonts::FontPropertyBuilder;
-use include_flate::flate;
+use fontdb::{Database, Family, Query, Stretch, Style, Weight};
 pub use paths::PathNode;
-
-flate!(static NOTOSANS_REG: [u8] from "fonts/NotoSans-Regular.ttf");
-flate!(static NOTOSANS_BOLD: [u8] from "fonts/NotoSans-Bold.ttf");
-flate!(static NOTOSANSJP_REG: [u8] from "fonts/NotoSansJP-Regular.ttf");
-flate!(static NOTOSANSJP_BOLD: [u8] from "fonts/NotoSansJP-Bold.ttf");
-flate!(static NOTOSANSKR_REG: [u8] from "fonts/NotoSansKR-Regular.ttf");
-flate!(static NOTOSANSKR_BOLD: [u8] from "fonts/NotoSansKR-Bold.ttf");
-flate!(static NOTOSANSSC_REG: [u8] from "fonts/NotoSansSC-Regular.ttf");
-flate!(static NOTOSANSSC_BOLD: [u8] from "fonts/NotoSansSC-Bold.ttf");
 
 pub fn load_fonts(context: &egui::Context) {
     let mut fonts = egui::FontDefinitions::default();
@@ -41,62 +31,69 @@ pub fn load_fonts(context: &egui::Context) {
             })
             .unwrap_or_else(|| "Ubuntu".to_owned())
     };
-    if let Some(system_font) =
-        font_loader::system_fonts::get(&FontPropertyBuilder::new().family(&font_to_try).build())
-    {
+    let mut database = Database::new();
+    database.load_system_fonts();
+    if let Some(system_font) = system_font(&database, &font_to_try, Weight::NORMAL) {
         fonts.font_data.insert(
             "System".to_owned(),
-            std::sync::Arc::new(egui::FontData::from_owned(system_font.0)),
+            std::sync::Arc::new(egui::FontData::from_owned(system_font)),
         );
     }
-    if let Some(system_font) = font_loader::system_fonts::get(
-        &FontPropertyBuilder::new()
-            .family(&font_to_try)
-            .bold()
-            .build(),
-    )
-    .or_else(|| {
-        let property = FontPropertyBuilder::new()
-            .family(&(font_to_try + " Bold"))
-            .build();
-        font_loader::system_fonts::get(&property)
-    }) {
+    if let Some(system_font) = system_font(&database, &font_to_try, Weight::BOLD)
+        .or_else(|| system_font(&database, &format!("{font_to_try} Bold"), Weight::NORMAL))
+    {
         fonts.font_data.insert(
             "Bold".to_owned(),
-            std::sync::Arc::new(egui::FontData::from_owned(system_font.0)),
+            std::sync::Arc::new(egui::FontData::from_owned(system_font)),
         );
     }
     fonts.font_data.insert(
         "Noto".to_owned(),
-        std::sync::Arc::new(egui::FontData::from_static(&NOTOSANS_REG)),
+        std::sync::Arc::new(egui::FontData::from_static(
+            uk_fonts::NOTO_SANS_REGULAR.as_slice(),
+        )),
     );
     fonts.font_data.insert(
         "NotoBold".to_owned(),
-        std::sync::Arc::new(egui::FontData::from_static(&NOTOSANS_BOLD)),
+        std::sync::Arc::new(egui::FontData::from_static(
+            uk_fonts::NOTO_SANS_BOLD.as_slice(),
+        )),
     );
     fonts.font_data.insert(
         "NotoJP".to_owned(),
-        std::sync::Arc::new(egui::FontData::from_static(&NOTOSANSJP_REG)),
+        std::sync::Arc::new(egui::FontData::from_static(
+            uk_fonts::NOTO_SANS_JP_REGULAR.as_slice(),
+        )),
     );
     fonts.font_data.insert(
         "NotoJPBold".to_owned(),
-        std::sync::Arc::new(egui::FontData::from_static(&NOTOSANSJP_BOLD)),
+        std::sync::Arc::new(egui::FontData::from_static(
+            uk_fonts::NOTO_SANS_JP_BOLD.as_slice(),
+        )),
     );
     fonts.font_data.insert(
         "NotoKR".to_owned(),
-        std::sync::Arc::new(egui::FontData::from_static(&NOTOSANSKR_REG)),
+        std::sync::Arc::new(egui::FontData::from_static(
+            uk_fonts::NOTO_SANS_KR_REGULAR.as_slice(),
+        )),
     );
     fonts.font_data.insert(
         "NotoKRBold".to_owned(),
-        std::sync::Arc::new(egui::FontData::from_static(&NOTOSANSKR_BOLD)),
+        std::sync::Arc::new(egui::FontData::from_static(
+            uk_fonts::NOTO_SANS_KR_BOLD.as_slice(),
+        )),
     );
     fonts.font_data.insert(
         "NotoSC".to_owned(),
-        std::sync::Arc::new(egui::FontData::from_static(&NOTOSANSSC_REG)),
+        std::sync::Arc::new(egui::FontData::from_static(
+            uk_fonts::NOTO_SANS_SC_REGULAR.as_slice(),
+        )),
     );
     fonts.font_data.insert(
         "NotoSCBold".to_owned(),
-        std::sync::Arc::new(egui::FontData::from_static(&NOTOSANSSC_BOLD)),
+        std::sync::Arc::new(egui::FontData::from_static(
+            uk_fonts::NOTO_SANS_SC_BOLD.as_slice(),
+        )),
     );
     if let Some(family) = fonts.families.get_mut(&egui::FontFamily::Proportional) {
         ["NotoSC", "NotoKR", "NotoJP", "Noto", "System"]
@@ -115,4 +112,16 @@ pub fn load_fonts(context: &egui::Context) {
             "NotoSCBold".to_owned(),
         ]);
     context.set_fonts(fonts);
+}
+
+/// Finds a system font by family and weight.
+fn system_font(database: &Database, family: &str, weight: Weight) -> Option<Vec<u8>> {
+    let query = Query {
+        families: &[Family::Name(family)],
+        weight,
+        stretch: Stretch::Normal,
+        style: Style::Normal,
+    };
+    let id = database.query(&query)?;
+    database.with_face_data(id, |data, _| data.to_vec())
 }

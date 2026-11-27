@@ -1,8 +1,9 @@
 use roead::aamp::Parameter;
 use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Copy, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Copy, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub enum ResType {
+    #[default]
     Invalid = -1,
     AbsTemperatureBlender = 0,
     AbsTemperatureSelector = 1,
@@ -111,12 +112,6 @@ pub enum ResType {
     YSpeedSelector = 104,
     ZEx00ExposureBlender = 105,
     ZEx00ExposureSelector = 106,
-}
-
-impl Default for ResType {
-    fn default() -> Self {
-        Self::Invalid
-    }
 }
 
 impl From<i32> for ResType {

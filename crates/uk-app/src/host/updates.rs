@@ -1,8 +1,14 @@
 //! Update checking and self-update installation against GitHub releases.
 
+use std::path::{Path, PathBuf};
+
 use anyhow_ext::{Context, Result};
 use serde::{Deserialize, Serialize};
-use uk_manager::{core::Manager, settings::UpdatePreference, util::get_temp_file};
+use uk_manager::{
+    core::Manager,
+    settings::UpdatePreference,
+    util::{get_temp_file, get_temp_folder},
+};
 
 use crate::{
     error::AppError,
@@ -108,26 +114,193 @@ pub fn install_update(version: VersionResponse) -> Result<UpdatePlan> {
         .find(|asset| asset.name == asset_name)
         .ok_or(AppError::UpdateUnavailable)?;
     let data = http_get(&asset.browser_download_url)?;
-    let temp_file = get_temp_file();
-    fs_err::write(temp_file.as_path(), data)?;
+    let archive = get_temp_file();
+    fs_err::write(archive.as_path(), data)?;
     let exe = std::env::current_exe()?;
-    if cfg!(windows) {
-        let mut arc = zip::ZipArchive::new(fs_err::File::open(temp_file.as_path())?)?;
-        arc.extract(temp_file.parent().context("Weird, no temp file parent")?)?;
-        fs_err::rename(&exe, exe.with_extension("bak"))?;
-        fs_err::copy(temp_file.with_file_name("ukmm.exe"), exe)?;
-    } else {
-        fs_err::rename(&exe, exe.with_extension("bak"))?;
-        let out = std::process::Command::new("tar")
-            .arg("xf")
-            .arg(temp_file.as_path())
-            .arg("-C")
-            .arg(exe.parent().context("Weird, no exe parent")?)
-            .arg("--overwrite")
-            .output()?;
-        if !out.stderr.is_empty() {
-            anyhow_ext::bail!(String::from_utf8_lossy(&out.stderr).to_string());
-        }
-    };
+    install_update_archive(&exe, archive.as_path())?;
     Ok(UpdatePlan::Restart)
+}
+
+/// Extracts the release archive and installs the binary matching `exe`.
+///
+/// The replacement is staged beside the live executable so the final rename
+/// stays on one filesystem. If that final step fails, the previous executable
+/// is restored before the error is returned.
+fn install_update_archive(exe: &Path, archive: &Path) -> Result<()> {
+    let extracted = extract_update_binary(archive, exe)?;
+    let staged = stage_replacement(exe, &extracted)?;
+    let result = replace_executable(exe, &staged);
+    if result.is_err() {
+        let _ = fs_err::remove_file(staged);
+    }
+    result
+}
+
+/// Replaces `exe` with `replacement`, restoring `exe` if the second rename
+/// fails. The old executable remains beside the new one as `.bak` on success.
+fn replace_executable(exe: &Path, replacement: &Path) -> Result<()> {
+    let backup = exe.with_extension("bak");
+    if backup.exists() {
+        fs_err::remove_file(&backup).with_context(|| {
+            format!(
+                "Failed to remove the old update backup {}",
+                backup.display()
+            )
+        })?;
+    }
+    fs_err::rename(exe, &backup)
+        .with_context(|| format!("Failed to back up the running executable {}", exe.display()))?;
+
+    match fs_err::rename(replacement, exe) {
+        Ok(()) => Ok(()),
+        Err(error) => {
+            let message = format!(
+                "Failed to install the replacement executable {}: {error}",
+                replacement.display()
+            );
+            match fs_err::rename(&backup, exe) {
+                Ok(()) => {
+                    Err(anyhow_ext::anyhow!(
+                        "{message}; the previous executable was restored"
+                    ))
+                }
+                Err(rollback) => {
+                    Err(anyhow_ext::anyhow!(
+                        "{message}; restoring the previous executable also failed: {rollback}"
+                    ))
+                }
+            }
+        }
+    }
+}
+
+/// Copies the extracted binary to a temporary sibling of the live executable.
+fn stage_replacement(exe: &Path, extracted: &Path) -> Result<PathBuf> {
+    let parent = exe
+        .parent()
+        .context("The running executable has no parent directory")?;
+    let file_name = exe
+        .file_name()
+        .context("The running executable has no file name")?
+        .to_string_lossy();
+    let staged = parent.join(format!(".{file_name}.new-{}", std::process::id()));
+    if staged.exists() {
+        fs_err::remove_file(&staged).with_context(|| {
+            format!(
+                "Failed to remove the stale update stage {}",
+                staged.display()
+            )
+        })?;
+    }
+    fs_err::copy(extracted, &staged).with_context(|| {
+        format!(
+            "Failed to stage the replacement executable {}",
+            staged.display()
+        )
+    })?;
+    Ok(staged)
+}
+
+/// The release binary corresponding to the currently running frontend.
+fn release_binary_name(exe: &Path) -> &'static str {
+    if exe.file_stem().and_then(|name| name.to_str()) == Some("ukmm-legacy") {
+        "ukmm-legacy"
+    } else {
+        "ukmm"
+    }
+}
+
+/// Extracts the release archive and returns the matching binary.
+#[cfg(target_os = "windows")]
+fn extract_update_binary(archive: &Path, exe: &Path) -> Result<PathBuf> {
+    let temp = get_temp_folder();
+    let extracted = temp.join("release");
+    fs_err::create_dir_all(&extracted)?;
+    let mut zip = zip::ZipArchive::new(fs_err::File::open(archive)?)?;
+    zip.extract(&extracted)?;
+    let name = format!("{}.exe", release_binary_name(exe));
+    find_binary(&extracted, &name)
+        .with_context(|| format!("The update archive does not contain {name}"))
+}
+
+/// Extracts the release archive and returns the matching binary.
+#[cfg(not(target_os = "windows"))]
+fn extract_update_binary(archive: &Path, exe: &Path) -> Result<PathBuf> {
+    let temp = get_temp_folder();
+    let extracted = temp.join("release");
+    fs_err::create_dir_all(&extracted)?;
+    let output = std::process::Command::new("tar")
+        .arg("xf")
+        .arg(archive)
+        .arg("-C")
+        .arg(&extracted)
+        .output()?;
+    if !output.status.success() {
+        anyhow_ext::bail!(
+            "Failed to extract the update archive: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+    let name = release_binary_name(exe);
+    find_binary(&extracted, name)
+        .with_context(|| format!("The update archive does not contain {name}"))
+}
+
+/// Finds a file with the requested name below `root`.
+fn find_binary(root: &Path, name: &str) -> Option<PathBuf> {
+    for entry in fs_err::read_dir(root).ok()?.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            if let Some(found) = find_binary(&path, name) {
+                return Some(found);
+            }
+        } else if path.file_name().and_then(|file_name| file_name.to_str()) == Some(name) {
+            return Some(path);
+        }
+    }
+    None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_failed_replacement_restores_the_running_executable() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let exe = dir.path().join("ukmm");
+        let replacement = dir.path().join("missing");
+        fs_err::write(&exe, b"old executable").expect("write old executable");
+
+        let error = replace_executable(&exe, &replacement).expect_err("replacement should fail");
+        assert!(
+            error
+                .to_string()
+                .contains("previous executable was restored")
+        );
+        assert_eq!(
+            fs_err::read(&exe).expect("read restored executable"),
+            b"old executable"
+        );
+        assert!(!exe.with_extension("bak").exists());
+    }
+
+    #[test]
+    fn a_successful_replacement_keeps_the_old_executable_as_a_backup() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let exe = dir.path().join("ukmm");
+        let replacement = dir.path().join("new");
+        fs_err::write(&exe, b"old executable").expect("write old executable");
+        fs_err::write(&replacement, b"new executable").expect("write new executable");
+
+        replace_executable(&exe, &replacement).expect("replace executable");
+        assert_eq!(
+            fs_err::read(&exe).expect("read new executable"),
+            b"new executable"
+        );
+        assert_eq!(
+            fs_err::read(exe.with_extension("bak")).expect("read backup"),
+            b"old executable"
+        );
+    }
 }

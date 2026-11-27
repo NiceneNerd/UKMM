@@ -51,10 +51,10 @@ impl From<ROMError> for uk_content::UKError {
 }
 
 flate!(static MAP_SRC_U: str from "data/filemap_wiiu.json");
-const FILE_MAP_U: LazyLock<Arc<DashMap<String, [&'static str; 3]>>> =
+static FILE_MAP_U: LazyLock<Arc<DashMap<String, [&'static str; 3]>>> =
     LazyLock::new(|| Arc::new(serde_json::from_str(MAP_SRC_U.as_ref()).unwrap()));
 flate!(static MAP_SRC_NX: str from "data/filemap_nx.json");
-const FILE_MAP_NX: LazyLock<Arc<DashMap<String, [&'static str; 3]>>> =
+static FILE_MAP_NX: LazyLock<Arc<DashMap<String, [&'static str; 3]>>> =
     LazyLock::new(|| Arc::new(serde_json::from_str(MAP_SRC_NX.as_ref()).unwrap()));
 type ResourceCache = Cache<String, Arc<ResourceData>>;
 type SarcCache = Cache<String, Arc<Sarc<'static>>>;
@@ -241,10 +241,10 @@ impl ResourceReader {
 
     pub fn get_data(&self, path: impl AsRef<Path>) -> Result<Arc<ResourceData>> {
         let canon = canonicalize(path.as_ref());
-        log::trace!("Loading resource {}", &canon);
+        log::trace!("Loading resource {}", canon);
         self.cache
             .try_get_with(canon.clone(), || -> Result<_> {
-                log::trace!("Resource {} not in cache, pulling", &canon);
+                log::trace!("Resource {} not in cache, pulling", canon);
                 let data = self.get_bytes_uncached(path)?;
                 let resource = match self.bin_type {
                     BinType::Nintendo => {
@@ -337,7 +337,7 @@ impl ResourceReader {
     pub fn get_bytes_from_sarc(&self, nest_path: &str, aoc: bool) -> Result<Vec<u8>> {
         let parts = nest_path.split("//").collect::<Vec<_>>();
         let root_str = format!("Aoc/0010/{}", parts[0]);
-        let root = aoc.then_some(root_str.as_str()).unwrap_or(parts[0]);
+        let root = if aoc { root_str.as_str() } else { parts[0] };
         let (super_container_path, container_path, file_path) = match parts.len() {
             2 => (None, root, parts[1]),
             3 => (Some(root), parts[1], parts[2]),

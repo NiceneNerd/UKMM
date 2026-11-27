@@ -46,15 +46,13 @@ impl TabViewer for super::App {
                         if let Some(mod_) = self.core.with_mod_manager(|mm| mm.get_mod(id.0)) {
                             if let Some(info::Message::RequestOptions) =
                                 info::ModInfo(&mod_).show(ui).inner
+                                && let Some(entry) = self.snap.entries.iter().find(|e| e.id == id)
                             {
-                                if let Some(entry) = self.snap.entries.iter().find(|e| e.id == id) {
-                                    self.options_modal =
-                                        Some(super::options::OptionsModal::for_mod(
-                                            id,
-                                            entry.meta.options.clone(),
-                                            entry.options.clone(),
-                                        ));
-                                }
+                                self.options_modal = Some(super::options::OptionsModal::for_mod(
+                                    id,
+                                    entry.meta.options.clone(),
+                                    entry.options.clone(),
+                                ));
                             }
                         } else {
                             ui.centered_and_justified(|ui| {

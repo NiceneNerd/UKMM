@@ -45,20 +45,16 @@ impl File {
     pub fn should_move(&self, from: &Path, to: &Path) -> Result<bool> {
         let old = from.join(self.name.as_str());
         let new = to.join(self.name.as_str());
-        let result = if !old.exists() {
+        if !old.exists() {
             Ok(false)
-        } else if !new.exists() {
+        } else if !new.exists() || old.metadata()?.modified()? != new.metadata()?.modified()? {
+            //else if old.metadata()?.created()? > new.metadata()?.created()? {
+            //    Ok(true)
+            //}
             Ok(true)
-        } else if old.metadata()?.modified()? != new.metadata()?.modified()? {
-            Ok(true)
+        } else {
+            Ok(false)
         }
-        //else if old.metadata()?.created()? > new.metadata()?.created()? {
-        //    Ok(true)
-        //}
-        else {
-            Ok(false)
-        };
-        result
     }
 
     #[inline(always)]
@@ -71,7 +67,7 @@ impl File {
         let new = to.join(self.name.as_str());
         if old.exists() {
             std::fs::copy(&old, &new)
-                .with_context(|| format!("Failed to deploy {} to {}", self.name, &new.display()))?;
+                .with_context(|| format!("Failed to deploy {} to {}", self.name, new.display()))?;
             std::fs::File::options()
                 .write(true)
                 .open(new)?
@@ -96,7 +92,7 @@ impl File {
         }
         if old.exists() {
             std::fs::hard_link(old, &new)
-                .with_context(|| format!("Failed to deploy {} to {}", self.name, &new.display()))
+                .with_context(|| format!("Failed to deploy {} to {}", self.name, new.display()))
                 .map_err(|e| {
                     if e.root_cause().to_string().contains("os error 17") {
                         e.context(

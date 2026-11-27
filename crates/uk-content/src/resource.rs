@@ -344,7 +344,7 @@ impl Mergeable for MergeableResource {
             _ => {
                 panic!(
                     "Tried to diff incompatible resources: {} and {}",
-                    &self, &other
+                    self, other
                 )
             }
         }
@@ -443,7 +443,7 @@ impl Mergeable for MergeableResource {
             _ => {
                 panic!(
                     "Tried to merge incompatible resources: {} and {}",
-                    &self, &diff
+                    self, diff
                 )
             }
         }
@@ -704,11 +704,11 @@ impl MergeableResource {
 }
 
 fn as_u16_be(array: &[u8]) -> u16 {
-    ((array[1] as u16) << 0) + ((array[0] as u16) << 8)
+    (array[1] as u16) + ((array[0] as u16) << 8)
 }
 
 fn as_u16_le(array: &[u8]) -> u16 {
-    ((array[0] as u16) << 0) + ((array[1] as u16) << 8)
+    (array[0] as u16) + ((array[1] as u16) << 8)
 }
 
 pub trait ResourceRegister {

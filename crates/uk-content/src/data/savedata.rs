@@ -66,7 +66,7 @@ impl std::hash::Hash for Flag {
 
 impl PartialOrd for Flag {
     fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
-        Some(self.hash.cmp(&other.hash))
+        Some(self.cmp(other))
     }
 }
 

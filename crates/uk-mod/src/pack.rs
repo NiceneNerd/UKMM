@@ -241,7 +241,7 @@ impl ModPacker {
                 anyhow_ext::bail!("Source directory does not exist: {}", source_dir.display());
             }
             let meta = if let Some(meta) = meta {
-                log::debug!("Using providing meta info:\n{:#?}", &meta);
+                log::debug!("Using providing meta info:\n{:#?}", meta);
                 meta
             } else if let Some(rules) = source.join("rules.txt").exists_then() {
                 log::debug!("Attempting to parse existing rules.txt");
@@ -342,7 +342,7 @@ impl ModPacker {
             .collect::<Vec<PathBuf>>();
         let total_files = files.len();
         let current_file = AtomicUsize::new(0);
-        log::debug!("Resources found in root {}:\n{:#?}", root.display(), &files);
+        log::debug!("Resources found in root {}:\n{:#?}", root.display(), files);
         Ok(files
             .into_par_iter()
             .map(|path| -> Result<Option<String>> {
@@ -376,7 +376,7 @@ impl ModPacker {
                 }
 
                 if !self.hash_table.is_file_modded(&canon, &*file_data, true) {
-                    log::trace!("Resource {} not modded, ignoring", &canon);
+                    log::trace!("Resource {} not modded, ignoring", canon);
                     return Ok(None);
                 }
 
@@ -394,11 +394,14 @@ impl ModPacker {
                     );
                 }
                 self.process_resource(name.clone(), canon.clone(), resource, false)
-                    .with_context(|| jstr!("Failed to process resource {&canon}"))?;
+                    .with_context(|| {
+                        let canon = canon.as_str();
+                        jstr!("Failed to process resource {canon}")
+                    })?;
                 if !is_mergeable && is_mergeable_sarc(canon.as_str(), &file_data) {
                     log::trace!(
                         "Resource {} is a mergeable SARC, processing contents",
-                        &canon
+                        canon
                     );
                     self.process_sarc(
                         Sarc::new(file_data)?,
@@ -406,7 +409,10 @@ impl ModPacker {
                         self.hash_table.is_file_new(&canon),
                         canon.starts_with("Aoc"),
                     )
-                    .with_context(|| jstr!("Failed to process SARC file {&canon}"))?;
+                    .with_context(|| {
+                        let canon = canon.as_str();
+                        jstr!("Failed to process SARC file {canon}")
+                    })?;
                 }
 
                 let progress = current_file.load(std::sync::atomic::Ordering::Relaxed) + 1;
@@ -439,13 +445,13 @@ impl ModPacker {
         in_new_sarc: bool,
     ) -> Result<()> {
         if self.built_resources.contains(&canon) {
-            log::trace!("Already processed {}, skipping", &canon);
+            log::trace!("Already processed {}, skipping", canon);
             return Ok(());
         }
         if canon.starts_with("Pack/Bootup_") {
             log::trace!(
                 "{} must always contain the same single file, skipping direct processing",
-                &canon
+                canon
             );
             return Ok(());
         }
@@ -484,33 +490,33 @@ impl ModPacker {
                 })
                 .ok()
         });
-        log::trace!("Resource {} has a master: {}", &canon, reference.is_some());
+        log::trace!("Resource {} has a master: {}", canon, reference.is_some());
         if let (Some(res), Some(ref_res)) = (
             resource.as_mergeable(),
             reference.as_ref().and_then(|rrd| rrd.as_mergeable()),
         ) {
             if ref_res == res {
-                log::trace!("{} not modded, skipping", &canon);
+                log::trace!("{} not modded, skipping", canon);
                 return Ok(());
             }
-            log::trace!("Diffing {}", &canon);
+            log::trace!("Diffing {}", canon);
             resource = ResourceData::Mergeable(ref_res.diff(res));
         } else if let (Some(sarc), Some(ref_sarc)) = (
             resource.as_sarc(),
             reference.as_ref().and_then(|rrd| rrd.as_sarc()),
         ) {
             if ref_sarc == sarc && !in_new_sarc {
-                log::trace!("{} not modded, skipping", &canon);
+                log::trace!("{} not modded, skipping", canon);
                 return Ok(());
             }
-            log::trace!("Diffing {}", &canon);
+            log::trace!("Diffing {}", canon);
             resource = ResourceData::Sarc(ref_sarc.diff(sarc));
         } else if let (Some(bin), Some(ref_bin)) = (
             resource.as_binary(),
             reference.as_ref().and_then(|rrd| rrd.as_binary()),
         ) && ref_bin == bin
         {
-            log::trace!("{} not modded, skipping", &canon);
+            log::trace!("{} not modded, skipping", canon);
             return Ok(());
         }
 
@@ -537,12 +543,13 @@ impl ModPacker {
             let file_data = decompress_if(file.data);
 
             if !self.hash_table.is_file_modded(&canon, &*file_data, true) && !is_new_sarc {
-                log::trace!("{} in SARC {} not modded, skipping", &canon, path.display());
+                log::trace!("{} in SARC {} not modded, skipping", canon, path.display());
                 continue;
             }
 
             let resource = ResourceData::from_binary(&name, &*file_data).with_context(|| {
-                jstr!("Failed to parse resource {&canon} in SARC {&path.display().to_string()}")
+                let canon = canon.as_str();
+                jstr!("Failed to parse resource {canon} in SARC {&path.display().to_string()}")
             })?;
             if let ResourceData::Mergeable(
                 uk_content::resource::MergeableResource::BinaryOverride(v),
@@ -558,12 +565,13 @@ impl ModPacker {
             if is_mergeable_sarc(canon.as_str(), &file_data) {
                 log::trace!(
                     "Resource {} in SARC {} is a mergeable SARC, processing contents",
-                    &canon,
+                    canon,
                     path.display()
                 );
                 self.process_sarc(Sarc::new(file_data)?, name.as_ref(), is_new_sarc, is_aoc)
                     .with_context(|| {
-                        jstr!("Failed to process {&canon} in SARC {&path.display().to_string()}")
+                        let canon = canon.as_str();
+                        jstr!("Failed to process {canon} in SARC {&path.display().to_string()}")
                     })?;
             }
         }
@@ -647,7 +655,7 @@ impl ModPacker {
         for group in &self.meta.options {
             roots.extend(group.options().iter().map(|opt| opt_root.join(&opt.path)))
         }
-        log::debug!("Detected options:\n{:#?}", &roots);
+        log::debug!("Detected options:\n{:#?}", roots);
         roots.into_iter().collect()
     }
 

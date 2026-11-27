@@ -1,0 +1,24 @@
+[package]
+name = "gpui-spike"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+# Stage 0 feasibility spike for the GPUI Kit frontend.
+# Throwaway: deleted once `docs/gpui-spike.md` is written.
+#
+# This is its own workspace on purpose: `gpui-kit` and the repo's `uk-ui`
+# cannot be resolved together (see the root Cargo.toml `exclude` note).
+[workspace]
+
+[dependencies]
+env_logger = "0.11"
+flume = "0.12"
+fontdb = "0.16"
+gpui-kit = "=0.10.0"
+rfd = "0.17"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[dev-dependencies]
+gpui-kit = { version = "=0.10.0", features = ["test-support"] }

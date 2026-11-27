@@ -150,7 +150,7 @@ impl ParallelZipReader {
     }
 
     pub fn iter(&self) -> impl Iterator<Item = &&Path> {
-        self.borrow_files().iter().map(|(f, _)| f)
+        self.borrow_files().keys()
     }
 
     pub fn get_file(&self, file: impl AsRef<Path>) -> Result<Vec<u8>> {
@@ -163,11 +163,11 @@ impl ParallelZipReader {
                     let mut reader = self_
                         .borrow_zip()
                         .read(file)
-                        .with_context(|| format!("Failed to lookup file {} in ZIP", &file.path))?;
+                        .with_context(|| format!("Failed to lookup file {} in ZIP", file.path))?;
                     let mut buffer = vec![0u8; file.size];
                     reader
                         .read_exact(&mut buffer)
-                        .with_context(|| format!("Failed to read file {} from ZIP", &file.path))?;
+                        .with_context(|| format!("Failed to read file {} from ZIP", file.path))?;
                     Ok(buffer)
                 })
         }
@@ -730,7 +730,7 @@ impl ModUnpacker {
                     "No copy of {} found in game dump or any mod. Sometimes this is a problem with the mod or \
                     your game dump. However, it can also be a temporary cache error. If you know your dump and its \
                     configuration are sound, try restarting UKMM. If it persists, copy the error details and post \
-                    as a comment to https://github.com/NiceneNerd/UKMM/issues/120.", &filepath
+                    as a comment to https://github.com/NiceneNerd/UKMM/issues/120.", filepath
                 );
                 for e in dump_error {
                     err = e.context(err);

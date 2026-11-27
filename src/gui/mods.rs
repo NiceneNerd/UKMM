@@ -272,32 +272,31 @@ impl App {
                         self.do_update(Message::SelectOnly(id));
                     }
                 }
-            } else if ui.input(|i| i.key_pressed(Key::ArrowUp)) {
-                if let Some(index) = self
+            } else if ui.input(|i| i.key_pressed(Key::ArrowUp))
+                && let Some(index) = self
                     .visible
                     .iter()
                     .position(|id| self.selected.contains(id))
                     .map(|i| i.saturating_sub(1))
-                {
-                    let id = self.visible[index];
-                    if ui.input(|i| i.modifiers.shift) {
-                        self.do_update(Message::SelectAlso(id));
-                    } else {
-                        self.do_update(Message::SelectOnly(id));
-                    }
+            {
+                let id = self.visible[index];
+                if ui.input(|i| i.modifiers.shift) {
+                    self.do_update(Message::SelectAlso(id));
+                } else {
+                    self.do_update(Message::SelectOnly(id));
                 }
             }
         }
         self.render_drag_state(*text_height, *icon_width, *numeric_col_width, ui);
         if ui.input_mut(|i| i.pointer.any_released()) {
             ui.memory_mut(|m| m.data.insert_temp(Id::new("drag_delay_frames"), 0usize));
-            if let (Some(dragged), Some(hovered)) = (self.drag, self.hover) {
-                if dragged != hovered {
-                    // The destination is a load-order index, not a row index.
-                    let index = self.drag_dest(hovered);
-                    let ids = self.selected.clone();
-                    self.session.dispatch(Command::MoveTo { ids, index });
-                }
+            if let (Some(dragged), Some(hovered)) = (self.drag, self.hover)
+                && dragged != hovered
+            {
+                // The destination is a load-order index, not a row index.
+                let index = self.drag_dest(hovered);
+                let ids = self.selected.clone();
+                self.session.dispatch(Command::MoveTo { ids, index });
             }
             self.drag = None;
             ui.output_mut(|o| o.cursor_icon = CursorIcon::Default);

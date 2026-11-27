@@ -34,8 +34,11 @@ inspiration in some ways from the famous [Mod Organizer
 
 ## Setup and Use
 
-Unlike BCML, setup is pretty much just download and unzip. For more details
-consult [the Book](https://nicenenerd.github.io/UKMM/).
+Unlike BCML, setup is pretty much just download and install (or unpack).
+Release archives include `ukmm` and `ukmm-legacy`. The primary `ukmm`
+executable uses GPUI and requires a working Vulkan driver on Linux; use
+`ukmm-legacy`, the EGUI/OpenGL fallback, when Vulkan is unavailable. For more
+details consult [the Book](https://nicenenerd.github.io/UKMM/).
 
 ## Building from Source
 
@@ -43,12 +46,23 @@ Unlike BCML, building from source is easy.
 
 Requirements:
 
-- Recent Rust toolchain (MSRV 1.88)
+- Rust toolchain (MSRV 1.92)
 - A compiler that supports C++17
 - Modern CMake (4+)
+- On Linux, a working Vulkan driver for the GPUI frontend
+- On Linux, GTK 3 development headers for the legacy frontend
 
-Nothing else special is required. Generate a release build by running `cargo
-build --release` in the root repo folder. It may take a while.
+Generate a release build by running `cargo build --release` in the root repo
+folder. It may take a while. The frontend behavior is:
+
+- `ukmm` uses the GPUI frontend when the `gui-gpui` feature is enabled and
+  prefers it when both frontends are present.
+- `ukmm-legacy` is always the EGUI/OpenGL frontend and is the fallback on
+  systems without a usable Vulkan driver.
+
+Distribution release builds enable both frontends. Until the GPUI frontend
+becomes the default, a local dual-frontend build can be produced with
+`cargo build --release --features gui-gpui`.
 
 ## Contributing 
 

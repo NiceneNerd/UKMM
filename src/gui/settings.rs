@@ -129,7 +129,6 @@ fn render_deploy_config(config: &mut DeployConfig, platform: Platform, ui: &mut 
 
 fn render_platform_config(config: &mut PlatformDraft, platform: Platform, ui: &mut Ui) -> bool {
     let mut changed = false;
-    let config = config;
     let mut name = "Settings_Platform_Language".localize();
     let mut description = "Settings_Platform_Language_Desc".localize();
     render_setting(&name, &description, ui, |ui| {

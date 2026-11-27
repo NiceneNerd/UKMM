@@ -247,10 +247,10 @@ impl ModPackerBuilder {
                         for (i, opt) in opt_group.options_mut().iter_mut().enumerate() {
                             render_option(opt, defaults.as_mut(), folders, &mut delete, i, id, ui);
                         }
-                        if let OptionGroup::Multiple(group) = opt_group {
-                            if let Some(defaults) = defaults.filter(|d| &group.defaults != d) {
-                                group.defaults = defaults;
-                            }
+                        if let OptionGroup::Multiple(group) = opt_group
+                            && let Some(defaults) = defaults.filter(|d| &group.defaults != d)
+                        {
+                            group.defaults = defaults;
                         }
                         if let Some(i) = delete {
                             opt_group.options_mut().remove(i);

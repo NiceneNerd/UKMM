@@ -9,6 +9,13 @@ moved and resized into whatever arrangement you like (and you can use the Reset
 button under the Window menu if you end up not liking it). Let's cover a few of
 the most important parts.
 
+Along the very top is the toolbar: the menus on the left, then the profile pill,
+and on the right a button to show or hide the Log panel (also under the Window
+menu), the Settings gear, and the platform indicator. Along the very bottom is
+the status bar: the current profile and any pending change count on the left,
+and on the right an update notice if one is available, a warning if the game
+dump is not found, and the UKMM version.
+
 ### Mods Tab
 
 Most of your real business is done here. Along the top bar of the mods tab you
@@ -60,13 +67,20 @@ installation. Use it if you want, or don't; it's up to you.
 
 - Most of the Packaging tab is self-explanatory if you understand [packaging
   UKMM mods](./mod_format.md).
-- Most of what you need to know about the Settings tab goes back to
-  [Configuration](setup/configuration.md).
+- Settings is not a docked tab: it opens in its own window from the gear
+  button in the toolbar or the Settings item under the Window menu. The window
+  has a sidebar with three pages — General, Wii U Config, and Switch Config —
+  and shows one page at a time. Most of what you need to know about it goes
+  back to [Configuration](setup/configuration.md). Each platform page shows a
+  status pill summarizing its game dump setup, and dump paths warn inline
+  when they are empty or do not exist.
 - The Deploy tab shows your current deployment settings. If you don't have
   automatic deployment turned on, you will need to click the Deploy button here
   to deploy your mods to their final destination.
 - The Log tab is pretty much what it says on the tin. If you need to track down
-  some error or problem, check here. If the default logging information isn't
+  some error or problem, check here. You can collapse or hide the panel entirely
+  with the toggle button in the top toolbar (or the Log item under the Window
+  menu). If the default logging information isn't
   enough, you can enable verbose logging in the Help menu. If you don't care
   about performance and *really* need to dig deep, you can try setting the
   environment variable `RUST_LOG=trace`, but be warned, **this is extreme

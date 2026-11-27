@@ -22,6 +22,7 @@ impl std::fmt::Display for PlayerState {
     }
 }
 
+#[allow(clippy::try_from_instead_of_from_str)]
 impl TryFrom<&str> for PlayerState {
     type Error = anyhow::Error;
 

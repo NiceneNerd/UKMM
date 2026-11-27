@@ -98,6 +98,7 @@ impl std::fmt::Display for Map {
     }
 }
 
+#[allow(clippy::try_from_instead_of_from_str)]
 impl TryFrom<&str> for Map {
     type Error = anyhow::Error;
 
@@ -165,6 +166,7 @@ impl<'a> FromIterator<&'a str> for MapAndUnit {
     }
 }
 
+#[allow(clippy::try_from_instead_of_from_str)]
 impl TryFrom<&str> for MapAndUnit {
     type Error = anyhow::Error;
 

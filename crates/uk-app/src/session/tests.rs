@@ -903,8 +903,16 @@ fn update_from_path_replaces_the_installed_file() {
 
     // The installed file is the new one, not just the new metadata.
     let installed = snapshot(&session).entries[0].path.clone();
-    assert!(zip_entries(&installed).contains(&"content/b.txt".to_string()));
-    assert!(!zip_entries(&installed).contains(&"content/a.txt".to_string()));
+    assert!(
+        zip_entries(&installed)
+            .iter()
+            .any(|entry| entry == "content/b.txt")
+    );
+    assert!(
+        !zip_entries(&installed)
+            .iter()
+            .any(|entry| entry == "content/a.txt")
+    );
 }
 
 #[test]
@@ -983,6 +991,8 @@ fn a_background_job_runs_without_setting_busy() {
     // background job must not.
     let job = session.dispatch_background(Command::OneClick(String::new()));
     let mut saw_progress = false;
+    let mut saw_background_start = false;
+    let mut saw_foreground_start = false;
     loop {
         let event = rx
             .recv_timeout(Duration::from_secs(30))
@@ -990,10 +1000,24 @@ fn a_background_job_runs_without_setting_busy() {
         if matches!(&event, Event::Progress { .. }) {
             saw_progress = true;
         }
+        if matches!(&event, Event::BackgroundJobStarted(j) if *j == job) {
+            saw_background_start = true;
+        }
+        if matches!(&event, Event::JobStarted(_)) {
+            saw_foreground_start = true;
+        }
         if matches!(&event, Event::JobDone { job: j, .. } if *j == job) {
             break;
         }
     }
+    assert!(
+        saw_background_start,
+        "background jobs announce their lifecycle"
+    );
+    assert!(
+        !saw_foreground_start,
+        "background jobs do not claim foreground busy state"
+    );
     assert!(!saw_progress, "background jobs do not report progress");
     assert!(snapshot(&session).busy.is_none());
 
@@ -1001,6 +1025,41 @@ fn a_background_job_runs_without_setting_busy() {
     let (events, result) = run(&session, &rx, Command::OneClick(String::new()));
     assert!(result.is_err());
     assert!(events.iter().any(|e| matches!(e, Event::Progress { .. })));
+}
+
+#[test]
+fn a_dead_worker_reports_dispatch_failure_instead_of_dropping_the_command() {
+    let (_dir, mut session) = temp_session();
+    let events = session.subscribe();
+    let (dead_tx, dead_rx) = flume::unbounded();
+    drop(dead_rx);
+    session.tx = dead_tx;
+
+    let error = session
+        .try_dispatch(Command::Remerge)
+        .expect_err("a disconnected worker must reject the command");
+    assert!(matches!(error, AppError::WorkerUnavailable), "{error:?}");
+
+    let job = session.dispatch(Command::Remerge);
+    let mut saw_error = false;
+    let mut saw_done = false;
+    loop {
+        let event = events
+            .recv_timeout(Duration::from_secs(10))
+            .expect("dispatch failure event");
+        if matches!(&event, Event::Error(AppError::WorkerUnavailable)) {
+            saw_error = true;
+        }
+        if matches!(&event, Event::JobDone { job: j, result: Err(AppError::WorkerUnavailable) } if *j == job)
+        {
+            saw_done = true;
+        }
+        if saw_error && saw_done {
+            break;
+        }
+    }
+    assert!(saw_error);
+    assert!(saw_done);
 }
 
 // ------------------------------------------------------------ settings save

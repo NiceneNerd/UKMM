@@ -168,6 +168,7 @@ pub enum Weather {
     BlueskyRain,
 }
 
+#[allow(clippy::try_from_instead_of_from_str)]
 impl TryFrom<&str> for Weather {
     type Error = UKError;
 
@@ -229,9 +230,10 @@ impl fmt::Display for Weather {
 }
 
 #[allow(non_camel_case_types)]
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 
 pub enum Time {
+    #[default]
     Morning_A,
     Morning_B,
     Noon_A,
@@ -250,12 +252,7 @@ impl fmt::Display for Time {
     }
 }
 
-impl Default for Time {
-    fn default() -> Self {
-        Self::Morning_A
-    }
-}
-
+#[allow(clippy::try_from_instead_of_from_str)]
 impl TryFrom<&str> for Time {
     type Error = UKError;
 

@@ -399,12 +399,14 @@ mod tests {
         // (the old substring hack would have picked Big here).
         let dir = tempfile::tempdir().unwrap();
         let content = fake_dump(dir.path());
-        let mut draft = PlatformDraft::default();
-        draft.dump = DumpDraft::Unpacked {
-            host_path:   "/".into(),
-            content_dir: Some(content),
-            update_dir:  None,
-            aoc_dir:     None,
+        let draft = PlatformDraft {
+            dump: DumpDraft::Unpacked {
+                host_path:   "/".into(),
+                content_dir: Some(content),
+                update_dir:  None,
+                aoc_dir:     None,
+            },
+            ..Default::default()
         };
         assert!(draft.validate(Platform::Switch).is_ok());
     }

@@ -88,7 +88,7 @@ pub fn import_cemu_settings(core: &Manager, path: &Path) -> Result<()> {
                 str_.into()
             }
         });
-    let exe_cmd = if exe.is_some() {
+    let exe_cmd = if let Some(exe) = exe {
         if let Some(item) = base {
             let rpx = item
                 .parent()
@@ -101,20 +101,20 @@ pub fn import_cemu_settings(core: &Manager, path: &Path) -> Result<()> {
             {
                 Some(format!(
                     "{} -g \"{}\"",
-                    exe.unwrap(),
+                    exe,
                     rpx.strip_prefix(r"\\?\").unwrap()
                 ))
             }
             #[cfg(not(windows))]
             {
                 if rpx.contains(' ') {
-                    Some(format!("{} -g \"{}\"", exe.unwrap(), rpx))
+                    Some(format!("{} -g \"{}\"", exe, rpx))
                 } else {
-                    Some(format!("{} -g {}", exe.unwrap(), rpx))
+                    Some(format!("{} -g {}", exe, rpx))
                 }
             }
         } else {
-            exe
+            Some(exe)
         }
     } else {
         None
@@ -222,7 +222,7 @@ pub fn migrate_bcml(core: &Manager) -> Result<()> {
         }
         core.reload()?;
         log::info!("Attempting to import BCML Wii U mods");
-        import_mods(&core, bcml_settings.store_dir.join("mods"))?;
+        import_mods(core, bcml_settings.store_dir.join("mods"))?;
     }
     if let Some(game_dir) = bcml_settings
         .game_dir_nx
@@ -252,7 +252,7 @@ pub fn migrate_bcml(core: &Manager) -> Result<()> {
         }
         core.reload()?;
         log::info!("Attempting to import BCML Switch mods");
-        import_mods(&core, bcml_settings.store_dir.join("mods_nx"))?;
+        import_mods(core, bcml_settings.store_dir.join("mods_nx"))?;
     }
     let mode_changed = core.settings().current_mode != current_mode;
     if mode_changed {
