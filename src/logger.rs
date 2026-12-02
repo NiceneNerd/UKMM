@@ -20,7 +20,7 @@ pub static LOGGER: LazyLock<Logger> = LazyLock::new(|| {
 });
 
 pub fn init() {
-    if let Ok(_) = log::set_logger(LOGGER.deref()) {
+    if log::set_logger(LOGGER.deref()).is_ok() {
         log::set_max_level(log::LevelFilter::max());
         LOGGER.set_file(Settings::config_dir().join("log.txt"));
     }

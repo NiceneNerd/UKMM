@@ -1,4 +1,4 @@
-use std::{hash::Hash, path::PathBuf, str::FromStr, sync::Arc};
+use std::{hash::Hash, path::PathBuf, str::FromStr, sync::Arc, fmt::Debug};
 
 use egui::{
     epaint::text::TextWrapping, mutex::RwLock, text::LayoutJob, Button, Direction, Id, NumExt,
@@ -11,9 +11,9 @@ pub trait UiExt {
     fn file_picker_string(&mut self, value: &mut String) -> Response;
     fn strong_heading(&mut self, text: impl Into<String>) -> Response;
     fn clipped_label(&mut self, text: impl Into<String>) -> Response;
-    fn create_temp_string(&mut self, id: impl Hash, init: Option<String>) -> Arc<RwLock<String>>;
-    fn get_temp_string(&mut self, id: impl Hash) -> Option<Arc<RwLock<String>>>;
-    fn clear_temp_string(&mut self, id: impl Hash);
+    fn create_temp_string(&mut self, id: impl Hash + Debug, init: Option<String>) -> Arc<RwLock<String>>;
+    fn get_temp_string(&mut self, id: impl Hash + Debug) -> Option<Arc<RwLock<String>>>;
+    fn clear_temp_string(&mut self, id: impl Hash + Debug);
 }
 
 fn render_picker(folder: bool, ui: &mut Ui, value: &mut PathBuf) -> Response {
@@ -135,19 +135,19 @@ impl UiExt for Ui {
     }
 
     #[inline]
-    fn create_temp_string(&mut self, id: impl Hash, init: Option<String>) -> Arc<RwLock<String>> {
+    fn create_temp_string(&mut self, id: impl Hash + Debug, init: Option<String>) -> Arc<RwLock<String>> {
         let string = Arc::new(RwLock::new(init.unwrap_or_default()));
-        self.data_mut(|d| d.insert_temp(Id::new(id), string.clone()));
+        self.data_mut(|d| d.insert_temp(Id::unique(id), string.clone()));
         string
     }
 
     #[inline]
-    fn get_temp_string(&mut self, id: impl Hash) -> Option<Arc<RwLock<String>>> {
-        self.data_mut(|d| d.get_temp::<Arc<RwLock<String>>>(Id::new(id)))
+    fn get_temp_string(&mut self, id: impl Hash + Debug) -> Option<Arc<RwLock<String>>> {
+        self.data_mut(|d| d.get_temp::<Arc<RwLock<String>>>(Id::unique(id)))
     }
 
     #[inline]
-    fn clear_temp_string(&mut self, id: impl Hash) {
-        self.data_mut(|d| d.remove::<Arc<RwLock<String>>>(Id::new(id)))
+    fn clear_temp_string(&mut self, id: impl Hash + Debug) {
+        self.data_mut(|d| d.remove::<Arc<RwLock<String>>>(Id::unique(id)))
     }
 }

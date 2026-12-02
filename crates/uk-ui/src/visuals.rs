@@ -151,7 +151,7 @@ impl Theme {
     pub fn set_theme(&self, ctx: &egui::Context) {
         match self {
             Self::Sheikah => {
-                ctx.set_style(Style {
+                ctx.set_style_of(ctx.theme(), Style {
                     animation_time: 0.2,
                     visuals: Visuals {
                         dark_mode: true,
@@ -229,9 +229,6 @@ impl Theme {
                             preview: false,
                             ..Default::default()
                         },
-                        clip_rect_margin: 3.0, /* should be at least half the size of the widest
-                                                * frame stroke
-                                                * + max WidgetVisuals::expansion */
                         button_frame: true,
                         collapsing_header_frame: false,
                         ..Default::default()
@@ -271,19 +268,18 @@ impl Theme {
                 catppuccin_egui::set_theme(ctx, catppuccin_egui::MOCHA);
             }
             Self::AdwaitaDark => {
-                ctx.set_style(egui_aesthetix::themes::StandardDark.custom_style());
+                ctx.set_style_of(ctx.theme(), egui_aesthetix::themes::StandardDark.custom_style());
             }
             Self::AdwaitaLight => {
-                ctx.set_style(egui_aesthetix::themes::StandardLight.custom_style());
+                ctx.set_style_of(ctx.theme(), egui_aesthetix::themes::StandardLight.custom_style());
             }
             Self::Carl => {
-                ctx.set_style(egui_aesthetix::themes::CarlDark.custom_style());
+                ctx.set_style_of(ctx.theme(), egui_aesthetix::themes::CarlDark.custom_style());
             }
             Self::SweetDark => {
-                ctx.set_style(Style {
+                ctx.set_style_of(ctx.theme(), Style {
                     visuals: Visuals {
                         dark_mode: true,
-                        text_alpha_from_coverage: Default::default(),
                         override_text_color: None,
                         weak_text_alpha: 0.0,
                         weak_text_color: None,
@@ -370,7 +366,6 @@ impl Theme {
                             stroke: Stroke::new(2.0_f32, Color32::from_rgb(192, 222, 255)),
                             ..Default::default()
                         },
-                        clip_rect_margin: 3.0, // should be at least half the size of the widest frame stroke + max WidgetVisuals::expansion
                         button_frame: true,
                         collapsing_header_frame: false,
                         indent_has_left_vline: true,
@@ -381,6 +376,7 @@ impl Theme {
                         image_loading_spinners: true,
                         numeric_color_space: egui::style::NumericColorSpace::GammaByte,
                         disabled_alpha: 0.0,
+                        ..Default::default()
                     },
                     spacing: Spacing {
                         item_spacing: vec2(8.0, 4.0),
@@ -393,6 +389,7 @@ impl Theme {
                         slider_rail_height: 8.0,
                         combo_width: 100.0,
                         text_edit_width: 280.0,
+                        extra_text_line_spacing: 0.0,
                         icon_width: 16.0,
                         icon_width_inner: 10.0,
                         icon_spacing: 6.0,

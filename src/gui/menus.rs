@@ -2,8 +2,8 @@ use uk_localization::string_ext::LocString;
 use super::*;
 
 impl App {
-    pub fn render_menu(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
-        egui::TopBottomPanel::top("menu_bar").show(ctx, |ui| {
+    pub fn render_menu(&mut self, ui: &mut Ui, frame: &mut eframe::Frame) {
+        egui::Panel::top("menu_bar").show(ui, |ui| {
             ui.style_mut().visuals.button_frame = false;
             ui.add_enabled_ui(!self.modal_open(), |ui| {
                 ui.horizontal(|ui| {
@@ -103,10 +103,10 @@ impl App {
                     }
                 } else {
                     let mut tree = self.tree.borrow_mut();
-                    if let Some((_, parent_index, node_index)) = tree.find_tab(&tab) {
-                        let parent = tree.iter_all_nodes_mut().nth(parent_index.0).unwrap();
-                        parent.1.remove_tab(node_index);
-                        self.closed_tabs.insert(tab, parent_index);
+                    if let Some(tab_path) = tree.find_tab(&tab) {
+                        let parent = tree.iter_all_nodes_mut().nth(tab_path.node.0).unwrap();
+                        parent.1.remove_tab(tab_path.tab);
+                        self.closed_tabs.insert(tab, tab_path.node);
                     }
                 }
             }

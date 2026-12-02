@@ -1,4 +1,5 @@
-use std::any::TypeId;
+use std::{any::TypeId, ops::Range};
+use uk_ui::egui::text::CharIndex;
 use anyhow::{Context, Result};
 
 pub fn response(url: &str) -> Result<Vec<u8>> {
@@ -36,18 +37,18 @@ impl uk_ui::egui::TextBuffer for SmartStringWrapper<'_> {
     }
 
     #[inline]
-    fn insert_text(&mut self, text: &str, char_index: usize) -> usize {
+    fn insert_text(&mut self, text: &str, char_index: CharIndex) -> usize {
         let index = self.byte_index_from_char_index(char_index);
-        self.0.insert_str(index, text);
+        self.0.insert_str(index.0, text);
         text.chars().count()
     }
 
     #[inline]
-    fn delete_char_range(&mut self, char_range: std::ops::Range<usize>) {
+    fn delete_char_range(&mut self, char_range: Range<CharIndex>) {
         assert!(char_range.start <= char_range.end);
         let start = self.byte_index_from_char_index(char_range.start);
         let end = self.byte_index_from_char_index(char_range.end);
-        self.0.drain(start..end);
+        self.0.drain(start.0..end.0);
     }
 
     #[inline]

@@ -127,7 +127,7 @@ impl ModPackerBuilder {
                         render_opt_groups(
                             &mut self.meta.options,
                             folders,
-                            Id::new("opt-groups-"),
+                            Id::unique("opt-groups-"),
                             ui,
                         );
                         ui.allocate_ui_with_layout(
@@ -209,7 +209,7 @@ impl ModPackerBuilder {
                         ui.checkbox(opt_group.required_mut(), "Options_Group_Required".localize())
                             .on_hover_text("Options_Group_Required_Desc".localize());
                         if let OptionGroup::Exclusive(group) = opt_group {
-                            let id = Id::new(group.name.as_str()).with("default");
+                            let id = Id::unique(group.name.as_str()).with("default");
                             let default = "Options_None".localize();
                             let def_name = group
                                 .default
@@ -344,7 +344,7 @@ impl ModPackerBuilder {
 
     pub fn render(&mut self, app: &App, ui: &mut Ui) {
         egui::Frame::NONE.inner_margin(8.0).show(ui, |ui| {
-            let id = Id::new("packer_data");
+            let id = Id::unique("packer_data");
             self.render_package_deps(app, ui.ctx());
             self.render_package_opts(app, ui.ctx());
             ui.horizontal(|ui| {

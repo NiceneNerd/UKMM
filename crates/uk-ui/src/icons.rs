@@ -1,7 +1,7 @@
 #![allow(deprecated)]
 use std::sync::OnceLock;
 
-use egui::{Button, ImageButton, Response, Ui, WidgetText};
+use egui::{Button, Response, Ui, WidgetText};
 use egui_extras::image;
 use rustc_hash::FxHashMap;
 
@@ -352,7 +352,7 @@ pub fn load_icons(context: &egui::Context) {
 
 #[inline(always)]
 pub fn get_icon(ctx: &egui::Context, icon: Icon) -> egui::load::SizedTexture {
-    let width = ctx.style().spacing.icon_width;
+    let width = ctx.style_of(ctx.theme()).spacing.icon_width;
     let handle = unsafe { ICONS.get().unwrap_unchecked().get(&icon).unwrap_unchecked() };
     //let width = handle.size_vec2();
     egui::load::SizedTexture::new(handle.id(), egui::Vec2::new(width, width))
@@ -368,8 +368,9 @@ impl IconButtonExt for Ui {
         let button_padding = self.spacing().button_padding;
         self.spacing_mut().button_padding = button_padding / 2.;
         let res = self.add(
-            ImageButton::new(get_icon(self.ctx(), icon))
-                .tint(self.style().visuals.widgets.inactive.fg_stroke.color),
+            Button::image(get_icon(self.ctx(), icon))
+                .stroke(self.style().visuals.widgets.inactive.fg_stroke)
+                .image_tint_follows_text_color(true)
         );
         self.spacing_mut().button_padding = button_padding;
         res

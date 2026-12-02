@@ -23,7 +23,7 @@ impl App {
                     self.do_update(Message::RefreshModsDisplay);
                     self.do_update(Message::ReloadProfiles);
                     ctx.data_mut(|d| {
-                        d.remove::<Arc<Mutex<egui_commonmark::CommonMarkCache>>>(Id::new(
+                        d.remove::<Arc<Mutex<egui_commonmark::CommonMarkCache>>>(Id::unique(
                             "md_cache",
                         ))
                     });
@@ -253,7 +253,7 @@ impl App {
                 Message::SetTheme(theme) => {
                     theme.set_theme(ctx);
                     self.theme = theme;
-                    self.dock_style = visuals::style_dock(&ctx.style());
+                    self.dock_style = visuals::style_dock(&ctx.style_of(ctx.theme()));
                 }
                 Message::SetLanguage(lang) => {
                     LOCALIZATION.write().update_language(&lang);

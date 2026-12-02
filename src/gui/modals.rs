@@ -62,7 +62,7 @@ impl MetaInputModal {
             egui::Window::new("Info_Provide_Label".localize())
                 .collapsible(false)
                 .anchor(Align2::CENTER_CENTER, Vec2::default())
-                .frame(Frame::window(&ctx.style()).inner_margin(8.))
+                .frame(Frame::window(&ctx.style_of(ctx.theme())).inner_margin(8.))
                 .show(ctx, |ui| {
                     ui.spacing_mut().item_spacing.y = 8.0;
                     ui.label("Info_Provide_Message".localize());
@@ -141,7 +141,7 @@ impl App {
                 .collapsible(false)
                 .anchor(Align2::CENTER_CENTER, Vec2::default())
                 .auto_sized()
-                .frame(Frame::window(&ctx.style()).inner_margin(8.))
+                .frame(Frame::window(&ctx.style_of(ctx.theme())).inner_margin(8.))
                 .show(ctx, |ui| {
                     ui.add_space(8.);
                     ui.label(label);
@@ -195,7 +195,7 @@ impl App {
                 .collapsible(false)
                 .anchor(Align2::CENTER_CENTER, Vec2::default())
                 .auto_sized()
-                .frame(Frame::window(&ctx.style()).inner_margin(8.))
+                .frame(Frame::window(&ctx.style_of(ctx.theme())).inner_margin(8.))
                 .show(ctx, |ui| {
                     ui.add_space(8.);
                     ui.label(&self.confirm.as_ref().unwrap().1);
@@ -229,7 +229,7 @@ impl App {
                 .collapsible(false)
                 .anchor(Align2::CENTER_CENTER, Vec2::default())
                 .auto_sized()
-                .frame(Frame::window(&ctx.style()).inner_margin(8.))
+                .frame(Frame::window(&ctx.style_of(ctx.theme())).inner_margin(8.))
                 .show(ctx, |ui| {
                     ui.add_space(8.);
                     ui.label("Profile_New_Label".localize());
@@ -267,7 +267,7 @@ impl App {
                 .default_size([240., 80.])
                 .anchor(Align2::CENTER_CENTER, Vec2::default())
                 .collapsible(false)
-                .frame(Frame::window(&ctx.style()).inner_margin(8.))
+                .frame(Frame::window(&ctx.style_of(ctx.theme())).inner_margin(8.))
                 .show(ctx, |ui| {
                     let max_width =
                         (ui.available_width() / 2.).min(ctx.content_rect().size().x - 64.0).max(0.0);
@@ -302,7 +302,7 @@ impl App {
                 .collapsible(false)
                 .anchor(Align2::CENTER_CENTER, Vec2::default())
                 .fixed_size([360.0, 240.0])
-                .frame(Frame::window(&ctx.style()).inner_margin(8.))
+                .frame(Frame::window(&ctx.style_of(ctx.theme())).inner_margin(8.))
                 .show(ctx, |ui| {
                     ui.spacing_mut().item_spacing.y = 8.0;
                     ui.vertical_centered(|ui| {
@@ -459,14 +459,14 @@ impl App {
                 .collapsible(false)
                 .scroll([false, true])
                 .anchor(Align2::CENTER_CENTER, Vec2::default())
-                .frame(Frame::window(&ctx.style()).inner_margin(6.))
+                .frame(Frame::window(&ctx.style_of(ctx.theme())).inner_margin(6.))
                 .default_width(600.0)
                 .default_height(500.0)
                 .show(ctx, |ui| {
                     ui.spacing_mut().item_spacing.y = 6.0;
                     let md_cache = ui.data_mut(|d| {
                         d.get_temp_mut_or_default::<Arc<Mutex<egui_commonmark::CommonMarkCache>>>(
-                            Id::new("md_cache_changelog"),
+                            Id::unique("md_cache_changelog"),
                         )
                         .clone()
                     });

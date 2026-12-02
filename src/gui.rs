@@ -351,7 +351,7 @@ impl App {
             tree: Rc::new(RefCell::new(ui_state.tree)),
             toasts: egui_notify::Toasts::new().with_anchor(egui_notify::Anchor::BottomRight),
             theme: ui_state.theme,
-            dock_style: visuals::style_dock(&cc.egui_ctx.style()),
+            dock_style: visuals::style_dock(&cc.egui_ctx.style_of(cc.egui_ctx.theme())),
             install_queue: Default::default(),
             update_mod: Default::default(),
             error_queue: Default::default(),
@@ -443,9 +443,9 @@ impl App {
     fn handle_drops(&mut self, ctx: &egui::Context) {
         let files = ctx.input(|i| i.raw.dropped_files.clone());
         if !(self.modal_open() || files.is_empty()) {
-            let first = files.first().and_then(|f| f.path.clone()).unwrap();
+            let first = files.first().and_then(|f| Some(f.path().to_owned())).unwrap();
             self.install_queue
-                .extend(files.iter().skip(1).filter_map(|f| f.path.clone()));
+                .extend(files.iter().skip(1).filter_map(|f| Some(f.path().to_owned())));
             self.error_queue.clear();
             self.do_task(move |core| tasks::open_mod(&core, &first, None));
         }
@@ -466,24 +466,22 @@ impl App {
 }
 
 impl eframe::App for App {
-    fn update(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
+    fn ui(&mut self, ui: &mut Ui, frame: &mut eframe::Frame) {
+        self.render_menu(ui, frame);
+        let ctx = ui.ctx();
         self.handle_update(ctx, frame);
-        self.render_menu(ctx, frame);
         self.render_error(ctx);
         self.render_confirm(ctx);
         self.render_new_profile(ctx);
         self.render_about(ctx);
         self.render_option_picker(ctx);
-        self.profiles_state.borrow_mut().render(self, ctx);
+        self.profiles_state.borrow_mut().render(self, ui.ctx());
         self.render_changelog(ctx);
         self.meta_input.ui(ctx);
-        // let layer_id = LayerId::background();
-        // let max_rect = ctx.available_rect();
-        //let clip_rect = ctx.available_rect();
-        let id = Id::new("egui_dock::DockArea");
+        let id = Id::unique("egui_dock::DockArea");
         let mut ui_builder = egui::UiBuilder::new();
         ui_builder.layer_id = Some(LayerId::background());
-        ui_builder.max_rect = Some(ctx.available_rect());
+        ui_builder.max_rect = Some(ctx.content_rect());
         ui_builder.ui_stack_info = UiStackInfo::new(egui::UiKind::CentralPanel);
         let mut ui = Ui::new(
             ctx.clone(),
