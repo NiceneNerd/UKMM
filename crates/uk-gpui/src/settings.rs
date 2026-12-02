@@ -18,6 +18,7 @@ use gpui_kit::{
         button::{Button, ButtonVariants},
         input::{Input, InputEvent, InputState},
         popover::Popover,
+        slider::{Slider, SliderEvent, SliderState, SliderValue},
         theme::Theme,
     },
     div,
@@ -33,11 +34,21 @@ use uk_app::{
 use uk_localization::LocLang;
 
 use crate::{
-    design,
+    backdrop, design,
     language::LanguagePicker,
     localization::{Localizer, format_message},
     session::{SessionView, dispatch_command, submit_deferred_command},
+    theme,
+    theme::Kind as ThemeKind,
 };
+
+/// The window width below which the Settings rows stack their control under
+/// the label.
+///
+/// A label/control row needs room for the label column (320 px), the gap, and
+/// a control that is still usable — a path field wants a couple of hundred
+/// pixels. Below that, the control sits under its label instead.
+const NARROW_WIDTH: f32 = 860.;
 
 /// The Settings panel's frontend state.
 pub struct SettingsUi {
@@ -57,6 +68,14 @@ pub struct SettingsUi {
     font_scale: f32,
     /// The editable UI-scale stepper's input.
     scale_input: Entity<InputState>,
+    /// How opaque the window's surfaces are.
+    window_opacity: f32,
+    /// The slider that edits the window opacity.
+    opacity_slider: Entity<SliderState>,
+    /// The theme the panel is editing.
+    theme: ThemeKind,
+    /// Whether the theme dropdown is open.
+    theme_menu_open: bool,
     /// Whether the interface-language dropdown is open.
     language_menu_open: bool,
     /// The window that owns the Settings panel.
@@ -65,6 +84,12 @@ pub struct SettingsUi {
     path_inputs: FxHashMap<PickerTarget, Entity<InputState>>,
     /// Whether the path controls must be refreshed from the draft.
     pending_path_sync: bool,
+    /// Whether the window is too narrow for the label/control rows.
+    ///
+    /// The panel reads the window's width while rendering and remembers it
+    /// here, so the row helpers can pick their layout without threading the
+    /// width through every page.
+    narrow: bool,
     /// Keeps native picker tasks alive.
     _tasks: Vec<Task<()>>,
     /// Keeps the panel synchronized with the language and localized strings.
@@ -82,11 +107,33 @@ enum SettingsPage {
     Switch,
 }
 
+/// The frontend-only settings the panel edits.
+///
+/// These live in the frontend's own state file rather than the core
+/// settings, so they travel with the panel and its windows.
+#[derive(Debug, Clone, Copy)]
+pub struct FrontendSettings {
+    /// The interface font scale.
+    pub font_scale: f32,
+    /// The opacity of the window's surfaces.
+    pub window_opacity: f32,
+    /// The theme the frontend paints with.
+    pub theme: ThemeKind,
+}
+
 /// Frontend-only changes requested by the Settings panel.
 #[derive(Debug, Clone, Copy)]
 pub enum SettingsUiEvent {
     /// The interface font scale changed.
     FontScale(f32),
+    /// The opacity of the window's surfaces changed. Emitted continuously
+    /// while the slider is dragged; applied at once, persisted on commit.
+    WindowOpacity(f32),
+    /// The opacity slider was released: the value is final and belongs in the
+    /// state file.
+    WindowOpacityCommitted(f32),
+    /// The theme changed.
+    Theme(ThemeKind),
 }
 
 impl SettingsUi {
@@ -96,7 +143,7 @@ impl SettingsUi {
         localizer: Entity<Localizer>,
         session: Arc<Session>,
         language: Entity<LanguagePicker>,
-        font_scale: f32,
+        frontend: FrontendSettings,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -104,6 +151,7 @@ impl SettingsUi {
         let language_observer = cx.observe(&language, |_, _, cx| cx.notify());
         let localizer_observer = cx.observe(&localizer, |_, _, cx| cx.notify());
         let mut observers = vec![language_observer, localizer_observer];
+        let font_scale = frontend.font_scale;
         let scale_input = cx.new(|cx| {
             InputState::new(window, cx).default_value(format!("{:.1}", font_scale.clamp(0.1, 2.0)))
         });
@@ -117,6 +165,32 @@ impl SettingsUi {
             this.set_font_scale(scale, cx);
         });
         observers.push(scale_subscription);
+        let window_opacity = frontend.window_opacity.clamp(0.0, 1.0);
+        // On a platform without a frosted backdrop the theme forces fully
+        // opaque surfaces, so the slider shows and edits the effective value
+        // (100%) instead of a number the window cannot honor.
+        let opacity_supported = backdrop::available();
+        let shown_opacity = if opacity_supported {
+            window_opacity
+        } else {
+            1.0
+        };
+        let opacity_slider = cx.new(|_| {
+            SliderState::new()
+                .min(0.)
+                .max(1.)
+                .step(0.05)
+                .default_value(shown_opacity)
+        });
+        let opacity_subscription = cx.subscribe(&opacity_slider, |this, _slider, event, cx| {
+            let (value, commit) = match event {
+                SliderEvent::Change(SliderValue::Single(value)) => (*value, false),
+                SliderEvent::Release(SliderValue::Single(value)) => (*value, true),
+                _ => return,
+            };
+            this.set_window_opacity(value, commit, cx);
+        });
+        observers.push(opacity_subscription);
         let mut path_inputs = FxHashMap::default();
         for target in PickerTarget::ALL {
             let value = path_text(&draft, target);
@@ -142,10 +216,15 @@ impl SettingsUi {
             page: SettingsPage::General,
             font_scale: font_scale.clamp(0.1, 2.0),
             scale_input,
+            window_opacity,
+            opacity_slider,
+            theme: frontend.theme,
+            theme_menu_open: false,
             language_menu_open: false,
             window_handle: window.window_handle(),
             path_inputs,
             pending_path_sync: false,
+            narrow: false,
             _tasks: Vec::new(),
             _observers: observers,
         }
@@ -154,6 +233,21 @@ impl SettingsUi {
     /// The interface font scale the panel is editing.
     pub fn font_scale(&self) -> f32 {
         self.font_scale
+    }
+
+    /// The window opacity the panel is editing.
+    pub fn window_opacity(&self) -> f32 {
+        self.window_opacity
+    }
+
+    /// The theme the panel is editing.
+    pub fn theme(&self) -> ThemeKind {
+        self.theme
+    }
+
+    /// The slider that edits the window opacity.
+    pub fn opacity_slider(&self) -> &Entity<SliderState> {
+        &self.opacity_slider
     }
 
     /// Rebuilds the draft from the saved core settings.
@@ -344,6 +438,12 @@ impl SettingsUi {
 
     /// Changes the interface font scale and asks the root app to persist it.
     fn set_font_scale(&mut self, scale: f32, cx: &mut Context<Self>) {
+        // `f32::from_str` accepts "NaN" and "inf", and neither rounding nor
+        // `clamp` rejects them — a non-finite scale would poison every font
+        // size in every window, so it is refused before anything changes.
+        if !scale.is_finite() {
+            return;
+        }
         let scale = (scale * 10.).round() / 10.;
         let scale = scale.clamp(0.1, 2.0);
         if (scale - self.font_scale).abs() < f32::EPSILON {
@@ -351,6 +451,38 @@ impl SettingsUi {
         }
         self.font_scale = scale;
         cx.emit(SettingsUiEvent::FontScale(self.font_scale));
+        cx.notify();
+    }
+
+    /// Changes the opacity of the window's surfaces.
+    ///
+    /// A drag emits `Change` per step and one final `Release`: the visual
+    /// value follows every `Change` at once, but only the `Release` commits
+    /// the value, so dragging does not write the state file (with its fsyncs)
+    /// on every 5% step.
+    fn set_window_opacity(&mut self, opacity: f32, commit: bool, cx: &mut Context<Self>) {
+        if !opacity.is_finite() {
+            return;
+        }
+        let opacity = (opacity * 20.).round() / 20.;
+        let opacity = opacity.clamp(0.0, 1.0);
+        if (opacity - self.window_opacity).abs() >= f32::EPSILON {
+            self.window_opacity = opacity;
+            cx.emit(SettingsUiEvent::WindowOpacity(opacity));
+            cx.notify();
+        }
+        if commit {
+            cx.emit(SettingsUiEvent::WindowOpacityCommitted(self.window_opacity));
+        }
+    }
+
+    /// Changes the theme and asks the root app to apply and persist it.
+    fn set_theme(&mut self, theme: ThemeKind, cx: &mut Context<Self>) {
+        if theme == self.theme {
+            return;
+        }
+        self.theme = theme;
+        cx.emit(SettingsUiEvent::Theme(self.theme));
         cx.notify();
     }
 
@@ -372,14 +504,14 @@ impl SettingsUi {
     ) -> AnyElement {
         let open = self.language_menu_open;
         let toggle_panel = panel.clone();
+        // The popover owns the open state: it toggles on the trigger's press
+        // and reports the change back. A handler on the trigger would toggle
+        // the same state a second time and close the menu again.
         let trigger = Button::new("settings-language-trigger")
             .label(current.to_str())
             .dropdown_caret(true)
             .tooltip(description)
-            .selected(open)
-            .on_click(settings_click(panel, move |this, _| {
-                this.language_menu_open = !this.language_menu_open;
-            }));
+            .selected(open);
         Popover::new("settings-language-popup")
             .anchor(gpui_kit::Anchor::BottomLeft)
             .appearance(true)
@@ -408,6 +540,57 @@ impl SettingsUi {
                                 .on_click(settings_click(&panel, move |this, cx| {
                                     this.language_menu_open = false;
                                     this.set_language(*lang, cx);
+                                }))
+                        }))
+                        .bg(theme.tokens.popover)
+                }
+            })
+            .into_any_element()
+    }
+
+    /// Renders the theme dropdown: one trigger showing the current theme,
+    /// opening a popup that lists every theme the frontend ships.
+    fn render_theme_menu(&self, label: SharedString, panel: &Entity<Self>) -> AnyElement {
+        let open = self.theme_menu_open;
+        let current = self.theme;
+        let toggle_panel = panel.clone();
+        let localizer = self.localizer.clone();
+        // The popover owns the open state: it toggles on the trigger's press
+        // and reports the change back. A handler on the trigger would toggle
+        // the same state a second time and close the menu again.
+        let trigger = Button::new("settings-theme-trigger")
+            .label(label)
+            .dropdown_caret(true)
+            .selected(open);
+        Popover::new("settings-theme-popup")
+            .anchor(gpui_kit::Anchor::BottomLeft)
+            .appearance(true)
+            .overlay_closable(true)
+            .open(open)
+            .on_open_change(move |is_open, _, cx| {
+                toggle_panel.update(cx, |this, cx| {
+                    this.theme_menu_open = *is_open;
+                    cx.notify();
+                });
+            })
+            .trigger(trigger)
+            .content({
+                let panel = panel.clone();
+                move |_, _, cx| {
+                    let theme = Theme::global(cx);
+                    let localizer = localizer.read(cx);
+                    div()
+                        .flex()
+                        .flex_col()
+                        .min_w(px(180.))
+                        .children(ThemeKind::ALL.into_iter().enumerate().map(|(index, kind)| {
+                            Button::new(("settings-theme-option", index))
+                                .label(localizer.get(kind.localization_key()))
+                                .ghost()
+                                .selected(kind == current)
+                                .on_click(settings_click(&panel, move |this, cx| {
+                                    this.theme_menu_open = false;
+                                    this.set_theme(kind, cx);
                                 }))
                         }))
                         .bg(theme.tokens.popover)
@@ -472,7 +655,16 @@ impl SettingsUi {
             .flex()
             .flex_col()
             .gap_1()
-            .child(div().w_full().flex().gap_2().child(input).child(picker))
+            .child(
+                div()
+                    .w_full()
+                    .min_w_0()
+                    .flex()
+                    .flex_wrap()
+                    .gap_2()
+                    .child(input)
+                    .child(picker),
+            )
             .when_some(warning, |this, warning| {
                 this.child(
                     div()
@@ -486,7 +678,29 @@ impl SettingsUi {
             .into_any_element()
     }
 
+    /// Renders a settings row in the layout that fits the window.
+    ///
+    /// A narrow window stacks the control under its label; a wide one keeps
+    /// them side by side.
+    fn setting_row(
+        &self,
+        theme: &Theme,
+        label: impl Into<SharedString>,
+        description: Option<SharedString>,
+        control: impl IntoElement,
+    ) -> gpui_kit::Div {
+        if self.narrow {
+            design::setting_row_stacked(theme, label, description, control)
+        } else {
+            design::setting_row(theme, label, description, control)
+        }
+    }
+
     /// Renders the sidebar navigation between the settings pages.
+    ///
+    /// A wide window puts the pages in a sidebar; a narrow one turns the
+    /// sidebar into a strip of tabs above the page, so the page keeps the
+    /// window's full width.
     fn render_nav(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let ui = Theme::global(cx);
         let localizer = self.localizer.read(cx);
@@ -511,27 +725,65 @@ impl SettingsUi {
         div()
             .id("settings-nav")
             .test_support()
-            .w(px(190.))
-            .flex_shrink_0()
-            .flex()
-            .flex_col()
-            .gap_1()
-            .p_2()
-            .border_r_1()
-            .border_color(ui.border)
-            .bg(ui.secondary)
+            .when_else(
+                self.narrow,
+                |this| {
+                    this.w_full()
+                        .flex()
+                        // The strip wraps instead of clipping: a longer
+                        // translation (or a bigger UI scale) takes a second
+                        // row rather than running off the window's edge.
+                        .flex_row()
+                        .flex_wrap()
+                        .gap_1()
+                        .p_2()
+                        .border_b_1()
+                        .border_color(ui.border)
+                        .bg(ui.secondary)
+                },
+                |this| {
+                    this.w(px(190.))
+                        .flex_shrink_0()
+                        .flex()
+                        .flex_col()
+                        .gap_1()
+                        .p_2()
+                        .border_r_1()
+                        .border_color(ui.border)
+                        .bg(ui.secondary)
+                },
+            )
             .children(entries.into_iter().map(|(page, id, label)| {
-                Button::new(id)
+                let selected = self.page == page;
+                // The Sheikah Slate marks the current page: a cyan rule under
+                // the tab strip, a cyan bracket beside the sidebar entry.
+                let marked = selected && theme::current(cx) == ThemeKind::SheikahSlate;
+                let button = Button::new(id)
                     .label(label)
                     .ghost()
                     .compact()
-                    .w_full()
-                    .justify_start()
-                    .selected(self.page == page)
+                    .selected(selected)
                     .on_click(settings_click(&panel, move |this, cx| {
                         this.page = page;
                         cx.notify();
-                    }))
+                    }));
+                let button = if self.narrow {
+                    button
+                } else {
+                    button.w_full().justify_start()
+                };
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .when(!self.narrow, |this| this.w_full())
+                    .when(!self.narrow && marked, |this| {
+                        this.border_l_2().border_color(ui.accent)
+                    })
+                    .child(button)
+                    .when(self.narrow && marked, |this| {
+                        this.child(design::tab_underline(ui))
+                    })
             }))
     }
 
@@ -546,13 +798,17 @@ impl SettingsUi {
         let one_click_desc = localizer.get("Settings_OneClick_Desc");
         let theme_label = localizer.get("Settings_Theme");
         let theme_desc = localizer.get("Settings_Theme_Desc");
-        let theme_name = localizer.get("Settings_Theme_Sheikah");
+        let theme_name = localizer.get(self.theme.localization_key());
         let language = localizer.get("Settings_Language");
         let language_desc = localizer.get("Settings_Language_Desc");
         let zoom = localizer.get("Settings_Zoom");
         let zoom_desc = localizer.get("Settings_Zoom_Description");
         let zoom_decrease = localizer.get("Settings_UI_Scale_Decrease");
         let zoom_increase = localizer.get("Settings_UI_Scale_Increase");
+        let opacity_label = localizer.get("Settings_Window_Opacity");
+        let opacity_desc = localizer.get("Settings_Window_Opacity_Description");
+        let opacity_unsupported = localizer.get("Settings_Window_Opacity_Unsupported");
+        let opacity_supported = backdrop::available();
         let mode = localizer.get("Settings_Mode");
         let mode_desc = localizer.get("Settings_Mode_Desc");
         let wiiu = localizer.get("Settings_Mode_WiiU");
@@ -571,15 +827,34 @@ impl SettingsUi {
             "value",
             format!("{font_scale:.1}"),
         )]);
+        // On a platform without a frosted backdrop the theme forces fully
+        // opaque surfaces, so the readout shows the effective opacity, not a
+        // value the window cannot honor.
+        let effective_opacity = if backdrop::available() {
+            self.window_opacity.clamp(0.0, 1.0)
+        } else {
+            1.0
+        };
+        let opacity_percent = format!("{:.0}%", (effective_opacity * 100.).round());
+        let opacity_value = format_message(localizer.get("Settings_Window_Opacity_Value"), &[(
+            "value",
+            opacity_percent.clone(),
+        )]);
         let panel = cx.entity();
 
-        design::section(ui, general)
+        let section = if self.narrow {
+            design::section_compact(ui, general)
+        } else {
+            design::section(ui, general)
+        };
+        section
             .id("settings-general")
             .test_support()
             .child(
                 div()
                     .w_full()
                     .flex()
+                    .flex_wrap()
                     .gap_2()
                     .child(
                         Button::new("settings-migrate")
@@ -602,18 +877,11 @@ impl SettingsUi {
                     .id("settings-theme")
                     .test_support()
                     .w_full()
-                    .child(design::setting_row(
+                    .child(self.setting_row(
                         ui,
                         theme_label,
                         Some(theme_desc),
-                        // Only one theme ships, so this is read-only text, not a
-                        // disabled-looking button. A selector appears here only
-                        // if a second theme ever lands.
-                        div()
-                            .id("settings-theme-value")
-                            .test_support()
-                            .text_color(ui.foreground)
-                            .child(theme_name),
+                        self.render_theme_menu(theme_name, &panel),
                     )),
             )
             .child(
@@ -621,7 +889,7 @@ impl SettingsUi {
                     .id("settings-ui-language")
                     .test_support()
                     .w_full()
-                    .child(design::setting_row(
+                    .child(self.setting_row(
                         ui,
                         language,
                         Some(language_desc.clone()),
@@ -629,11 +897,8 @@ impl SettingsUi {
                     )),
             )
             .child(
-                div()
-                    .id("settings-zoom")
-                    .test_support()
-                    .w_full()
-                    .child(design::setting_row(
+                div().id("settings-zoom").test_support().w_full().child(
+                    self.setting_row(
                         ui,
                         zoom,
                         Some(zoom_desc.clone()),
@@ -667,19 +932,73 @@ impl SettingsUi {
                                         this.set_font_scale(font_scale + 0.1, cx);
                                     })),
                             ),
-                    )),
+                    ),
+                ),
             )
             .child(
                 div()
-                    .id("settings-mode")
+                    .id("settings-window-opacity")
                     .test_support()
                     .w_full()
-                    .child(design::setting_row(
+                    .child(
+                        self.setting_row(
+                            ui,
+                            opacity_label,
+                            Some(opacity_desc.clone()),
+                            div()
+                                .w_full()
+                                .flex()
+                                .items_center()
+                                .gap_2()
+                                .child(
+                                    div()
+                                        .id("settings-window-opacity-slider")
+                                        .test_support()
+                                        // The slider takes the room it can get in
+                                        // a narrow window.
+                                        .when_else(
+                                            self.narrow,
+                                            |this| this.w_full(),
+                                            |this| this.w(px(180.)),
+                                        )
+                                        .child(
+                                            Slider::new(&self.opacity_slider)
+                                                // Without a frosted backdrop the
+                                                // window stays opaque, so there is
+                                                // nothing to slide.
+                                                .disabled(!opacity_supported)
+                                                .accessibility_label(opacity_value),
+                                        ),
+                                )
+                                .child(
+                                    div()
+                                        .id("settings-window-opacity-value")
+                                        .test_support()
+                                        .text_color(ui.foreground)
+                                        .child(opacity_percent),
+                                ),
+                        ),
+                    )
+                    .when(!opacity_supported, |this| {
+                        this.child(
+                            div()
+                                .id("settings-window-opacity-unsupported")
+                                .test_support()
+                                .text_xs()
+                                .text_color(ui.muted_foreground)
+                                .child(opacity_unsupported),
+                        )
+                    }),
+            )
+            .child(
+                div().id("settings-mode").test_support().w_full().child(
+                    self.setting_row(
                         ui,
                         mode,
                         Some(mode_desc.clone()),
                         div()
                             .flex()
+                            .flex_wrap()
                             .gap_2()
                             .child(
                                 Button::new("settings-mode-wiiu")
@@ -701,14 +1020,15 @@ impl SettingsUi {
                                         cx.notify();
                                     })),
                             ),
-                    )),
+                    ),
+                ),
             )
             .child(
                 div()
                     .id("settings-storage")
                     .test_support()
                     .w_full()
-                    .child(design::setting_row(
+                    .child(self.setting_row(
                         ui,
                         storage.clone(),
                         Some(storage_desc.clone()),
@@ -733,38 +1053,42 @@ impl SettingsUi {
                     .id("settings-system-7z")
                     .test_support()
                     .w_full()
-                    .child(design::setting_row(
-                        ui,
-                        system_7z.clone(),
-                        Some(system_7z_desc.clone()),
-                        Button::new("settings-system-7z-toggle")
-                            .label(system_7z)
-                            .selected(self.draft.system_7z)
-                            .tooltip(system_7z_desc)
-                            .on_click(settings_click(&panel, move |this, cx| {
-                                this.draft.system_7z = !this.draft.system_7z;
-                                cx.notify();
-                            })),
-                    )),
+                    .child(
+                        self.setting_row(
+                            ui,
+                            system_7z.clone(),
+                            Some(system_7z_desc.clone()),
+                            Button::new("settings-system-7z-toggle")
+                                .label(system_7z)
+                                .selected(self.draft.system_7z)
+                                .tooltip(system_7z_desc)
+                                .on_click(settings_click(&panel, move |this, cx| {
+                                    this.draft.system_7z = !this.draft.system_7z;
+                                    cx.notify();
+                                })),
+                        ),
+                    ),
             )
             .child(
                 div()
                     .id("settings-show-changelog")
                     .test_support()
                     .w_full()
-                    .child(design::setting_row(
-                        ui,
-                        changelog.clone(),
-                        Some(changelog_desc.clone()),
-                        Button::new("settings-show-changelog-toggle")
-                            .label(changelog)
-                            .selected(self.draft.show_changelog)
-                            .tooltip(changelog_desc)
-                            .on_click(settings_click(&panel, move |this, cx| {
-                                this.draft.show_changelog = !this.draft.show_changelog;
-                                cx.notify();
-                            })),
-                    )),
+                    .child(
+                        self.setting_row(
+                            ui,
+                            changelog.clone(),
+                            Some(changelog_desc.clone()),
+                            Button::new("settings-show-changelog-toggle")
+                                .label(changelog)
+                                .selected(self.draft.show_changelog)
+                                .tooltip(changelog_desc)
+                                .on_click(settings_click(&panel, move |this, cx| {
+                                    this.draft.show_changelog = !this.draft.show_changelog;
+                                    cx.notify();
+                                })),
+                        ),
+                    ),
             )
     }
 
@@ -819,11 +1143,12 @@ impl SettingsUi {
                     .w_full()
                     .flex()
                     .items_center()
-                    .child(div().id(status_id).test_support().child(design::pill(
-                        ui,
-                        status_label,
-                        status_color,
-                    ))),
+                    .child(
+                        div()
+                            .id(status_id)
+                            .test_support()
+                            .child(design::pill(status_label, status_color)),
+                    ),
             )
             .child(self.render_platform_section(platform, config, cx))
     }
@@ -902,8 +1227,12 @@ impl SettingsUi {
             Platform::Switch => 1usize,
         };
 
-        design::section(ui, section)
-            .id(section_id)
+        let card = if self.narrow {
+            design::section_compact(ui, section)
+        } else {
+            design::section(ui, section)
+        };
+        card.id(section_id)
             .test_support()
             .when(platform == Platform::WiiU, |this| {
                 this.child(
@@ -921,7 +1250,7 @@ impl SettingsUi {
                     .id(("settings-game-language", platform_index))
                     .test_support()
                     .w_full()
-                    .child(design::setting_row(
+                    .child(self.setting_row(
                         ui,
                         language,
                         Some(language_desc.clone()),
@@ -946,32 +1275,35 @@ impl SettingsUi {
                     .id(("settings-dump", platform_index))
                     .test_support()
                     .w_full()
-                    .child(design::setting_row(
-                        ui,
-                        dump_type,
-                        Some(dump_type_desc.clone()),
-                        div()
-                            .flex()
-                            .gap_2()
-                            .child(
-                                Button::new(("settings-dump-unpacked", platform_index))
-                                    .label(unpacked)
-                                    .selected(matches!(config.dump, DumpDraft::Unpacked { .. }))
-                                    .tooltip(dump_type_desc.clone())
-                                    .on_click(settings_click(&panel, move |this, cx| {
-                                        this.set_dump_type(platform, false, cx);
-                                    })),
-                            )
-                            .child(
-                                Button::new(("settings-dump-wua", platform_index))
-                                    .label(wua)
-                                    .selected(matches!(config.dump, DumpDraft::ZArchive { .. }))
-                                    .tooltip(dump_type_desc.clone())
-                                    .on_click(settings_click(&panel, move |this, cx| {
-                                        this.set_dump_type(platform, true, cx);
-                                    })),
-                            ),
-                    )),
+                    .child(
+                        self.setting_row(
+                            ui,
+                            dump_type,
+                            Some(dump_type_desc.clone()),
+                            div()
+                                .flex()
+                                .flex_wrap()
+                                .gap_2()
+                                .child(
+                                    Button::new(("settings-dump-unpacked", platform_index))
+                                        .label(unpacked)
+                                        .selected(matches!(config.dump, DumpDraft::Unpacked { .. }))
+                                        .tooltip(dump_type_desc.clone())
+                                        .on_click(settings_click(&panel, move |this, cx| {
+                                            this.set_dump_type(platform, false, cx);
+                                        })),
+                                )
+                                .child(
+                                    Button::new(("settings-dump-wua", platform_index))
+                                        .label(wua)
+                                        .selected(matches!(config.dump, DumpDraft::ZArchive { .. }))
+                                        .tooltip(dump_type_desc.clone())
+                                        .on_click(settings_click(&panel, move |this, cx| {
+                                            this.set_dump_type(platform, true, cx);
+                                        })),
+                                ),
+                        ),
+                    ),
             )
             .when(matches!(config.dump, DumpDraft::Unpacked { .. }), |this| {
                 this.child(
@@ -979,7 +1311,7 @@ impl SettingsUi {
                         .id(("settings-dump-base", platform_index))
                         .test_support()
                         .w_full()
-                        .child(design::setting_row(
+                        .child(self.setting_row(
                             ui,
                             base.clone(),
                             Some(base_desc.clone()),
@@ -1012,7 +1344,7 @@ impl SettingsUi {
                                 .id("settings-dump-update")
                                 .test_support()
                                 .w_full()
-                                .child(design::setting_row(
+                                .child(self.setting_row(
                                     ui,
                                     update.clone(),
                                     Some(update_desc.clone()),
@@ -1044,7 +1376,7 @@ impl SettingsUi {
                         .id(("settings-dump-dlc", platform_index))
                         .test_support()
                         .w_full()
-                        .child(design::setting_row(
+                        .child(self.setting_row(
                             ui,
                             dlc.clone(),
                             Some(dlc_desc.clone()),
@@ -1078,7 +1410,7 @@ impl SettingsUi {
                         .id(("settings-dump-wua-path", platform_index))
                         .test_support()
                         .w_full()
-                        .child(design::setting_row(
+                        .child(self.setting_row(
                             ui,
                             wua_path.clone(),
                             Some(wua_desc.clone()),
@@ -1118,156 +1450,160 @@ impl SettingsUi {
                             .id(("settings-deploy-method", platform_index))
                             .test_support()
                             .w_full()
-                            .child(design::setting_row(
-                                ui,
-                                method,
-                                Some(method_desc.clone()),
-                                div()
-                                    .flex()
-                                    .flex_wrap()
-                                    .gap_1()
-                                    .child(
-                                        Button::new((
-                                            "settings-deploy-method-copy",
-                                            platform_index,
-                                        ))
-                                        .label(
-                                            localizer.get("Settings_Platform_Deploy_Method_Copy"),
-                                        )
-                                        .selected(config.deploy_config.method == DeployMethod::Copy)
-                                        .tooltip(method_desc.clone())
-                                        .on_click(
-                                            settings_click(&panel, move |this, cx| {
+                            .child(
+                                self.setting_row(
+                                    ui,
+                                    method,
+                                    Some(method_desc.clone()),
+                                    div()
+                                        .flex()
+                                        .flex_wrap()
+                                        .gap_1()
+                                        .child(
+                                            Button::new((
+                                                "settings-deploy-method-copy",
+                                                platform_index,
+                                            ))
+                                            .label(
+                                                localizer
+                                                    .get("Settings_Platform_Deploy_Method_Copy"),
+                                            )
+                                            .selected(
+                                                config.deploy_config.method == DeployMethod::Copy,
+                                            )
+                                            .tooltip(method_desc.clone())
+                                            .on_click(settings_click(&panel, move |this, cx| {
                                                 this.draft
                                                     .platform_draft_mut(platform)
                                                     .deploy_config
                                                     .method = DeployMethod::Copy;
                                                 cx.notify();
-                                            }),
-                                        ),
-                                    )
-                                    .child(
-                                        Button::new((
-                                            "settings-deploy-method-hardlink",
-                                            platform_index,
-                                        ))
-                                        .label(
-                                            localizer
-                                                .get("Settings_Platform_Deploy_Method_HardLink"),
+                                            })),
                                         )
-                                        .selected(
-                                            config.deploy_config.method == DeployMethod::HardLink,
-                                        )
-                                        .tooltip(method_desc.clone())
-                                        .on_click(
-                                            settings_click(&panel, move |this, cx| {
+                                        .child(
+                                            Button::new((
+                                                "settings-deploy-method-hardlink",
+                                                platform_index,
+                                            ))
+                                            .label(
+                                                localizer.get(
+                                                    "Settings_Platform_Deploy_Method_HardLink",
+                                                ),
+                                            )
+                                            .selected(
+                                                config.deploy_config.method
+                                                    == DeployMethod::HardLink,
+                                            )
+                                            .tooltip(method_desc.clone())
+                                            .on_click(settings_click(&panel, move |this, cx| {
                                                 this.draft
                                                     .platform_draft_mut(platform)
                                                     .deploy_config
                                                     .method = DeployMethod::HardLink;
                                                 cx.notify();
-                                            }),
-                                        ),
-                                    )
-                                    .child(
-                                        Button::new((
-                                            "settings-deploy-method-symlink",
-                                            platform_index,
-                                        ))
-                                        .label(
-                                            localizer
-                                                .get("Settings_Platform_Deploy_Method_Symlink"),
+                                            })),
                                         )
-                                        .selected(
-                                            config.deploy_config.method == DeployMethod::Symlink,
-                                        )
-                                        .tooltip(method_desc.clone())
-                                        .on_click(
-                                            settings_click(&panel, move |this, cx| {
+                                        .child(
+                                            Button::new((
+                                                "settings-deploy-method-symlink",
+                                                platform_index,
+                                            ))
+                                            .label(
+                                                localizer
+                                                    .get("Settings_Platform_Deploy_Method_Symlink"),
+                                            )
+                                            .selected(
+                                                config.deploy_config.method
+                                                    == DeployMethod::Symlink,
+                                            )
+                                            .tooltip(method_desc.clone())
+                                            .on_click(settings_click(&panel, move |this, cx| {
                                                 this.draft
                                                     .platform_draft_mut(platform)
                                                     .deploy_config
                                                     .method = DeployMethod::Symlink;
                                                 cx.notify();
-                                            }),
+                                            })),
                                         ),
-                                    ),
-                            )),
+                                ),
+                            ),
                     )
                     .child(
                         div()
                             .id(("settings-deploy-layout", platform_index))
                             .test_support()
                             .w_full()
-                            .child(design::setting_row(
-                                ui,
-                                layout,
-                                Some(layout_desc.clone()),
-                                div()
-                                    .flex()
-                                    .gap_1()
-                                    .child(
-                                        Button::new((
-                                            "settings-deploy-layout-without",
-                                            platform_index,
-                                        ))
-                                        .label(without_name)
-                                        .selected(
-                                            config.deploy_config.layout
-                                                == DeployLayout::WithoutName,
-                                        )
-                                        .tooltip(layout_desc.clone())
-                                        .on_click(
-                                            settings_click(&panel, move |this, cx| {
+                            .child(
+                                self.setting_row(
+                                    ui,
+                                    layout,
+                                    Some(layout_desc.clone()),
+                                    div()
+                                        .flex()
+                                        .flex_wrap()
+                                        .gap_1()
+                                        .child(
+                                            Button::new((
+                                                "settings-deploy-layout-without",
+                                                platform_index,
+                                            ))
+                                            .label(without_name)
+                                            .selected(
+                                                config.deploy_config.layout
+                                                    == DeployLayout::WithoutName,
+                                            )
+                                            .tooltip(layout_desc.clone())
+                                            .on_click(settings_click(&panel, move |this, cx| {
                                                 this.draft
                                                     .platform_draft_mut(platform)
                                                     .deploy_config
                                                     .layout = DeployLayout::WithoutName;
                                                 cx.notify();
-                                            }),
-                                        ),
-                                    )
-                                    .child(
-                                        Button::new((
-                                            "settings-deploy-layout-with",
-                                            platform_index,
-                                        ))
-                                        .label(with_name)
-                                        .selected(
-                                            config.deploy_config.layout == DeployLayout::WithName,
+                                            })),
                                         )
-                                        .tooltip(layout_desc.clone())
-                                        .on_click(
-                                            settings_click(&panel, move |this, cx| {
+                                        .child(
+                                            Button::new((
+                                                "settings-deploy-layout-with",
+                                                platform_index,
+                                            ))
+                                            .label(with_name)
+                                            .selected(
+                                                config.deploy_config.layout
+                                                    == DeployLayout::WithName,
+                                            )
+                                            .tooltip(layout_desc.clone())
+                                            .on_click(settings_click(&panel, move |this, cx| {
                                                 this.draft
                                                     .platform_draft_mut(platform)
                                                     .deploy_config
                                                     .layout = DeployLayout::WithName;
                                                 cx.notify();
-                                            }),
+                                            })),
                                         ),
-                                    ),
-                            )),
+                                ),
+                            ),
                     )
                     .child(
                         div()
                             .id(("settings-deploy-auto", platform_index))
                             .test_support()
                             .w_full()
-                            .child(design::setting_row(
-                                ui,
-                                auto.clone(),
-                                Some(auto_desc.clone()),
-                                Button::new(("settings-deploy-auto-toggle", platform_index))
-                                    .label(auto.clone())
-                                    .selected(config.deploy_config.auto)
-                                    .tooltip(auto_desc.clone())
-                                    .on_click(settings_click(&panel, move |this, cx| {
-                                        let config = this.draft.platform_draft_mut(platform);
-                                        config.deploy_config.auto = !config.deploy_config.auto;
-                                        cx.notify();
-                                    })),
-                            )),
+                            .child(
+                                self.setting_row(
+                                    ui,
+                                    auto.clone(),
+                                    Some(auto_desc.clone()),
+                                    Button::new(("settings-deploy-auto-toggle", platform_index))
+                                        .label(auto.clone())
+                                        .selected(config.deploy_config.auto)
+                                        .tooltip(auto_desc.clone())
+                                        .on_click(settings_click(&panel, move |this, cx| {
+                                            let config = this.draft.platform_draft_mut(platform);
+                                            config.deploy_config.auto = !config.deploy_config.auto;
+                                            cx.notify();
+                                        })),
+                                ),
+                            ),
                     )
                     .when(platform == Platform::WiiU, |this| {
                         this.child(
@@ -1275,21 +1611,24 @@ impl SettingsUi {
                                 .id("settings-deploy-rules")
                                 .test_support()
                                 .w_full()
-                                .child(design::setting_row(
-                                    ui,
-                                    rules.clone(),
-                                    Some(rules_desc.clone()),
-                                    Button::new("settings-deploy-rules-toggle")
-                                        .label(rules.clone())
-                                        .selected(config.deploy_config.cemu_rules)
-                                        .tooltip(rules_desc.clone())
-                                        .on_click(settings_click(&panel, move |this, cx| {
-                                            let config = this.draft.platform_draft_mut(platform);
-                                            config.deploy_config.cemu_rules =
-                                                !config.deploy_config.cemu_rules;
-                                            cx.notify();
-                                        })),
-                                )),
+                                .child(
+                                    self.setting_row(
+                                        ui,
+                                        rules.clone(),
+                                        Some(rules_desc.clone()),
+                                        Button::new("settings-deploy-rules-toggle")
+                                            .label(rules.clone())
+                                            .selected(config.deploy_config.cemu_rules)
+                                            .tooltip(rules_desc.clone())
+                                            .on_click(settings_click(&panel, move |this, cx| {
+                                                let config =
+                                                    this.draft.platform_draft_mut(platform);
+                                                config.deploy_config.cemu_rules =
+                                                    !config.deploy_config.cemu_rules;
+                                                cx.notify();
+                                            })),
+                                    ),
+                                ),
                         )
                     })
                     .child(
@@ -1297,7 +1636,7 @@ impl SettingsUi {
                             .id(("settings-deploy-output", platform_index))
                             .test_support()
                             .w_full()
-                            .child(design::setting_row(
+                            .child(self.setting_row(
                                 ui,
                                 output.clone(),
                                 Some(output_desc.clone()),
@@ -1322,7 +1661,7 @@ impl SettingsUi {
                             .id(("settings-deploy-emulator", platform_index))
                             .test_support()
                             .w_full()
-                            .child(design::setting_row(
+                            .child(self.setting_row(
                                 ui,
                                 emulator.clone(),
                                 Some(emulator_desc.clone()),
@@ -1372,6 +1711,9 @@ impl EventEmitter<SettingsUiEvent> for SettingsUi {}
 impl Render for SettingsUi {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.sync_path_inputs(window, cx);
+        // A narrow window cannot hold a label column beside its controls, so
+        // the rows stack and the navigation becomes a strip of tabs.
+        self.narrow = window.viewport_size().width < px(NARROW_WIDTH);
         // Keep the scale stepper's text in step with the effective value when
         // the change came from the −/+ buttons; while the user is typing in
         // the input, leave its text alone.
@@ -1428,16 +1770,21 @@ impl Render for SettingsUi {
                     .flex_1()
                     .min_h_0()
                     .flex()
+                    // A narrow window puts the navigation above the page, so
+                    // the page keeps the window's full width.
+                    .when(self.narrow, |this| this.flex_col())
                     .child(self.render_nav(cx))
                     .child(
                         div()
-                            .id("settings-content")
-                            .test_support()
                             .flex_1()
+                            .min_h_0()
                             .min_w_0()
-                            .overflow_y_scroll()
-                            .bg(ui.tokens.background)
-                            .child(design::content(&ui).child(page_content)),
+                            .child(design::scroll_area(
+                                "settings-content",
+                                design::content(self.narrow).child(page_content),
+                                window,
+                                cx,
+                            )),
                     ),
             )
             .child(
@@ -1446,12 +1793,13 @@ impl Render for SettingsUi {
                     .test_support()
                     .w_full()
                     .flex()
+                    .flex_wrap()
                     .items_center()
                     .gap_3()
                     .bg(ui.secondary)
                     .border_t_1()
                     .border_color(ui.border)
-                    .px_5()
+                    .when_else(self.narrow, |this| this.px_3(), |this| this.px_5())
                     .py_3()
                     .child(div().flex_1())
                     .when(changed, |this| {
@@ -1459,7 +1807,7 @@ impl Render for SettingsUi {
                             div()
                                 .id("settings-unsaved")
                                 .test_support()
-                                .child(design::pill(&ui, unsaved, danger)),
+                                .child(design::pill(unsaved, danger)),
                         )
                     })
                     .child(

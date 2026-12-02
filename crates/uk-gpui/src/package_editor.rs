@@ -2,8 +2,8 @@
 //!
 //! These editors are frontend-only: they keep an independent draft of the
 //! package metadata's option groups and dependency list. The parent integrates
-//! the result through [`PackageEditorResult`] or the [`PackageEditor::set_on_apply`]
-//! callback; the shared [`crate::package::PackageUi`] is never mutated directly.
+//! the result through the [`PackageEditorEvent::Applied`] event; the shared
+//! [`crate::package::PackageUi`] is never mutated directly.
 
 use std::{
     cell::RefCell,
@@ -12,8 +12,8 @@ use std::{
 };
 
 use gpui_kit::{
-    App, Context, Entity, EventEmitter, IntoElement, Render, Role, Subscription, TestSupportExt,
-    Window,
+    App, Context, Entity, EventEmitter, Half, IntoElement, Render, Role, Subscription,
+    TestSupportExt, Window,
     component::{
         Disableable, WindowExt,
         button::{Button, ButtonVariants},
@@ -34,7 +34,10 @@ use uk_app::{
     },
 };
 
-use crate::localization::{Localizer, format_message};
+use crate::{
+    design,
+    localization::{Localizer, format_message},
+};
 
 /// The outcome of an editing session.
 #[derive(Debug, Clone)]
@@ -42,13 +45,7 @@ pub struct PackageEditorResult {
     /// The edited option groups.
     pub options: Vec<OptionGroup>,
     /// The edited dependencies as `(mod id, name, version)`.
-    pub dependencies: Vec<(usize, String, String)>,
-    /// Alias for [`Self::dependencies`].
     pub masters: Vec<(usize, String, String)>,
-    /// The edited dependency mod ids.
-    pub dependency_ids: Vec<usize>,
-    /// A full metadata draft carrying the edited option groups and dependencies.
-    pub meta: Meta,
 }
 
 /// Events emitted by a package editor.
@@ -319,14 +316,10 @@ pub struct PackageEditor {
     /// current snapshot. They remain visible so the user can explicitly
     /// remove them instead of silently losing them on Apply.
     missing_masters: Vec<(usize, String, String)>,
-    /// The metadata captured when the editor opened.
-    initial_meta: Meta,
     /// The option groups captured when the editor opened.
     initial_options: Vec<OptionGroup>,
     /// The dependencies captured when the editor opened.
     initial_masters: Vec<(usize, String, String)>,
-    /// The apply callback.
-    on_apply: Option<Box<dyn Fn(PackageEditorResult) + 'static>>,
     /// Whether an apply result has already been emitted.
     applied: bool,
     /// Whether cancellation has already been emitted.
@@ -393,10 +386,8 @@ impl PackageEditor {
             selected_deps: FxHashSet::default(),
             entries: Vec::new(),
             missing_masters: Vec::new(),
-            initial_meta: meta,
             initial_options: Vec::new(),
             initial_masters: masters,
-            on_apply: None,
             applied: false,
             cancelled: false,
             _observers: observers,
@@ -431,34 +422,21 @@ impl PackageEditor {
             selected_deps: selected,
             entries,
             missing_masters,
-            initial_meta: meta,
             initial_options: options,
             initial_masters: masters,
-            on_apply: None,
             applied: false,
             cancelled: false,
             _observers: Vec::new(),
         }
     }
 
-    /// Registers an apply callback.
-    pub fn set_on_apply<F>(&mut self, callback: F)
-    where
-        F: Fn(PackageEditorResult) + 'static,
-    {
-        self.on_apply = Some(Box::new(callback));
-    }
-
-    /// Emits the applied event once and invokes the optional callback.
+    /// Emits the applied event once.
     fn emit_applied(&mut self, result: PackageEditorResult, cx: &mut Context<Self>) -> bool {
         if self.applied || self.cancelled {
             return false;
         }
         self.applied = true;
-        cx.emit(PackageEditorEvent::Applied(Box::new(result.clone())));
-        if let Some(callback) = &self.on_apply {
-            callback(result);
-        }
+        cx.emit(PackageEditorEvent::Applied(Box::new(result)));
         true
     }
 
@@ -538,21 +516,9 @@ impl PackageEditor {
             }
         };
 
-        let mut meta = self.initial_meta.clone();
-        let mut masters_map = meta.masters.clone();
-        masters_map.clear();
-        for (id, name, version) in &masters_vec {
-            masters_map.insert(*id, (name.clone().into(), version.clone().into()));
-        }
-        meta.options = options.clone();
-        meta.masters = masters_map;
-
         PackageEditorResult {
             options,
-            dependencies: masters_vec.clone(),
-            masters: masters_vec.clone(),
-            dependency_ids: masters_vec.iter().map(|(id, ..)| *id).collect(),
-            meta,
+            masters: masters_vec,
         }
     }
 
@@ -826,7 +792,7 @@ impl PackageEditor {
     }
 
     #[allow(clippy::large_unopt_stack_frames)]
-    fn render_options(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render_options(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let localizer = self.localizer.read(cx);
         let add_group_label = localizer.get("Options_Group_Add");
         let delete_label = localizer.get("Generic_Delete");
@@ -882,14 +848,7 @@ impl PackageEditor {
         let danger = Theme::global(cx).danger;
         let panel = cx.entity();
 
-        let mut root = div()
-            .id("package-options-editor")
-            .test_support()
-            .role(Role::Group)
-            .aria_label(editor_label)
-            .w(px(720.))
-            .max_h(px(620.))
-            .overflow_y_scroll()
+        let mut content = div()
             .p_2()
             .flex()
             .flex_col()
@@ -942,7 +901,7 @@ impl PackageEditor {
                 .test_support()
                 .border_1()
                 .border_color(Theme::global(cx).border)
-                .rounded(px(6.))
+                .rounded(Theme::global(cx).radius)
                 .p_2()
                 .flex()
                 .flex_col()
@@ -1196,7 +1155,7 @@ impl PackageEditor {
                     .test_support()
                     .border_1()
                     .border_color(Theme::global(cx).border)
-                    .rounded(px(4.))
+                    .rounded(Theme::global(cx).radius.half())
                     .p_2()
                     .flex()
                     .flex_col()
@@ -1326,15 +1285,27 @@ impl PackageEditor {
                 group_view = group_view.child(option_view);
             }
 
-            root = root.child(group_view);
+            content = content.child(group_view);
         }
 
-        root
+        div()
+            .id("package-options-editor")
+            .test_support()
+            .role(Role::Group)
+            .aria_label(editor_label)
+            .w(px(720.))
+            .child(design::scroll_area_max_h(
+                "package-options-editor-scroll",
+                620.,
+                content,
+                window,
+                cx,
+            ))
     }
 
     fn render_dependencies(
         &mut self,
-        _window: &mut Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let entries = self.entries.clone();
@@ -1343,25 +1314,14 @@ impl PackageEditor {
         let editor_label = self.localizer.read(cx).get("Package_Dependencies");
         let panel = cx.entity();
 
-        let mut root = div()
-            .id("package-dependencies-editor")
-            .test_support()
-            .role(Role::Group)
-            .aria_label(editor_label)
-            .w(px(520.))
-            .max_h(px(620.))
-            .overflow_y_scroll()
-            .p_2()
-            .flex()
-            .flex_col()
-            .gap_2();
+        let mut content = div().p_2().flex().flex_col().gap_2();
 
         for entry in &entries {
             let id = entry.id.0;
             let checked = selected.contains(&id);
             let label = format!("{} (v{})", entry.meta.name, entry.meta.version);
             let panel = panel.clone();
-            root = root.child(
+            content = content.child(
                 Checkbox::new(("package-dependency", id))
                     .label(label)
                     .checked(checked)
@@ -1383,7 +1343,7 @@ impl PackageEditor {
             let checked = selected.contains(&id);
             let label = format!("{name} (v{version})");
             let panel = panel.clone();
-            root = root.child(
+            content = content.child(
                 Checkbox::new(("package-dependency", id))
                     .label(label)
                     .checked(checked)
@@ -1400,7 +1360,19 @@ impl PackageEditor {
             );
         }
 
-        root
+        div()
+            .id("package-dependencies-editor")
+            .test_support()
+            .role(Role::Group)
+            .aria_label(editor_label)
+            .w(px(520.))
+            .child(design::scroll_area_max_h(
+                "package-dependencies-editor-scroll",
+                620.,
+                content,
+                window,
+                cx,
+            ))
     }
 }
 
@@ -1699,6 +1671,7 @@ pub fn show_options(
             .w(px(760.))
             .max_h(px(680.))
             .centered()
+            .bg(design::modal_bg(Theme::global(cx)))
             .on_cancel({
                 let editor_cancel = editor_cancel_dialog.clone();
                 move |_, _, cx| {
@@ -1758,7 +1731,7 @@ pub fn show_dependencies(
     let editor_for_dialog = editor.clone();
     let editor_for_ok = editor.clone();
     let editor_for_cancel = editor.clone();
-    window.open_dialog(cx, move |dialog, _window, _cx| {
+    window.open_dialog(cx, move |dialog, _window, cx| {
         let editor = editor_for_dialog.clone();
         let editor_ok = editor_for_ok.clone();
         let editor_ok_button = editor_for_ok.clone();
@@ -1766,11 +1739,13 @@ pub fn show_dependencies(
         let editor_cancel_button = editor_for_cancel.clone();
         let ok_label = ok_label.clone();
         let cancel_label = cancel_label.clone();
+        let theme = Theme::global(cx);
         dialog
             .title(title.clone())
             .w(px(560.))
             .max_h(px(680.))
             .centered()
+            .bg(design::modal_bg(theme))
             .on_cancel({
                 let editor_cancel = editor_cancel_dialog.clone();
                 move |_, _, cx| {
@@ -1809,14 +1784,6 @@ pub fn show_dependencies(
 
     editor
 }
-
-// Type aliases for integration flexibility.
-pub type PackageEditorUi = PackageEditor;
-pub type PackageOptionsEditor = PackageEditor;
-pub type PackageDependenciesEditor = PackageEditor;
-pub type OptionsEditor = PackageEditor;
-pub type DependenciesEditor = PackageEditor;
-pub type PackageEditorHandle = Entity<PackageEditor>;
 
 #[cfg(test)]
 mod tests {

@@ -9,9 +9,11 @@ moved and resized into whatever arrangement you like (and you can use the Reset
 button under the Window menu if you end up not liking it). Let's cover a few of
 the most important parts.
 
-Along the very top is the toolbar: the menus on the left, then the profile pill,
-and on the right a button to show or hide the Log panel (also under the Window
-menu), the Settings gear, and the platform indicator. Along the very bottom is
+Along the very top is the toolbar: the menus on the left, and on the right the
+profile pill (with the mod count), a button to show or hide the Log panel (also
+under the Window menu), the Settings gear, and the platform indicator. The
+window's title bar, drawn by your window manager, carries the app's name. Along
+the very bottom is
 the status bar: the current profile and any pending change count on the left,
 and on the right an update notice if one is available, a warning if the game
 dump is not found, and the UKMM version.
@@ -20,6 +22,13 @@ dump is not found, and the UKMM version.
 
 Most of your real business is done here. Along the top bar of the mods tab you
 can switch, add, or manage mod profiles. 
+
+The profile manager opens as a sheet with the profiles listed down the left and
+the selected profile's details on the right. Selecting a profile in the list
+only previews it — the profile you are editing does not change until you click
+**Switch to this profile**. Rename, Duplicate, and Delete act on the profile
+you have selected, and the list shows how many mods each profile holds and
+which one is in use.
 
 Beneath is a table with all installed mods in the current profile. You can sort
 it by name, category, version, etc. by clicking on the respective headers. Mods
@@ -58,6 +67,26 @@ except for two potentially noteworthy features:
   a manifest listing what files are edited by the current mod. Can potentially
   be useful if tracking down some unexpected mod behavior.
 
+The description and the manifest are both collapsible. The description starts
+open, since it is usually what you are looking for; the manifest starts closed,
+since it is a long file list. Click either heading to fold it away, and click
+again to bring it back.
+
+The description is never cut off: its box takes as much height as the text
+needs, and the panel itself scrolls when there is more to read. The panel's
+scrollbar fades in when you point at the panel or scroll it, and fades away
+once it is left alone, so a paragraph that runs past the bottom edge never
+looks like the end of the text.
+
+The Info panel starts with a title card. The mod's picture fills the card, and
+the mod's name and version sit over the bottom of it on a dark fade, so the
+picture is the first thing you see and the title stays readable over it. A mod
+without a picture gets the same card with a faint placeholder instead.
+
+Below it, the panel's details are laid out to fit: the columns stack in a
+narrow side panel, and the title card narrows with them rather than squeezing
+when the panel is dragged very narrow.
+
 ### Install Tab
 
 For convenience, UKMM also includes a file browser tab for quick mod
@@ -65,6 +94,28 @@ installation. Use it if you want, or don't; it's up to you.
 
 ## More
 
+- The window itself is translucent. UKMM asks the platform for a frosted
+  backdrop: COSMIC's Frosted Glass through `ext-background-effect-v1` (or the
+  older KDE blur protocol on compositors that only speak it) on Wayland, the
+  native vibrancy effect on macOS, and the acrylic backdrop on Windows. The
+  platform owns the effect — on COSMIC it follows the desktop's appearance
+  settings, so the window looks like the rest of your desktop. X11 has no
+  equivalent, so the window stays opaque there.
+- How opaque the window's panels are over that backdrop is a setting:
+  **Settings → General → Window opacity**. It defaults to 50%, so half of
+  the frosted backdrop shows through the panels. Cards, buttons, and text
+  fields stay opaque, because they carry text.
+- The interface has two themes, chosen under **Settings → General → Theme**.
+  **Fluent Dark** is the default: calm neutral surfaces with a blue accent.
+  Every blue in it comes from one hue — the accent, selected rows, text
+  selection, drag indicators, and chart colors — so a panel reads as one color
+  rather than several. The accent is the softer member of that family: primary
+  actions stay calm while selection carries the saturation.
+  **Sheikah Slate** is modelled on the Sheikah Slate from Breath of the Wild:
+  a navy ground with a faint blue grid behind the chrome, squared-off corners,
+  stone hairlines between surfaces, and cyan for whatever is live — the
+  selected page, the active tab, and the accent on buttons. The theme applies
+  to every UKMM window right away and is remembered between sessions.
 - Most of the Packaging tab is self-explanatory if you understand [packaging
   UKMM mods](./mod_format.md).
 - Settings is not a docked tab: it opens in its own window from the gear
@@ -76,7 +127,9 @@ installation. Use it if you want, or don't; it's up to you.
   when they are empty or do not exist.
 - The Deploy tab shows your current deployment settings. If you don't have
   automatic deployment turned on, you will need to click the Deploy button here
-  to deploy your mods to their final destination.
+  to deploy your mods to their final destination. The tab is a compact summary
+  of the settings — the deployment method, whether automatic deployment is on,
+  and the output folder, which you can click to open.
 - The Log tab is pretty much what it says on the tin. If you need to track down
   some error or problem, check here. You can collapse or hide the panel entirely
   with the toggle button in the top toolbar (or the Log item under the Window

@@ -100,6 +100,53 @@ impl<'a> ProfileService<'a> {
             }
         }
     }
+
+    /// Reads `name` exactly like [`ProfileService::read`], but silently.
+    ///
+    /// A missing or unparsable `profile.yml` yields `None` without a log
+    /// warning. Intended for derived UI such as mod counts, where re-reading
+    /// every profile on every snapshot reload would otherwise spam the log
+    /// with one warning per incomplete profile.
+    fn read_quiet(&self, name: &ProfileName) -> Result<Option<Profile>> {
+        let path = self
+            .settings
+            .profiles_dir()
+            .join(name.as_str())
+            .join("profile.yml");
+        let Ok(text) = fs_err::read_to_string(&path) else {
+            return Ok(None);
+        };
+        serde_yaml::from_str(&text).map(Some).map_err(Into::into)
+    }
+
+    /// Every profile on disk paired with the number of mods it actually
+    /// contains.
+    ///
+    /// A profile's count is the number of entries in its load order that
+    /// still resolve to a saved mod — the same rule the detail view uses — so
+    /// dangling hashes don't inflate the number. Every profile is read
+    /// quietly ([`ProfileService::read_quiet`]); an unreadable profile counts
+    /// as zero.
+    pub fn counts(&self) -> Vec<(ProfileName, usize)> {
+        let mut out = Vec::new();
+        for name in self.list() {
+            let count = self
+                .read_quiet(&name)
+                .ok()
+                .flatten()
+                .map(|profile| {
+                    let mods = profile.mods();
+                    profile
+                        .load_order()
+                        .iter()
+                        .filter_map(|hash| mods.get(hash))
+                        .count()
+                })
+                .unwrap_or(0);
+            out.push((name, count));
+        }
+        out
+    }
 }
 
 #[cfg(test)]
@@ -177,5 +224,65 @@ mod tests {
                 .unwrap()
                 .is_none()
         );
+    }
+
+    #[test]
+    fn counts_counts_only_available_mods() {
+        let (_dir, settings) = temp_settings();
+        let profiles_dir = settings.profiles_dir();
+
+        fs_err::create_dir_all(profiles_dir.join("Default")).unwrap();
+        fs_err::write(
+            profiles_dir.join("Default").join("profile.yml"),
+            concat!(
+                "---\n",
+                "mods:\n",
+                "  1:\n",
+                "    meta:\n",
+                "      name: Charlie\n",
+                "      version: \"1.0.0\"\n",
+                "      author: Someone\n",
+                "      category: Other\n",
+                "      description: \"\"\n",
+                "      platform: Universal\n",
+                "      option_groups: []\n",
+                "      masters: {}\n",
+                "    enabled_options: []\n",
+                "    enabled: true\n",
+                "    path: mods/charlie\n",
+                "    hash: \"1\"\n",
+                "load_order: [1, 2]\n",
+            ),
+        )
+        .unwrap();
+        // A profile with no mods.
+        fs_err::create_dir_all(profiles_dir.join("Other")).unwrap();
+        fs_err::write(
+            profiles_dir.join("Other").join("profile.yml"),
+            "---\nmods: {}\nload_order: []\n",
+        )
+        .unwrap();
+        // A profile dir without profile.yml: listed, but counts as zero.
+        fs_err::create_dir_all(profiles_dir.join("Empty")).unwrap();
+        // Malformed YAML: counts as zero without warning.
+        fs_err::create_dir_all(profiles_dir.join("Broken")).unwrap();
+        fs_err::write(
+            profiles_dir.join("Broken").join("profile.yml"),
+            "this: [is not valid\n",
+        )
+        .unwrap();
+
+        let service = ProfileService::new(&settings);
+        let counts = service.counts();
+        let count = |name: &str| {
+            counts
+                .iter()
+                .find(|(profile, _)| profile.as_str() == name)
+                .map(|(_, count)| *count)
+        };
+        assert_eq!(count("Default"), Some(1));
+        assert_eq!(count("Other"), Some(0));
+        assert_eq!(count("Empty"), Some(0));
+        assert_eq!(count("Broken"), Some(0));
     }
 }

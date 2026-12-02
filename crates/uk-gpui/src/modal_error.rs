@@ -26,6 +26,7 @@ use gpui_kit::{
         button::{Button, ButtonVariants},
         collapsible::Collapsible,
         dialog::DialogFooter,
+        theme::Theme,
     },
     div,
     prelude::*,
@@ -33,7 +34,7 @@ use gpui_kit::{
 };
 use uk_app::error::AppError;
 
-use crate::localization::Localizer;
+use crate::{design, localization::Localizer};
 
 /// Persistent state for one error dialog.
 pub struct ErrorDialog {
@@ -240,11 +241,13 @@ pub fn show_with_close(
     let cancel_callback = callback.clone();
     let ok_closed = entity.read(cx).closed.clone();
     let ok_callback = callback.clone();
-    window.open_dialog(cx, move |dialog, _, _| {
+    window.open_dialog(cx, move |dialog, _, cx| {
+        let theme = Theme::global(cx);
         dialog
             .title(title.clone())
             .w(px(520.))
             .centered()
+            .bg(design::modal_bg(theme))
             .on_ok({
                 let ok_closed = ok_closed.clone();
                 let ok_callback = ok_callback.clone();

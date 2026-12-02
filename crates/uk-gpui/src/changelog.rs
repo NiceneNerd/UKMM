@@ -14,7 +14,7 @@ use std::{cell::Cell, rc::Rc, sync::Arc};
 
 use gpui_kit::{
     App, ClipboardItem, Entity, IntoElement, Role, SharedString, TestSupportExt, Window,
-    component::{WindowExt, button::Button, text::TextView},
+    component::{WindowExt, button::Button, text::TextView, theme::Theme},
     div,
     prelude::*,
     px,
@@ -25,6 +25,7 @@ use uk_app::{
 };
 
 use crate::{
+    design,
     localization::Localizer,
     session::{SessionView, submit_command},
 };
@@ -54,7 +55,8 @@ pub fn show(
     let markdown_text: SharedString = markdown.into();
     let submitted = Rc::new(Cell::new(false));
     let submitted_for_dialog = submitted.clone();
-    window.open_dialog(cx, move |dialog, _window, _cx| {
+    window.open_dialog(cx, move |dialog, _window, cx| {
+        let theme = Theme::global(cx);
         let markdown_text = markdown_text.clone();
         let bitcoin_copied = bitcoin_copied.clone();
         let bitcoin_tooltip = bitcoin_tooltip.clone();
@@ -140,6 +142,7 @@ pub fn show(
             .title(title.clone())
             .w(px(640.))
             .centered()
+            .bg(design::modal_bg(theme))
             .on_ok({
                 let submitted = submitted.clone();
                 let update = update.clone();

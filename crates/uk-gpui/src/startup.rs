@@ -2,7 +2,7 @@
 //!
 //! Everything here runs before the first frame, so it is the one place that
 //! can still change global state safely: the text system gets the bundled
-//! faces, the theme gets the Sheikah palette, and the window gets its size.
+//! faces, the theme gets its palette, and the window gets its size.
 
 use std::{cell::RefCell, rc::Rc};
 
@@ -11,7 +11,7 @@ use flume::Receiver;
 use gpui_kit::{App, Bounds, WindowBounds, WindowOptions, point, px, size};
 use uk_app::host::oneclick::IpcMessage;
 
-use crate::{assets, session::Bridge, shell, state, theme};
+use crate::{assets, backdrop, session::Bridge, shell, state, theme};
 
 /// The window's title.
 const TITLE: &str = "U-King Mod Manager";
@@ -41,7 +41,9 @@ pub fn run(ipc: Receiver<IpcMessage>) -> Result<()> {
             move |cx: &mut App| {
                 gpui_kit::init(cx);
                 assets::register_fonts(cx);
-                theme::apply(cx);
+                // The persisted theme is applied once the state is known; this
+                // gives the window a palette to open with.
+                theme::apply(theme::Kind::FluentDark, 1., backdrop::DEFAULT_OPACITY, cx);
 
                 let result = Bridge::open(ipc).and_then(|bridge| {
                     let state_path = state::state_file();
@@ -64,14 +66,26 @@ pub fn run(ipc: Receiver<IpcMessage>) -> Result<()> {
     }
 }
 
+/// The application id the window reports to the desktop.
+///
+/// Matches `packaging/linux/ukmm.desktop`, so Wayland compositors can pair the
+/// window with its desktop entry (icon, name) instead of a generic one.
+pub const APP_ID: &str = "ukmm";
+
 /// The window's options.
 fn window_options() -> WindowOptions {
     WindowOptions {
+        app_id: Some(APP_ID.to_string()),
         window_bounds: Some(WindowBounds::Windowed(Bounds::new(
             point(px(80.), px(60.)),
             size(px(WIDTH), px(HEIGHT)),
         ))),
         window_min_size: Some(size(px(MIN_WIDTH), px(MIN_HEIGHT))),
+        // Ask the compositor for a frosted backdrop. On Wayland this is
+        // `ext-background-effect-v1` (COSMIC's Frosted Glass) with the older
+        // KDE blur protocol as a fallback. The theme paints its surfaces
+        // translucent so the effect is visible through them.
+        window_background: backdrop::appearance(),
         ..Default::default()
     }
 }

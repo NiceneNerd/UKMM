@@ -15,7 +15,6 @@ use gpui_kit::{
     },
     div,
     prelude::*,
-    px,
 };
 use uk_app::{Command, FolderKind, Session};
 
@@ -77,7 +76,6 @@ impl Render for DeployUi {
                 .id("deploy-panel")
                 .test_support()
                 .size_full()
-                .bg(ui.tokens.background)
                 .child(
                     div()
                         .id("deploy-empty")
@@ -116,167 +114,179 @@ impl Render for DeployUi {
         let this = cx.entity();
 
         div()
-            .id("deploy-panel")
-            .test_support()
             .size_full()
-            .overflow_y_scroll()
-            .bg(ui.tokens.background)
-            .p_2()
-            .flex()
-            .flex_col()
-            .child(
-                design::card(&ui)
-                    .id("deploy-card")
-                    .test_support()
-                    // Centered when it fits, scrollable when the dock split is
-                    // shorter than the card, and never wider than the side
-                    // column (the dock gives this panel ~380 px).
-                    .mx_auto()
-                    .my_auto()
-                    .w_full()
-                    .max_w(px(440.))
-                    .p_3()
-                    .flex()
-                    .flex_col()
-                    .gap_2()
-                    .child(design::section_header(&ui, deploy_label.clone()))
-                    .child(
-                        div()
-                            .id("deploy-method")
-                            .test_support()
-                            .w_full()
-                            .flex()
-                            .items_center()
-                            .justify_between()
-                            .gap_4()
-                            .child(
-                                div()
-                                    .text_sm()
-                                    .font_weight(gpui_kit::FontWeight::SEMIBOLD)
-                                    .text_color(ui.foreground)
-                                    .child(method_label),
-                            )
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .text_color(ui.muted_foreground)
-                                    .child(method_value),
-                            ),
-                    )
-                    .child(
-                        div()
-                            .id("deploy-auto")
-                            .test_support()
-                            .w_full()
-                            .flex()
-                            .items_center()
-                            .justify_between()
-                            .gap_4()
-                            .child(
-                                div()
-                                    .text_sm()
-                                    .font_weight(gpui_kit::FontWeight::SEMIBOLD)
-                                    .text_color(ui.foreground)
-                                    .child(auto_label),
-                            )
-                            .child(design::pill(
-                                &ui,
-                                auto_value,
-                                if config.auto {
-                                    ui.success
-                                } else {
-                                    ui.muted_foreground
-                                },
-                            )),
-                    )
-                    .child(
-                        div()
-                            .id("deploy-output-field")
-                            .test_support()
-                            .w_full()
-                            .flex()
-                            .flex_col()
-                            .gap_2()
-                            .child(
-                                div()
-                                    .text_sm()
-                                    .font_weight(gpui_kit::FontWeight::SEMIBOLD)
-                                    .text_color(ui.foreground)
-                                    .child(output_label),
-                            )
-                            .child(
-                                Button::new("deploy-output")
-                                    .label(output.clone())
-                                    .w_full()
-                                    .compact()
-                                    .justify_start()
-                                    .tooltip(output)
-                                    .disabled(disabled)
-                                    .on_click(move |_, window, cx| {
-                                        if window.has_active_dialog(cx) {
-                                            return;
-                                        }
-                                        let _ = dispatch_command(
-                                            &output_view,
-                                            &output_session,
-                                            Command::OpenFolder(FolderKind::DeployOutput),
-                                            cx,
-                                        );
-                                    }),
-                            ),
-                    )
-                    .when(config.executable.is_some(), |this| {
-                        this.child(
-                            Button::new("deploy-open-emulator")
-                                .label(open_emulator_label.clone())
-                                .w_full()
-                                .compact()
-                                .disabled(disabled)
-                                .on_click(move |_, window, cx| {
-                                    if window.has_active_dialog(cx) {
-                                        return;
-                                    }
-                                    let _ = dispatch_command(
-                                        &emulator_view,
-                                        &emulator_session,
-                                        Command::LaunchEmulator,
-                                        cx,
-                                    );
-                                }),
-                        )
-                    })
-                    .when(auto_pending, |this| {
-                        this.child(
+            .child(design::scroll_area(
+                "deploy-panel",
+                div().p_2().flex().flex_col().child(
+                    // The Deploy panel is a small configuration summary, not a
+                    // form: it sits flat at the top of the panel, with one quiet
+                    // row per setting and the actions at the bottom.
+                    div()
+                        .id("deploy-card")
+                        .test_support()
+                        .w_full()
+                        .flex()
+                        .flex_col()
+                        .gap_2()
+                        .child(
                             div()
-                                .id("deploy-auto-failed")
-                                .rounded_md()
-                                .bg(ui.danger.alpha(0.12))
-                                .border_1()
-                                .border_color(ui.danger.alpha(0.5))
-                                .px_2()
-                                .py_1()
-                                .text_xs()
-                                .text_color(ui.danger)
-                                .child(auto_failed_label.clone()),
+                                .id("deploy-method")
+                                .test_support()
+                                .w_full()
+                                .flex()
+                                .items_center()
+                                .justify_between()
+                                .gap_3()
+                                .child(
+                                    div()
+                                        .text_xs()
+                                        .text_color(ui.muted_foreground)
+                                        .child(method_label),
+                                )
+                                .child(
+                                    div()
+                                        .text_sm()
+                                        .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+                                        .text_color(ui.foreground)
+                                        .child(method_value),
+                                ),
                         )
-                    })
-                    .child(
-                        Button::new("deploy-deploy")
-                            .label(deploy_label.clone())
-                            .primary()
-                            .compact()
-                            .w_full()
-                            .disabled(disabled)
-                            .on_click(move |_, window, cx| {
-                                if window.has_active_dialog(cx) {
-                                    return;
-                                }
-                                this.update(cx, |this, cx| {
-                                    this.dispatch(Command::Deploy, cx);
-                                });
-                            }),
-                    ),
-            )
+                        .child(
+                            div()
+                                .id("deploy-auto")
+                                .test_support()
+                                .w_full()
+                                .flex()
+                                .items_center()
+                                .justify_between()
+                                .gap_3()
+                                .child(
+                                    div()
+                                        .text_xs()
+                                        .text_color(ui.muted_foreground)
+                                        .child(auto_label),
+                                )
+                                .child(design::pill(
+                                    auto_value,
+                                    if config.auto {
+                                        ui.success
+                                    } else {
+                                        ui.muted_foreground
+                                    },
+                                )),
+                        )
+                        .child(
+                            div()
+                                .id("deploy-output-field")
+                                .test_support()
+                                .w_full()
+                                .flex()
+                                .items_center()
+                                .justify_between()
+                                .gap_3()
+                                .child(
+                                    div()
+                                        .text_xs()
+                                        .text_color(ui.muted_foreground)
+                                        .flex_shrink_0()
+                                        .child(output_label),
+                                )
+                                .child(
+                                    Button::new("deploy-output")
+                                        // The path is left-aligned and truncated
+                                        // from the front, so the output folder
+                                        // itself stays readable. The full path is
+                                        // in the tooltip.
+                                        .child(
+                                            div()
+                                                .w_full()
+                                                .min_w_0()
+                                                .truncate()
+                                                .text_ellipsis_start()
+                                                .text_sm()
+                                                .text_color(ui.foreground)
+                                                .child(output.clone()),
+                                        )
+                                        .accessibility_label(output.clone())
+                                        .min_w_0()
+                                        .flex_1()
+                                        .compact()
+                                        .tooltip(output)
+                                        .disabled(disabled)
+                                        .on_click(move |_, window, cx| {
+                                            if window.has_active_dialog(cx) {
+                                                return;
+                                            }
+                                            let _ = dispatch_command(
+                                                &output_view,
+                                                &output_session,
+                                                Command::OpenFolder(FolderKind::DeployOutput),
+                                                cx,
+                                            );
+                                        }),
+                                ),
+                        )
+                        .when(auto_pending, |this| {
+                            this.child(
+                                div()
+                                    .id("deploy-auto-failed")
+                                    .rounded(ui.radius)
+                                    .bg(ui.danger.alpha(0.12))
+                                    .border_1()
+                                    .border_color(ui.danger.alpha(0.5))
+                                    .px_2()
+                                    .py_1()
+                                    .text_xs()
+                                    .text_color(ui.danger)
+                                    .child(auto_failed_label.clone()),
+                            )
+                        })
+                        .child(
+                            div()
+                                .w_full()
+                                .flex()
+                                .items_center()
+                                .gap_2()
+                                .when(config.executable.is_some(), |this| {
+                                    this.child(
+                                        Button::new("deploy-open-emulator")
+                                            .label(open_emulator_label.clone())
+                                            .compact()
+                                            .disabled(disabled)
+                                            .on_click(move |_, window, cx| {
+                                                if window.has_active_dialog(cx) {
+                                                    return;
+                                                }
+                                                let _ = dispatch_command(
+                                                    &emulator_view,
+                                                    &emulator_session,
+                                                    Command::LaunchEmulator,
+                                                    cx,
+                                                );
+                                            }),
+                                    )
+                                })
+                                .child(
+                                    Button::new("deploy-deploy")
+                                        .label(deploy_label.clone())
+                                        .primary()
+                                        .compact()
+                                        .flex_1()
+                                        .disabled(disabled)
+                                        .on_click(move |_, window, cx| {
+                                            if window.has_active_dialog(cx) {
+                                                return;
+                                            }
+                                            this.update(cx, |this, cx| {
+                                                this.dispatch(Command::Deploy, cx);
+                                            });
+                                        }),
+                                ),
+                        ),
+                ),
+                window,
+                cx,
+            ))
             .into_any_element()
     }
 }

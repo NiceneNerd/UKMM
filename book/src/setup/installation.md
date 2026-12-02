@@ -2,10 +2,9 @@
 
 Once you have all your prerequisites in order, you can begin to use UKMM.
 
-UKMM's primary `ukmm` binary has its dependencies statically linked, making
-installation over 9000 times easier than BCML. Releases also include
-`ukmm-legacy`, an EGUI/OpenGL fallback for Linux systems without a usable
-Vulkan driver.
+UKMM's primary `ukmm` binary is self-contained, making installation over 9000
+times easier than BCML. Releases also include `ukmm-legacy`, an EGUI/OpenGL
+fallback for Linux systems without a usable Vulkan driver.
 
 ## Steps
 

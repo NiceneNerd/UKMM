@@ -5,7 +5,7 @@
 //! the production ones.
 
 use std::{
-    cell::Cell,
+    cell::{Cell, RefCell},
     io::Write,
     path::PathBuf,
     rc::Rc,
@@ -15,8 +15,8 @@ use std::{
 use flume::unbounded;
 use gpui_kit::{
     App, AppContext, Bounds, Context, Entity, InputEvent, InteractiveElement, IntoElement,
-    Modifiers, ModifiersChangedEvent, Pixels, Point, Render, Role, Size, TestAppContext, Window,
-    WindowBounds, WindowHandle, WindowOptions,
+    Modifiers, ModifiersChangedEvent, MouseButton, MouseDownEvent, Pixels, Point, Render, Role,
+    Size, TestAppContext, Window, WindowBounds, WindowHandle, WindowOptions,
     base::Root,
     component::{
         WindowExt as _,
@@ -38,7 +38,7 @@ use uk_app::{
     settings::{DumpDraft, PlatformDraft, SettingsDraft},
 };
 use uk_gpui::{
-    changelog,
+    backdrop, changelog,
     deploy::DeployUi,
     info::{self, InfoUi},
     install::InstallUi,
@@ -51,10 +51,10 @@ use uk_gpui::{
     package_editor,
     panels::{self, PanelKind, PanelParts, PanelVisibility, WorkbenchPanel},
     session::{Bridge, SessionView},
-    settings::SettingsUi,
-    settings_window::SettingsWindow,
+    settings::{FrontendSettings, SettingsUi, SettingsUiEvent},
     shell,
     state::{self, UiState},
+    theme,
 };
 use uk_localization::LocLang;
 
@@ -115,64 +115,94 @@ fn test_image(width: u32, height: u32) -> Arc<gpui_kit::RenderImage> {
     Arc::new(gpui_kit::RenderImage::new(vec![frame]))
 }
 
-/// Renders the production Info thumbnail element at a fixed 200 px width.
-struct ThumbnailProbe {
+/// Renders the production title card with a picture.
+struct HeroCardProbe {
+    theme: Theme,
     image: Arc<gpui_kit::RenderImage>,
 }
 
-impl Render for ThumbnailProbe {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = Theme::global(cx).clone();
-        gpui_kit::div()
-            .w(px(200.))
-            .child(info::thumbnail_element(&theme, self.image.clone()))
+impl Render for HeroCardProbe {
+    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+        gpui_kit::div().w(px(300.)).child(info::hero_card(
+            &self.theme,
+            Some(self.image.clone().into()),
+        ))
     }
 }
 
-/// The Info sidebar thumbnail is letterboxed into a fixed box that fits the
-/// panel, so any image — wide, tall, or larger than the panel — renders at
-/// the same aspect-fit size instead of overflowing at its natural size.
+/// The title card's picture fills the card and is cropped to it, so a wide,
+/// tall, or square image all cover the same box instead of overflowing it.
 #[gpui_kit::test]
-fn the_info_thumbnail_fits_its_box_keeping_the_aspect_ratio(cx: &mut TestAppContext) {
+fn the_info_hero_image_covers_the_card(cx: &mut TestAppContext) {
     cx.update(gpui_kit::init);
-    // Wide, tall, and small images must all be capped to the 200 px panel
-    // width and the 160 px height cap — never rendered at their natural size
-    // (which would overflow and be cropped). `object-fit: contain` then keeps
-    // the painted image's aspect ratio inside those element bounds.
-    let cases = [
-        ((400, 100), size(px(200.), px(100.))),
-        ((100, 400), size(px(100.), px(160.))),
-        ((50, 50), size(px(50.), px(50.))),
-    ];
-    for ((width, height), expected) in cases {
+    // Wide, tall, and small images must all land in the same box.
+    // `object-fit: cover` then crops the picture to the card.
+    let cases = [(400, 100), (100, 400), (50, 50)];
+    for (width, height) in cases {
         let image = test_image(width, height);
-        let (window, _probe) = open_window(cx, Some(size(px(200.), px(600.))), move |_, cx| {
-            cx.new(|_| ThumbnailProbe { image })
+        let (window, _probe) = open_window(cx, Some(size(px(300.), px(600.))), move |_, cx| {
+            let theme = Theme::global(cx).clone();
+            cx.new(|_| HeroCardProbe { theme, image })
         });
         cx.update_window(window.into(), |_, window, cx| {
             window.render_frame(cx);
-            let wrapper = window.find("info-thumbnail");
-            let image = window.find("info-thumbnail-image");
+            let card = window.find("info-hero").bounds();
+            let layer = window.find("info-hero-image-layer");
+            let image = window.find("info-hero-image");
             assert!(
-                wrapper.visible() && image.visible(),
-                "the thumbnail did not render: {:?} {:?}",
-                wrapper.bounds(),
+                layer.visible() && image.visible(),
+                "the title card's picture did not render: {:?} {:?}",
+                layer.bounds(),
                 image.bounds()
             );
-            assert_eq!(
-                wrapper.bounds().size.width,
-                px(200.),
-                "the thumbnail box is not the full panel width: {:?}",
-                wrapper.bounds()
-            );
+            // The picture covers the card's inner box, inset by its 1 px
+            // border on each side.
             assert_eq!(
                 image.bounds().size,
-                expected,
-                "the {width}x{height} thumbnail is not capped to fit the panel: {:?}",
+                size(card.size.width - px(2.), card.size.height - px(2.)),
+                "the {width}x{height} picture does not fill the card: {:?} vs {card:?}",
                 image.bounds()
             );
         })
-        .expect("render the thumbnail");
+        .expect("render the title card's picture");
+    }
+}
+
+/// The title card keeps its shape even when the mod has no picture, so the
+/// panel does not jump when the selection changes.
+#[gpui_kit::test]
+fn the_info_hero_has_a_placeholder_without_a_preview(cx: &mut TestAppContext) {
+    cx.update(gpui_kit::init);
+    let (window, _probe) = open_window(cx, Some(size(px(300.), px(600.))), |_, cx| {
+        let theme = Theme::global(cx).clone();
+        cx.new(|_| HeroPlaceholderProbe { theme })
+    });
+    cx.update_window(window.into(), |_, window, cx| {
+        window.render_frame(cx);
+        let layer = window.find("info-hero-placeholder");
+        assert!(
+            layer.visible(),
+            "the title card's placeholder did not render: {:?}",
+            layer.bounds()
+        );
+        assert!(
+            window.try_find("info-hero-image").is_none(),
+            "the placeholder must not paint a picture"
+        );
+    })
+    .expect("render the title card's placeholder");
+}
+
+/// Renders the production title card without a picture.
+struct HeroPlaceholderProbe {
+    theme: Theme,
+}
+
+impl Render for HeroPlaceholderProbe {
+    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+        gpui_kit::div()
+            .w(px(300.))
+            .child(info::hero_card(&self.theme, None))
     }
 }
 
@@ -345,20 +375,37 @@ fn open_settings_window(
     Entity<SettingsUi>,
     Entity<LanguagePicker>,
 ) {
+    open_settings_window_sized(cx, session, size(px(1000.), px(860.)))
+}
+
+/// Opens the real Settings panel around a session, at a given window size.
+fn open_settings_window_sized(
+    cx: &mut TestAppContext,
+    session: Arc<Session>,
+    window_size: Size<Pixels>,
+) -> (
+    WindowHandle<Root>,
+    Entity<SettingsUi>,
+    Entity<LanguagePicker>,
+) {
     let view = cx.update(|cx| cx.new(|_| SessionView::new(snapshot(Vec::new()))));
     let localizer = cx.update(|cx| cx.new(|_| Localizer::new(LocLang::English)));
     let language = cx.update(|cx| cx.new(|cx| LanguagePicker::new(LocLang::English, cx)));
     let panel_view = view.clone();
     let panel_localizer = localizer.clone();
     let panel_language = language.clone();
-    let (window, settings) = open_window(cx, Some(size(px(1000.), px(860.))), move |window, cx| {
+    let (window, settings) = open_window(cx, Some(window_size), move |window, cx| {
         cx.new(|cx| {
             SettingsUi::new(
                 panel_view,
                 panel_localizer,
                 session,
                 panel_language,
-                1.0,
+                FrontendSettings {
+                    font_scale: 1.0,
+                    window_opacity: backdrop::DEFAULT_OPACITY,
+                    theme: theme::Kind::FluentDark,
+                },
                 window,
                 cx,
             )
@@ -537,7 +584,7 @@ fn the_info_panel_uses_two_columns_on_a_wide_dock(cx: &mut TestAppContext) {
     .expect("render the wide Info panel");
 }
 
-/// On a narrow dock the Info columns stack instead of squeezing.
+/// On the default narrow dock the Info columns stack instead of squeezing.
 #[gpui_kit::test]
 fn the_info_columns_stack_on_a_narrow_dock(cx: &mut TestAppContext) {
     cx.update(gpui_kit::init);
@@ -547,7 +594,8 @@ fn the_info_columns_stack_on_a_narrow_dock(cx: &mut TestAppContext) {
         cx,
         Arc::new(session),
         snapshot(vec![entry]),
-        size(px(500.), px(800.)),
+        // The Info panel's default slot in the workbench's side column.
+        size(px(380.), px(800.)),
     );
 
     cx.update_window(window.into(), |_, window, cx| {
@@ -715,10 +763,406 @@ fn the_info_panel_renders_the_manifest_tree(cx: &mut TestAppContext) {
 
     cx.update_window(window.into(), |_, window, cx| {
         window.render_frame(cx);
+        // The manifest starts closed: the file list is opt-in.
+        assert!(window.try_find("info-manifest-tree").is_none());
+        window.click("info-manifest-toggle", cx);
+        window.render_frame(cx);
         assert!(window.try_find("info-manifest-tree").is_some());
         assert!(window.try_find("info-manifest-error").is_none());
     })
     .expect("render the Info manifest");
+}
+
+/// The description starts open and the manifest starts closed, and each
+/// section folds when its header is clicked.
+#[gpui_kit::test]
+fn the_info_sections_start_in_their_default_state(cx: &mut TestAppContext) {
+    cx.update(gpui_kit::init);
+    let (_dir, session) = temp_session();
+    let entry = mod_entry(1, "Alpha", true);
+    let (window, _info, _view) = open_info_window(cx, Arc::new(session), snapshot(vec![entry]));
+
+    cx.update_window(window.into(), |_, window, cx| {
+        window.render_frame(cx);
+        assert!(
+            window.try_find("info-description-content").is_some(),
+            "the description should start expanded"
+        );
+        assert!(
+            window.try_find("info-manifest-tree").is_none(),
+            "the manifest should start collapsed"
+        );
+
+        window.click("info-description-toggle", cx);
+        window.render_frame(cx);
+        assert!(
+            window.try_find("info-description-content").is_none(),
+            "the description did not collapse"
+        );
+
+        window.click("info-description-toggle", cx);
+        window.render_frame(cx);
+        assert!(
+            window.try_find("info-description-content").is_some(),
+            "the description did not expand again"
+        );
+    })
+    .expect("toggle the Info sections");
+}
+
+/// The manifest tree indents each level, so a nested file reads as a child of
+/// its folder instead of sitting in a flat list of names.
+#[gpui_kit::test]
+fn the_info_manifest_tree_indents_nested_folders(cx: &mut TestAppContext) {
+    cx.update(gpui_kit::init);
+    let (_dir, session) = temp_session();
+    let source = tempfile::tempdir().expect("mod source");
+    let mut meta = Meta::blank(ModPlatform::Universal);
+    meta.name = "Manifest Mod".into();
+    let mut manifest = Manifest::default();
+    manifest
+        .content_files
+        .insert("content/Map/MainField/example.sblwp".into());
+    let mod_path = source.path().join("manifest.zip");
+    write_test_mod(&mod_path, &meta, &manifest);
+    let installed = session
+        .core()
+        .with_mod_manager_mut(|manager| manager.add(&mod_path, None).expect("install test mod"));
+    let mut entry = mod_entry(installed.hash(), "Manifest Mod", true);
+    entry.meta = installed.meta.clone();
+    let (window, _info, _view) = open_info_window(cx, Arc::new(session), snapshot(vec![entry]));
+
+    cx.update_window(window.into(), |_, window, cx| {
+        window.render_frame(cx);
+        window.click("info-manifest-toggle", cx);
+        window.render_frame(cx);
+
+        let root = window
+            .try_find("info-manifest-row:manifest-content")
+            .expect("the manifest root row");
+        let child = window
+            .try_find("info-manifest-row:manifest-content/content")
+            .expect("the nested manifest row");
+        let step = child.bounds().origin.x - root.bounds().origin.x;
+        assert!(
+            step >= px(8.) && step <= px(16.),
+            "the nested row must be indented one level: {:?}",
+            step
+        );
+    })
+    .expect("render the Info manifest tree");
+}
+
+/// The Info panel opens with a title card: the mod's picture fills the card
+/// and the title sits over the bottom of it.
+#[gpui_kit::test]
+fn the_info_hero_shows_the_title_over_the_picture(cx: &mut TestAppContext) {
+    cx.update(gpui_kit::init);
+    let (_dir, session) = temp_session();
+    let entry = mod_entry(1, "Alpha", true);
+    let (window, _info, _view) = open_info_window(cx, Arc::new(session), snapshot(vec![entry]));
+
+    cx.update_window(window.into(), |_, window, cx| {
+        window.render_frame(cx);
+        let hero = window.find("info-hero").bounds();
+        let placeholder = window.find("info-hero-placeholder").bounds();
+        let name = window.find("info-meta-name").bounds();
+
+        // The picture fills the card.
+        assert!(
+            placeholder.size.width >= hero.size.width - px(2.)
+                && placeholder.size.height >= hero.size.height - px(2.),
+            "the picture does not fill the title card: {placeholder:?} vs {hero:?}"
+        );
+        // The title sits over the bottom of the card, not beside it.
+        assert!(
+            name.origin.x >= hero.origin.x && name.right() <= hero.right(),
+            "the title spills out of the title card: {name:?} vs {hero:?}"
+        );
+        assert!(
+            name.origin.y > hero.origin.y + hero.size.height / 2.,
+            "the title is not over the bottom of the picture: {name:?} vs {hero:?}"
+        );
+    })
+    .expect("render the Info hero");
+}
+
+/// The Info panel fits a narrow dock: the columns stack, and nothing spills
+/// past the panel's edges.
+#[gpui_kit::test]
+fn the_info_panel_fits_a_narrow_dock(cx: &mut TestAppContext) {
+    cx.update(gpui_kit::init);
+    let dir = tempfile::tempdir().expect("temp dir");
+    let session = temp_session_in(&dir);
+    let mut entry = mod_entry(1, "A Mod With A Very Long Name Indeed", true);
+    entry.meta.version = "1.2.3".into();
+    entry.meta.author = "Someone With A Long Name".into();
+    entry.meta.url = Some("https://example.com/a/very/long/mod/page".into());
+    entry.meta.description = "A description long enough to take a couple of lines.".into();
+    let (window, _info, _view) = open_info_window_sized(
+        cx,
+        Arc::new(session),
+        snapshot(vec![entry]),
+        size(px(240.), px(700.)),
+    );
+
+    cx.update_window(window.into(), |_, window, cx| {
+        window.render_frame(cx);
+        let panel = window.find("info-panel").bounds();
+        // The panel's padding leaves 8 px on each side.
+        let right = panel.size.width - px(8.);
+        for id in [
+            "info-hero",
+            "info-left-column",
+            "info-summary",
+            "info-right-column",
+            "info-details",
+        ] {
+            let node = window.find(id);
+            assert!(
+                node.bounds().origin.x >= px(8.) && node.bounds().right() <= right,
+                "{id} overflows the narrow panel: {:?} vs {panel:?}",
+                node.bounds()
+            );
+        }
+        // The columns stack rather than squeezing side by side.
+        let left = window.find("info-left-column").bounds();
+        let right_column = window.find("info-right-column").bounds();
+        assert!(
+            right_column.origin.y > left.origin.y,
+            "the Info columns did not stack: {left:?} vs {right_column:?}"
+        );
+    })
+    .expect("render the narrow Info panel");
+}
+
+/// The description box takes the height its text needs. The panel scrolls,
+/// not the box, so a paragraph is never cut off in the middle.
+#[gpui_kit::test]
+fn the_info_description_takes_the_height_it_needs(cx: &mut TestAppContext) {
+    cx.update(gpui_kit::init);
+    let (_dir, session) = temp_session();
+    let mut short = mod_entry(1, "Alpha", true);
+    short.meta.description = "One line.".into();
+    let mut long = mod_entry(2, "Bravo", true);
+    long.meta.description = (0..60)
+        .map(|_| "A paragraph of description text that runs on for a while.")
+        .collect::<Vec<_>>()
+        .join("\n\n")
+        .into();
+
+    let window_size = size(px(380.), px(800.));
+    let (window, _info, _view) =
+        open_info_window_sized(cx, Arc::new(session), snapshot(vec![short]), window_size);
+    let short_height = cx
+        .update_window(window.into(), |_, window, cx| {
+            window.render_frame(cx);
+            window.find("info-description-content").bounds().size.height
+        })
+        .expect("render the short description");
+
+    let (_dir, session) = temp_session();
+    let (window, _info, _view) =
+        open_info_window_sized(cx, Arc::new(session), snapshot(vec![long]), window_size);
+    cx.update_window(window.into(), |_, window, cx| {
+        window.render_frame(cx);
+        let box_bounds = window.find("info-description-content").bounds();
+        assert!(
+            box_bounds.size.height > short_height,
+            "the description box did not grow with its text: {:?} vs {:?}",
+            box_bounds,
+            short_height
+        );
+        // The box is exactly as tall as the text: nothing is cut off, and the
+        // box does not scroll either.
+        let text = window.find("info-description-text").bounds();
+        assert!(
+            (box_bounds.size.height - text.size.height).abs() < px(2.),
+            "the description box does not fit its text: box {box_bounds:?} text {text:?}"
+        );
+        // The box has nothing of its own to scroll, so it has no scrollbar.
+        assert!(
+            window
+                .try_find(uk_gpui::design::scrollbar_id("info-description-content"))
+                .is_none(),
+            "the description box has a scrollbar of its own"
+        );
+    })
+    .expect("render the long description");
+}
+
+/// The Info panel scrolls as a whole, with a scrollbar that belongs to the
+/// panel.
+///
+/// A scrollbar drawn inside the scrolling area is carried along with the
+/// content as it scrolls: the track slides out of view and the thumb drifts
+/// away from the place the scroll offset says it belongs at. The scrollbar
+/// therefore sits over the panel as a sibling of the scrolling area. The
+/// thumb fades in while the panel is hovered or scrolled, and clicking the
+/// end of its track then scrolls the panel to its end.
+#[gpui_kit::test]
+fn the_info_panel_scrolls_with_its_scrollbar(cx: &mut TestAppContext) {
+    cx.update(gpui_kit::init);
+    let (_dir, session) = temp_session();
+    let mut entry = mod_entry(1, "Alpha", true);
+    entry.meta.description = (0..60)
+        .map(|_| "A paragraph of description text that runs on for a while.")
+        .collect::<Vec<_>>()
+        .join("\n\n")
+        .into();
+    let (window, _info, _view) = open_info_window_sized(
+        cx,
+        Arc::new(session),
+        snapshot(vec![entry]),
+        size(px(380.), px(400.)),
+    );
+
+    cx.update_window(window.into(), |_, window, cx| {
+        window.render_frame(cx);
+        let bar_id = uk_gpui::design::scrollbar_id("info-panel");
+        let panel = window.find("info-panel").bounds();
+        let columns = window.find("info-columns").bounds();
+        let bar = window.find(bar_id.clone()).bounds();
+
+        // The panel has more to show than it has room for, so it says so.
+        assert!(
+            columns.size.height > panel.size.height,
+            "the Info panel's content fits, so there is nothing to scroll: columns {columns:?} \
+             panel {panel:?}"
+        );
+        // The scrollbar sits over the panel it belongs to.
+        assert_eq!(
+            bar.origin.y, panel.origin.y,
+            "the scrollbar does not cover the Info panel: {bar:?} vs {panel:?}"
+        );
+        assert_eq!(
+            bar.size.height, panel.size.height,
+            "the scrollbar is not as tall as the Info panel: {bar:?} vs {panel:?}"
+        );
+
+        // Scroll the panel.
+        window.scroll(
+            "info-panel",
+            gpui_kit::ScrollDelta::Pixels(gpui_kit::point(gpui_kit::px(0.), gpui_kit::px(-200.))),
+            cx,
+        );
+        window.render_frame(cx);
+
+        let panel_after = window.find("info-panel").bounds();
+        let columns_after = window.find("info-columns").bounds();
+        let bar_after = window.find(bar_id.clone()).bounds();
+
+        // The content moved up...
+        assert!(
+            columns_after.origin.y < columns.origin.y,
+            "the Info panel did not scroll: {columns_after:?} vs {columns:?}"
+        );
+        // ...but the scrollbar stayed with the panel instead of travelling
+        // with the content.
+        assert_eq!(
+            bar_after.origin.y, panel_after.origin.y,
+            "the scrollbar drifted away from the Info panel: {bar_after:?} vs {panel_after:?}"
+        );
+        assert!(
+            bar_after.origin.y - columns_after.origin.y > bar.origin.y - columns.origin.y,
+            "the scrollbar travelled with the content: {bar_after:?} vs {columns_after:?}"
+        );
+
+        // Clicking the end of the track scrolls the panel to its end: the
+        // thumb's center lands under the pointer, so this only reaches the
+        // end if the thumb's geometry is right.
+        window.click_at(
+            bar_id,
+            gpui_kit::point(bar.size.width - px(4.), bar.size.height - px(4.)),
+            cx,
+        );
+        window.render_frame(cx);
+        let panel_end = window.find("info-panel").bounds();
+        let columns_end = window.find("info-columns").bounds();
+        assert!(
+            (columns_end.bottom() - panel_end.bottom()).abs() < px(32.),
+            "clicking the end of the track did not scroll to the end: columns {columns_end:?} \
+             panel {panel_end:?}"
+        );
+    })
+    .expect("render the Info panel");
+}
+
+/// The Info panel's scrollbar fades away until the panel is used.
+///
+/// The scrollbar is in hover mode: while no pointer has been over the panel
+/// and nothing has scrolled, the thumb is hidden — and a hidden scrollbar
+/// takes no press, so a click on its track must not scroll the panel. Once
+/// the pointer moves over the panel the thumb is revealed, and the same
+/// click on the end of the track scrolls the panel to its end.
+#[gpui_kit::test]
+fn the_info_scrollbar_stays_hidden_until_the_panel_is_hovered(cx: &mut TestAppContext) {
+    cx.update(gpui_kit::init);
+    let (_dir, session) = temp_session();
+    let mut entry = mod_entry(1, "Alpha", true);
+    entry.meta.description = (0..60)
+        .map(|_| "A paragraph of description text that runs on for a while.")
+        .collect::<Vec<_>>()
+        .join("\n\n")
+        .into();
+    let (window, _info, _view) = open_info_window_sized(
+        cx,
+        Arc::new(session),
+        snapshot(vec![entry]),
+        size(px(380.), px(400.)),
+    );
+
+    cx.update_window(window.into(), |_, window, cx| {
+        window.render_frame(cx);
+        let bar_id = uk_gpui::design::scrollbar_id("info-panel");
+        let panel = window.find("info-panel").bounds();
+        let columns = window.find("info-columns").bounds();
+        let bar = window.find(bar_id.clone()).bounds();
+        let track_end = gpui_kit::point(bar.size.width - px(4.), bar.size.height - px(4.));
+
+        // The panel has more to show than it has room for, so it has
+        // something to scroll.
+        assert!(
+            columns.size.height > panel.size.height,
+            "the Info panel's content fits, so there is nothing to scroll: columns {columns:?} \
+             panel {panel:?}"
+        );
+
+        // A press on the track while the scrollbar is hidden — no pointer has
+        // been over the panel yet — does not scroll.
+        window.dispatch_event(
+            MouseDownEvent {
+                button: MouseButton::Left,
+                position: bar.origin + track_end,
+                modifiers: window.modifiers(),
+                click_count: 1,
+                first_mouse: false,
+            }
+            .to_platform_input(),
+            cx,
+        );
+        window.render_frame(cx);
+        let columns_after = window.find("info-columns").bounds();
+        assert_eq!(
+            columns_after.origin, columns.origin,
+            "a hidden scrollbar took a press and scrolled the panel: {columns_after:?} vs \
+             {columns:?}"
+        );
+
+        // Point at the panel: the thumb fades in, and the track takes a
+        // press now — clicking its end scrolls the panel to its end.
+        window.hover("info-panel", cx);
+        window.click_at(bar_id, track_end, cx);
+        window.render_frame(cx);
+        let panel_end = window.find("info-panel").bounds();
+        let columns_end = window.find("info-columns").bounds();
+        assert!(
+            (columns_end.bottom() - panel_end.bottom()).abs() < px(32.),
+            "clicking the end of the revealed track did not scroll to the end: columns \
+             {columns_end:?} panel {panel_end:?}"
+        );
+    })
+    .expect("render the Info panel");
 }
 
 /// The Deploy panel explains when the active platform is not configured.
@@ -790,8 +1234,8 @@ fn the_deploy_panel_renders_the_active_configuration(cx: &mut TestAppContext) {
     .expect("render the configured Deploy panel");
 }
 
-/// In a narrow dock split the Deploy card never exceeds the panel width and
-/// the panel scrolls instead of clipping the card.
+/// In a narrow dock split the Deploy card never exceeds the panel width, and
+/// the compact card fits the split without scrolling.
 #[gpui_kit::test]
 fn the_deploy_card_fits_a_narrow_dock_split(cx: &mut TestAppContext) {
     cx.update(gpui_kit::init);
@@ -820,16 +1264,30 @@ fn the_deploy_card_fits_a_narrow_dock_split(cx: &mut TestAppContext) {
             "the Deploy card overflows the narrow panel: {:?}",
             card.bounds()
         );
-        // The card is taller than the 240 px split, so the panel must scroll:
-        // the card starts at the top of the scroll content, not clipped mid-way.
+        // The card is compact, so the whole panel fits the split and the
+        // action stays in view without scrolling.
         assert!(
-            card.bounds().size.height > px(240.),
-            "expected the card to exceed the split height: {:?}",
+            card.bounds().size.height <= px(240.),
+            "the Deploy card does not fit the split: {:?}",
             card.bounds()
         );
         assert!(
             card.bounds().origin.y <= px(12.),
             "the card is not at the top of the scroll area: {:?}",
+            card.bounds()
+        );
+        assert!(
+            window.find("deploy-deploy").visible(),
+            "the Deploy action is not in view"
+        );
+        // The output path is truncated to fit its row, not allowed to spill
+        // out of the card.
+        let output = window.find("deploy-output");
+        assert!(
+            output.bounds().origin.x >= card.bounds().origin.x
+                && output.bounds().right() <= card.bounds().right(),
+            "the output path overflows the card: {:?} vs {:?}",
+            output.bounds(),
             card.bounds()
         );
     })
@@ -964,6 +1422,54 @@ fn the_settings_panel_updates_the_shared_language_picker(cx: &mut TestAppContext
     .expect("render the selected language");
 }
 
+/// The Settings panel changes the theme.
+#[gpui_kit::test]
+fn the_settings_panel_changes_the_theme(cx: &mut TestAppContext) {
+    cx.update(gpui_kit::init);
+    let (_dir, session) = temp_session();
+    let (window, settings, _language) = open_settings_window(cx, Arc::new(session));
+
+    let changes = Rc::new(RefCell::new(Vec::new()));
+    let sink = changes.clone();
+    let _subscription = cx.update(|cx| {
+        cx.subscribe(&settings, move |_, event, _| {
+            sink.borrow_mut().push(*event);
+        })
+    });
+
+    cx.update_window(window.into(), |_, window, cx| {
+        window.render_frame(cx);
+        assert_eq!(
+            window.find("settings-theme-trigger").label(),
+            Some("Fluent Dark"),
+            "the trigger shows the theme in use"
+        );
+        // The theme is a dropdown: open it, then pick Sheikah Slate.
+        window.click("settings-theme-trigger", cx);
+        window.click(("settings-theme-option", 1usize), cx);
+    })
+    .expect("select the Sheikah Slate theme");
+
+    assert!(
+        changes.borrow().iter().any(|event| {
+            matches!(event, SettingsUiEvent::Theme(kind) if *kind
+                == theme::Kind::SheikahSlate)
+        }),
+        "the picker did not report the new theme: {:?}",
+        changes.borrow()
+    );
+
+    cx.update_window(window.into(), |_, window, cx| {
+        window.render_frame(cx);
+        assert_eq!(
+            window.find("settings-theme-trigger").label(),
+            Some("Sheikah Slate"),
+            "the trigger shows the theme that was picked"
+        );
+    })
+    .expect("render the selected theme");
+}
+
 /// The Settings panel changes the frontend-only interface font scale.
 #[gpui_kit::test]
 fn the_settings_panel_changes_the_font_scale(cx: &mut TestAppContext) {
@@ -985,6 +1491,184 @@ fn the_settings_panel_changes_the_font_scale(cx: &mut TestAppContext) {
         );
     })
     .expect("render the new font scale");
+}
+
+/// The Settings panel changes the window's surface opacity.
+#[gpui_kit::test]
+fn the_settings_panel_changes_the_window_opacity(cx: &mut TestAppContext) {
+    cx.update(gpui_kit::init);
+    let (_dir, session) = temp_session();
+    let (window, settings, _language) = open_settings_window(cx, Arc::new(session));
+
+    cx.update_window(window.into(), |_, window, cx| {
+        window.render_frame(cx);
+        assert!(
+            window.try_find("settings-window-opacity-slider").is_some(),
+            "the General page has no window opacity slider"
+        );
+    })
+    .expect("render the opacity slider");
+
+    let changes = Rc::new(RefCell::new(Vec::new()));
+    let sink = changes.clone();
+    let _subscription = cx.update(|cx| {
+        cx.subscribe(&settings, move |_, event, _| {
+            sink.borrow_mut().push(*event);
+        })
+    });
+
+    cx.update_window(window.into(), |_, window, cx| {
+        let slider = settings.read(cx).opacity_slider().clone();
+        slider.update(cx, |slider, cx| {
+            slider.step_thumb(false, 0.05, window, cx);
+        });
+        window.render_frame(cx);
+    })
+    .expect("move the opacity slider");
+
+    assert!(
+        changes.borrow().iter().any(|event| {
+            matches!(event, SettingsUiEvent::WindowOpacity(opacity) if
+                (opacity - (backdrop::DEFAULT_OPACITY + 0.05)).abs() < f32::EPSILON)
+        }),
+        "the slider did not report the new opacity: {:?}",
+        changes.borrow()
+    );
+}
+
+/// The Settings panel keeps every control inside a narrow window.
+///
+/// A narrow window stacks each row's control under its label and turns the
+/// sidebar into a strip of tabs, so the controls keep the window's width.
+#[gpui_kit::test]
+fn the_settings_panel_fits_a_narrow_window(cx: &mut TestAppContext) {
+    cx.update(gpui_kit::init);
+    let (_dir, session) = temp_session();
+    let (window, _settings, _language) =
+        open_settings_window_sized(cx, Arc::new(session), size(px(460.), px(700.)));
+
+    cx.update_window(window.into(), |_, window, cx| {
+        window.render_frame(cx);
+        let viewport = window.viewport_size();
+
+        // The navigation is a strip of tabs across the top, not a sidebar.
+        let nav = window.find("settings-nav").bounds();
+        assert!(
+            nav.size.height < px(100.),
+            "the navigation must not be a tall sidebar in a narrow window: {nav:?}"
+        );
+        assert_eq!(
+            nav.size.width, viewport.width,
+            "the tab strip should span the window: {nav:?}"
+        );
+
+        // Every control stays inside the window, with room to use it.
+        for id in [
+            "settings-zoom-value",
+            "settings-window-opacity-slider",
+            "settings-window-opacity-value",
+            "settings-storage-input",
+        ] {
+            let bounds = window.find(id).bounds();
+            assert!(
+                bounds.left() >= px(0.) && bounds.right() <= viewport.width,
+                "{id} has to stay inside the window: {bounds:?} (viewport {viewport:?})"
+            );
+        }
+        let path = window.find("settings-storage-input").bounds();
+        assert!(
+            path.size.width > px(200.),
+            "the path field needs room to be usable: {path:?}"
+        );
+
+        // The platform pages hold the widest controls, so they get checked
+        // too.
+        window.click("settings-nav-wiiu", cx);
+        window.render_frame(cx);
+        for id in [
+            ("settings-game-language-option", 0usize),
+            ("settings-dump-base-input", 0usize),
+            ("settings-deploy-method-copy", 0usize),
+            ("settings-deploy-output-input", 0usize),
+        ] {
+            let bounds = window.find(id).bounds();
+            assert!(
+                bounds.left() >= px(0.) && bounds.right() <= viewport.width,
+                "{id:?} has to stay inside the window: {bounds:?} (viewport {viewport:?})"
+            );
+        }
+    })
+    .expect("render the narrow settings");
+}
+
+/// At the window's minimum width with a doubled UI scale, the navigation strip
+/// wraps its tabs onto a second row instead of clipping them off the edge.
+#[gpui_kit::test]
+fn the_narrow_settings_navigation_wraps_instead_of_clipping(cx: &mut TestAppContext) {
+    cx.update(gpui_kit::init);
+    let (_dir, session) = temp_session();
+    let (window, _settings, _language) =
+        open_settings_window_sized(cx, Arc::new(session), size(px(420.), px(700.)));
+
+    cx.update_window(window.into(), |_, window, cx| {
+        window.render_frame(cx);
+        // Double the UI scale, so the tab labels need more room than the
+        // window's minimum width gives them.
+        window.click("settings-zoom-value", cx);
+        for _ in 0..3 {
+            window.press("backspace", cx);
+        }
+        window.input("2.0", cx);
+        window.render_frame(cx);
+
+        let viewport = window.viewport_size();
+        for id in [
+            "settings-nav-general",
+            "settings-nav-wiiu",
+            "settings-nav-nx",
+        ] {
+            let bounds = window.find(id).bounds();
+            assert!(
+                bounds.left() >= px(0.) && bounds.right() <= viewport.width,
+                "{id} has to stay inside the window: {bounds:?} (viewport {viewport:?})"
+            );
+        }
+    })
+    .expect("render the narrow settings at double scale");
+}
+
+/// The Settings panel keeps the label/control rows side by side in a wide
+/// window.
+#[gpui_kit::test]
+fn the_settings_panel_keeps_its_rows_wide(cx: &mut TestAppContext) {
+    cx.update(gpui_kit::init);
+    let (_dir, session) = temp_session();
+    let (window, _settings, _language) = open_settings_window(cx, Arc::new(session));
+
+    cx.update_window(window.into(), |_, window, cx| {
+        window.render_frame(cx);
+        let viewport = window.viewport_size();
+
+        // The navigation is a sidebar beside the page.
+        let nav = window.find("settings-nav").bounds();
+        assert!(
+            nav.size.height > px(200.),
+            "the navigation should be a sidebar in a wide window: {nav:?}"
+        );
+        assert!(
+            nav.size.width < viewport.width / 2.,
+            "the sidebar must not take the whole window: {nav:?}"
+        );
+
+        // The label column keeps its width, so the control sits beside it.
+        let slider = window.find("settings-window-opacity-slider").bounds();
+        let value = window.find("settings-window-opacity-value").bounds();
+        assert!(
+            value.left() > slider.right(),
+            "the control belongs beside its label in a wide window: {slider:?} {value:?}"
+        );
+    })
+    .expect("render the wide settings");
 }
 
 /// Saving the Settings draft dispatches the domain command.
@@ -2816,6 +3500,66 @@ fn native_close_obeys_the_foreground_busy_guard(cx: &mut TestAppContext) {
     );
 }
 
+/// A deferred command waits for the running job, then starts: only the
+/// temporary "still busy" outcome keeps it queued.
+#[gpui_kit::test]
+fn a_deferred_command_drains_once_the_running_job_finishes(cx: &mut TestAppContext) {
+    cx.update(gpui_kit::init);
+    let (dir, session) = temp_session();
+    let (_tx, ipc) = unbounded();
+    let state_path = dir.path().join("ui-gpui.json");
+    let (window, app) = open_window(cx, Some(size(px(800.), px(600.))), move |window, cx| {
+        let bridge = Bridge::from_session(session, ipc);
+        shell::open(bridge, state_path, window, cx)
+    });
+
+    cx.update_window(window.into(), |_, window, cx| {
+        window.render_frame(cx);
+        dismiss_startup_intro(window, cx);
+    })
+    .expect("dismiss the startup introduction");
+
+    let view = cx.read(|cx| app.read_with(cx, |app, _| app.session_view()));
+    cx.update(|cx| {
+        view.update(cx, |view, cx| {
+            view.job_started(JobId(7), cx);
+            assert!(view.enqueue_command(Command::Remerge, cx));
+        });
+    });
+
+    // While the job runs, the drain keeps the command queued (temporary
+    // contention), so the frontend stays busy.
+    cx.update_window(window.into(), |_, window, cx| window.render_frame(cx))
+        .expect("render while busy");
+    cx.update(|cx| {
+        view.update(cx, |view, cx| {
+            view.job_finished(JobId(7), cx);
+            assert!(
+                view.is_busy(),
+                "the queued command keeps the frontend busy until it starts"
+            );
+        });
+    });
+
+    // Once the job is done, the drain starts the command instead of
+    // requeueing it: the queue is empty and a new job is outstanding.
+    cx.update_window(window.into(), |_, window, cx| window.render_frame(cx))
+        .expect("render after the job finished");
+    cx.update(|cx| {
+        view.update(cx, |view, _| {
+            assert!(
+                view.take_pending_command().is_none(),
+                "the drained command must not be requeued after it started"
+            );
+            assert!(
+                view.busy().is_some_and(|job| job != JobId(7)),
+                "the deferred command should have started a new job: {:?}",
+                view.busy()
+            );
+        });
+    });
+}
+
 /// The four menus contain the legacy commands in the same order.
 #[gpui_kit::test]
 fn the_workbench_menus_match_the_legacy_commands(cx: &mut TestAppContext) {
@@ -2962,7 +3706,6 @@ fn open_single_panel_window(
         });
         let localizer = cx.new(|_| Localizer::new(LocLang::English));
         let visibility = cx.new(|_| PanelVisibility::default());
-        let language = cx.new(|cx| LanguagePicker::new(LocLang::English, cx));
         let package = cx
             .new(|cx| PackageUi::new(view.clone(), localizer.clone(), session.clone(), window, cx));
         let parts = PanelParts {
@@ -3188,8 +3931,15 @@ fn the_language_is_seeded_from_the_legacy_state_files() {
     let state = state::load_seeded_from(&path, LocLang::French, &legacy, &egui);
     assert_eq!(state.lang, LocLang::Japanese);
 
-    // The shared v2 file is newer than both.
+    // The per-frontend file is also newer than the shared v2 file: the
+    // language moved out of `ui.json` into the per-frontend files, so a stale
+    // shared file must not win.
     std::fs::write(&legacy, r#"{"lang": "German"}"#).expect("write the legacy state");
+    let state = state::load_seeded_from(&path, LocLang::French, &legacy, &egui);
+    assert_eq!(state.lang, LocLang::Japanese);
+
+    // Without the per-frontend file, the shared v2 file is the newest.
+    std::fs::remove_file(&egui).expect("remove the egui state");
     let state = state::load_seeded_from(&path, LocLang::French, &legacy, &egui);
     assert_eq!(state.lang, LocLang::German);
 
@@ -3228,7 +3978,7 @@ fn switching_the_language_saves_the_state(cx: &mut TestAppContext) {
         .read(|cx| app.read_with(cx, |app, _| app.settings_window_handle()))
         .expect("the Settings window is open");
 
-    cx.update_window(settings_window.into(), |_, window, cx| {
+    cx.update_window(settings_window, |_, window, cx| {
         window.render_frame(cx);
         window.click("settings-language-trigger", cx);
         window.click(("settings-language", 1usize), cx);
@@ -4354,19 +5104,69 @@ fn the_menu_bar_switches_menus_on_hover_while_one_is_open(cx: &mut TestAppContex
         assert!(visible_labels(window).is_empty());
 
         window.click("menu-file", cx);
-        assert!(visible_labels(window).contains(&"Install mod…".to_string()));
+        assert!(
+            visible_labels(window)
+                .iter()
+                .any(|label| label == "Install mod…")
+        );
 
         // Hovering another root while the File menu is open switches to Tools.
         window.hover("menu-tools", cx);
         let labels = visible_labels(window);
-        assert!(labels.contains(&"Refresh merge".to_string()));
-        assert!(!labels.contains(&"Install mod…".to_string()));
+        assert!(labels.iter().any(|label| label == "Refresh merge"));
+        assert!(!labels.iter().any(|label| label == "Install mod…"));
 
         // Escape closes the open menu.
         window.press("escape", cx);
         assert!(visible_labels(window).is_empty());
     })
     .expect("use the menu bar");
+}
+
+/// The toolbar carries only the menus on its left: the window manager's title
+/// bar already names the app, so there is no brand block, and the profile pill
+/// with the mod count sits on the right side of the bar, apart from the menu
+/// items.
+#[gpui_kit::test]
+fn the_toolbar_has_no_brand_and_the_profile_pill_sits_on_the_right(cx: &mut TestAppContext) {
+    cx.update(gpui_kit::init);
+    let (dir, session) = temp_session();
+    let (_tx, ipc) = unbounded();
+    let state_path = dir.path().join("ui-gpui.json");
+
+    let (window, _app) = open_window(cx, Some(size(px(800.), px(600.))), move |window, cx| {
+        let bridge = Bridge::from_session(session, ipc);
+        shell::open(bridge, state_path, window, cx)
+    });
+
+    cx.update_window(window.into(), |_, window, cx| {
+        window.render_frame(cx);
+        dismiss_startup_intro(window, cx);
+
+        // The first menu root starts at the toolbar's left edge: nothing sits
+        // to its left.
+        let file = window.find("menu-file").bounds();
+        assert!(
+            file.origin.x < px(48.),
+            "something sits left of the menus in the toolbar: {file:?}"
+        );
+
+        // The profile pill is on the right side of the bar, past the middle,
+        // apart from the menu items. (The status bar spans the window, so its
+        // width is the bar's width.)
+        let bar = window.find("status-bar").bounds();
+        let pill = window.find("toolbar-profile-pill").bounds();
+        assert!(
+            pill.origin.x > bar.origin.x + bar.size.width / 2.,
+            "the profile pill is not on the right side of the bar: pill {pill:?} bar {bar:?}"
+        );
+        let help = window.find("menu-help").bounds();
+        assert!(
+            pill.origin.x >= help.origin.x + help.size.width,
+            "the profile pill overlaps the menu items: pill {pill:?} last menu {help:?}"
+        );
+    })
+    .expect("render the toolbar");
 }
 
 /// A multi-line log record (stack trace, dumped manifest) renders in full:
@@ -4450,7 +5250,7 @@ fn the_settings_window_opens_from_the_toolbar_and_the_window_menu(cx: &mut TestA
         assert!(window.try_find("settings-panel").is_some());
         assert!(window.try_find("settings-language-trigger").is_some());
         assert!(window.try_find("settings-zoom-value").is_some());
-        assert!(window.try_find("settings-theme-value").is_some());
+        assert!(window.try_find("settings-theme-trigger").is_some());
     })
     .expect("the Settings window hosts the settings form");
 
@@ -4494,4 +5294,54 @@ fn the_settings_panel_accepts_a_typed_ui_scale(cx: &mut TestAppContext) {
         assert_eq!(window.find("settings-zoom-value").value(), Some("1.5"));
     })
     .expect("apply the typed scale");
+}
+
+/// `f32::from_str` accepts "NaN" and "inf", but a non-finite UI scale would
+/// poison every font size, so typing it changes nothing.
+#[gpui_kit::test]
+fn the_settings_panel_rejects_a_non_finite_ui_scale(cx: &mut TestAppContext) {
+    cx.update(gpui_kit::init);
+    let (_dir, session) = temp_session();
+    let (window, settings, _language) = open_settings_window(cx, Arc::new(session));
+
+    let changes = Rc::new(RefCell::new(Vec::new()));
+    let sink = changes.clone();
+    let _subscription = cx.update(|cx| {
+        cx.subscribe(&settings, move |_, event, _| {
+            sink.borrow_mut().push(*event);
+        })
+    });
+
+    cx.update_window(window.into(), |_, window, cx| {
+        window.render_frame(cx);
+        window.click("settings-zoom-value", cx);
+        for _ in 0..3 {
+            window.press("backspace", cx);
+        }
+        window.input("NaN", cx);
+    })
+    .expect("type NaN as the UI scale");
+
+    cx.update_window(window.into(), |_, window, cx| {
+        window.render_frame(cx);
+        assert_eq!(
+            settings.read(cx).font_scale(),
+            1.0,
+            "a NaN scale must not be applied"
+        );
+        assert_eq!(
+            window.find("settings-zoom-value").label(),
+            Some("UI scale: 1.0"),
+            "the zoom readout keeps the previous scale"
+        );
+    })
+    .expect("render the unchanged scale");
+    assert!(
+        !changes
+            .borrow()
+            .iter()
+            .any(|event| matches!(event, SettingsUiEvent::FontScale(scale) if !scale.is_finite())),
+        "no non-finite scale event may be emitted: {:?}",
+        changes.borrow()
+    );
 }

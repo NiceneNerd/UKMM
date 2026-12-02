@@ -13,8 +13,8 @@ use gpui_kit::{
     TestSupportExt, Window,
     base::Selectable,
     component::{
-        Disableable, Sizable, WindowExt,
-        button::{Button, ButtonVariants},
+        Disableable, Icon, Sizable, WindowExt,
+        button::{Button, ButtonCustomVariant, ButtonVariants},
         checkbox::Checkbox,
         dialog::DialogFooter,
         input::{Input, InputEvent, InputState},
@@ -77,7 +77,7 @@ impl Render for DragPreview {
         div()
             .px_3()
             .py_2()
-            .rounded_md()
+            .rounded(gpui_kit::component::theme::Theme::global(_cx).radius)
             .border_1()
             .border_color(gpui_kit::component::theme::Theme::global(_cx).accent)
             .bg(gpui_kit::component::theme::Theme::global(_cx).accent)
@@ -372,7 +372,6 @@ impl ModsUi {
             )
             .child(div().flex_1())
             .child(design::pill(
-                &ui,
                 format!(
                     "{enabled} {active_label} / {total} {mods_label} / {displayed} \
                      {displayed_label}"
@@ -467,19 +466,17 @@ impl ModsUi {
                             }),
                     ),
             )
-            .child(
-                div()
-                    .id("pending-files")
-                    .max_h(px(170.))
-                    .overflow_y_scroll()
-                    .px_3()
-                    .pb_2()
-                    .children(files.into_iter().map(|file| {
-                        div()
-                            .font(gpui_kit::font("Noto Sans Mono"))
-                            .child(file.to_string())
-                    })),
-            )
+            .child(design::scroll_area_max_h(
+                "pending-files",
+                170.,
+                div().px_3().pb_2().children(files.into_iter().map(|file| {
+                    div()
+                        .font(gpui_kit::font("Noto Sans Mono"))
+                        .child(file.to_string())
+                })),
+                window,
+                cx,
+            ))
     }
 }
 
@@ -506,7 +503,7 @@ impl Render for ModsUi {
                     .flex_1()
                     .min_h_0()
                     .m_3()
-                    .rounded_md()
+                    .rounded(ui.radius)
                     .border_1()
                     .border_color(ui.border)
                     .overflow_hidden()
@@ -1333,16 +1330,18 @@ fn confirm_command(
     let confirm = localizer.read(cx).get("Generic_OK");
     let submitted = Rc::new(Cell::new(false));
     let submitted_for_dialog = submitted.clone();
-    window.open_dialog(cx, move |dialog, _window, _cx| {
+    window.open_dialog(cx, move |dialog, _window, cx| {
         let session = session.clone();
         let view = view.clone();
         let command = command.clone();
         let submitted = submitted_for_dialog.clone();
+        let theme = Theme::global(cx);
         dialog
             .title(title.clone())
             .close_button(false)
             .w(px(420.))
             .centered()
+            .bg(design::modal_bg(theme))
             .on_ok({
                 let session = session.clone();
                 let view = view.clone();
@@ -1438,6 +1437,7 @@ fn show_new_profile(
             .close_button(false)
             .w(px(420.))
             .centered()
+            .bg(design::modal_bg(Theme::global(cx)))
             .on_ok({
                 let session = session.clone();
                 let view = view.clone();
@@ -1512,20 +1512,31 @@ fn submit_new_profile(
     true
 }
 
-/// Stable focus targets for one profile manager row.
+/// Stable focus targets for the sheet's action buttons and the "New Profile"
+/// button.
+///
+/// Kept on the manager for the sheet's entire lifetime, so the tab order of
+/// the action bar survives the selection changing in the rail.
 #[derive(Clone)]
-struct ProfileRowFocus {
-    /// Focuses the profile selection button.
-    select:    FocusHandle,
-    /// Focuses the rename button.
-    rename:    FocusHandle,
-    /// Focuses the duplicate button.
+struct ProfileFocus {
+    /// The "New Profile" button in the rail footer.
+    new_profile: FocusHandle,
+    /// The "Switch to this profile" button in the detail header.
+    switch_profile: FocusHandle,
+    /// The "Rename" button.
+    rename: FocusHandle,
+    /// The "Duplicate" button.
     duplicate: FocusHandle,
-    /// Focuses the delete button.
-    delete:    FocusHandle,
+    /// The "Delete" button.
+    delete: FocusHandle,
 }
 
-/// The live contents of the profile manager dialog.
+/// The live contents of the profile manager sheet.
+///
+/// Two panes: a left rail listing every profile with its mod count, and a
+/// right pane previewing the selected profile's mods and actions. Clicking a
+/// row previews the profile in the detail pane; the session profile only
+/// changes when the user explicitly switches to it.
 struct ProfileManager {
     /// The shared view containing the current profile list.
     view: Entity<SessionView>,
@@ -1533,18 +1544,42 @@ struct ProfileManager {
     session: Arc<Session>,
     /// The localized strings shared with the workbench.
     localizer: Entity<Localizer>,
-    /// The profile whose contents are shown.
+    /// The profile whose contents are shown in the detail pane.
     selected: ProfileName,
     /// The selected profile's saved mods and load order.
     selected_profile: Option<Profile>,
-    /// Stable focus targets for the profile action buttons.
-    row_focus: FxHashMap<String, ProfileRowFocus>,
+    /// Every profile's mod count, keyed by profile name. Computed when the
+    /// manager reloads and shown beside each profile in the rail.
+    profile_counts: FxHashMap<ProfileName, usize>,
+    /// The profile list the counts were computed from, and the session
+    /// revision they were computed at.
+    ///
+    /// Counting reads every profile file, so the counts are refreshed only
+    /// when the list or the revision changes while the session is idle — a
+    /// running job publishes a snapshot per progress step, and those steps
+    /// must not re-read the whole profile store.
+    counted_profiles: Vec<ProfileName>,
+    /// The revision the counts were computed at.
+    counts_revision: u64,
+    /// The profile the detail pane's contents were read from, and the
+    /// revision they were read at.
+    counted_selected: ProfileName,
+    /// The revision the selected profile was read at.
+    selected_revision: u64,
+    /// Stable focus targets for the profile selection buttons, keyed by name.
+    row_focus: FxHashMap<String, FocusHandle>,
+    /// Stable focus targets for the sheet's action buttons.
+    focus: ProfileFocus,
     /// Keeps the manager synchronized with profile changes.
     _view: Subscription,
 }
 
 impl ProfileManager {
     /// Selects a profile and reloads its saved contents.
+    ///
+    /// This only previews the profile in the detail pane: the session's
+    /// current profile is not changed unless the user explicitly switches to
+    /// it.
     fn select_profile(&mut self, profile: ProfileName, cx: &mut Context<Self>) {
         self.selected = profile;
         self.reload_selected(cx);
@@ -1559,20 +1594,26 @@ impl ProfileManager {
         });
         for profile in profiles {
             let name = profile.as_str().to_string();
-            self.row_focus.entry(name).or_insert_with(|| {
-                ProfileRowFocus {
-                    select:    cx.focus_handle().tab_index(0).tab_stop(true),
-                    rename:    cx.focus_handle().tab_index(0).tab_stop(true),
-                    duplicate: cx.focus_handle().tab_index(0).tab_stop(true),
-                    delete:    cx.focus_handle().tab_index(0).tab_stop(true),
-                }
-            });
+            self.row_focus
+                .entry(name)
+                .or_insert_with(|| cx.focus_handle().tab_index(0).tab_stop(true));
         }
     }
 
-    /// Reloads the selected profile through the app-layer profile service.
+    /// Reloads the selected profile through the app-layer profile service,
+    /// and refreshes the mod counts shown for every profile in the rail.
+    ///
+    /// Both reads hit the profile store on disk, so they are cached on the
+    /// profile list, the selected profile, and the session revision: selection,
+    /// filtering, and sorting notify the view without bumping the revision and
+    /// must not re-read anything, and a running job's per-step snapshots are
+    /// coalesced into the single refresh when the job finishes.
     fn reload_selected(&mut self, cx: &mut Context<Self>) {
-        let profiles = self.view.read(cx).snapshot().profiles.clone();
+        let (profiles, revision, busy) = {
+            let view = self.view.read(cx);
+            let snapshot = view.snapshot();
+            (snapshot.profiles.clone(), snapshot.revision, view.is_busy())
+        };
         self.ensure_row_focus(&profiles, cx);
         if !profiles.contains(&self.selected) {
             self.selected = profiles
@@ -1580,19 +1621,60 @@ impl ProfileManager {
                 .cloned()
                 .unwrap_or_else(|| ProfileName::from_existing("Default"));
         }
-        let settings = self.session.core().settings();
-        let service = ProfileService::new(&settings);
-        self.selected_profile = service.read(&self.selected).ok().flatten();
+        let refresh_counts =
+            !busy && (profiles != self.counted_profiles || revision != self.counts_revision);
+        let refresh_selected =
+            self.selected != self.counted_selected || (!busy && revision != self.selected_revision);
+        if refresh_counts || refresh_selected {
+            let settings = self.session.core().settings();
+            let service = ProfileService::new(&settings);
+            if refresh_counts {
+                self.profile_counts = service.counts().into_iter().collect();
+                self.counted_profiles = profiles.clone();
+                self.counts_revision = revision;
+            }
+            if refresh_selected {
+                self.selected_profile = service.read(&self.selected).ok().flatten();
+                self.counted_selected = self.selected.clone();
+                self.selected_revision = revision;
+            }
+        }
         cx.notify();
     }
 }
 
 impl Render for ProfileManager {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let profiles = self.view.read(cx).snapshot().profiles.clone();
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // The theme is cloned out of the app on purpose: refreshing the focus
+        // targets borrows the app mutably, and a borrow of the live theme
+        // would still be alive across that call.
+        let theme = Theme::global(cx).clone();
+        let busy = self.view.read(cx).is_busy();
+
+        let (profiles, current) = {
+            let snapshot = self.view.read(cx).snapshot();
+            (snapshot.profiles.clone(), snapshot.profile.clone())
+        };
         self.ensure_row_focus(&profiles, cx);
         let selected = self.selected.clone();
-        let selected_mods = self
+
+        let localizer = self.localizer.read(cx);
+        let label_profiles = localizer.get("Profile_Label").clone();
+        let label_new = localizer.get("Profile_New").clone();
+        let label_in_use = localizer.get("Profile_In_Use").clone();
+        let label_switch = localizer.get("Profile_Switch").clone();
+        let label_no_mods = localizer.get("Profile_NoMods").clone();
+        let label_rename = localizer.get("Profile_Rename").clone();
+        let label_duplicate = localizer.get("Profile_Duplicate").clone();
+        let label_delete = localizer.get("Generic_Delete").clone();
+        let acc_select = localizer.get("Profile_Select_Accessible").clone();
+        let acc_rename = localizer.get("Profile_Rename_Accessible").clone();
+        let acc_duplicate = localizer.get("Profile_Duplicate_Accessible").clone();
+        let acc_delete = localizer.get("Profile_Delete_Accessible").clone();
+
+        let counts = self.profile_counts.clone();
+        let selected_count = counts.get(&selected).copied().unwrap_or(0);
+        let selected_mods: Vec<String> = self
             .selected_profile
             .as_ref()
             .map(|profile| {
@@ -1605,204 +1687,462 @@ impl Render for ProfileManager {
                     .collect::<Vec<_>>()
             })
             .unwrap_or_default();
-        let rename = self.localizer.read(cx).get("Profile_Rename");
-        let duplicate = self.localizer.read(cx).get("Profile_Duplicate");
-        let delete = self.localizer.read(cx).get("Generic_Delete");
-        let rename_accessible = self.localizer.read(cx).get("Profile_Rename_Accessible");
-        let duplicate_accessible = self.localizer.read(cx).get("Profile_Duplicate_Accessible");
-        let delete_accessible = self.localizer.read(cx).get("Profile_Delete_Accessible");
-        let select_accessible = self.localizer.read(cx).get("Profile_Select_Accessible");
-        let no_mods = self.localizer.read(cx).get("Profile_NoMods");
-        let row_focus = self.row_focus.clone();
+        let subtitle: SharedString = if selected_count == 1 {
+            localizer.get("Profile_Mod_Count_One")
+        } else {
+            format_message(localizer.get("Profile_Mod_Count"), &[(
+                "count",
+                selected_count.to_string(),
+            )])
+            .into()
+        };
+        let selected_is_current = current == selected;
         let selected_name = selected.to_string();
+
+        let row_focus = self.row_focus.clone();
+        let focus = self.focus.clone();
+        let view = self.view.clone();
+        let session = self.session.clone();
+        let localizer_entity = self.localizer.clone();
         let manager = cx.entity();
-        let busy = self.view.read(cx).is_busy();
+        // A fresh handle stands in for a row whose focus target is missing;
+        // the row map falls back to it instead of panicking.
+        let fallback_row_focus = cx.focus_handle().tab_index(0).tab_stop(true);
+
+        // The rail's rows share two color treatments: a plain row that lifts
+        // on hover, and the selected row, which keeps the selection color.
+        let row_variant = ButtonCustomVariant::new(cx)
+            .foreground(theme.muted_foreground)
+            .hover(theme.secondary_hover)
+            .active(theme.secondary_active);
+        let selected_variant = ButtonCustomVariant::new(cx)
+            .foreground(theme.foreground)
+            .hover(theme.selection)
+            .active(theme.secondary_active);
 
         div()
             .id("profile-manager-dialog-content")
-            .w(px(560.))
-            .max_h(px(420.))
-            .overflow_y_scroll()
-            .p_2()
             .test_support()
-            .children(profiles.iter().enumerate().map(|(index, profile)| {
-                let is_selected = selected == *profile;
-                let profile = profile.clone();
-                let row_focus = row_focus
-                    .get(profile.as_str())
-                    .expect("profile row focus is initialized")
-                    .clone();
-                let profile_name = profile.as_str().to_string();
-                let select_accessible_label = format_message(select_accessible.clone(), &[(
-                    "profile",
-                    profile_name.clone(),
-                )]);
-                let rename_accessible_label = format_message(rename_accessible.clone(), &[(
-                    "profile",
-                    profile_name.clone(),
-                )]);
-                let duplicate_accessible_label = format_message(duplicate_accessible.clone(), &[(
-                    "profile",
-                    profile_name.clone(),
-                )]);
-                let delete_accessible_label = format_message(delete_accessible.clone(), &[(
-                    "profile",
-                    profile_name.clone(),
-                )]);
-                let select_focus = row_focus.select.clone();
-                let rename_focus = row_focus.rename.clone();
-                let duplicate_focus = row_focus.duplicate.clone();
-                let delete_focus = row_focus.delete.clone();
-                let profile_label = if is_selected {
-                    format!("{} •", profile.as_str())
-                } else {
-                    profile.as_str().to_string()
-                };
-                let rename_session = self.session.clone();
-                let rename_view = self.view.clone();
-                let rename_localizer = self.localizer.clone();
-                let rename_profile = profile.clone();
-                let duplicate_session = self.session.clone();
-                let duplicate_view = self.view.clone();
-                let duplicate_profile = profile.clone();
-                let delete_session = self.session.clone();
-                let delete_view = self.view.clone();
-                let delete_localizer = self.localizer.clone();
-                let delete_profile = profile.clone();
-                let rename_label = rename.clone();
-                let duplicate_label = duplicate.clone();
-                let delete_label = delete.clone();
-                div()
-                    .id(SharedString::from(format!(
-                        "profile-manager-row:{}",
-                        profile.as_str()
-                    )))
-                    .test_support()
-                    .h(px(38.))
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .border_b_1()
-                    .child(
-                        Button::new(("profile-select", index))
-                            .label(profile_label)
-                            .accessibility_label(select_accessible_label)
-                            .ghost()
-                            .compact()
-                            .track_focus(&select_focus)
-                            .on_click({
-                                let manager = manager.clone();
-                                let profile = profile.clone();
-                                let focus = select_focus.clone();
-                                move |_, window, cx| {
-                                    focus.focus(window, cx);
-                                    manager.update(cx, |manager, cx| {
-                                        manager.select_profile(profile.clone(), cx);
-                                    });
-                                }
-                            }),
-                    )
-                    .child(
-                        Button::new(("profile-rename", index))
-                            .label(rename_label)
-                            .accessibility_label(rename_accessible_label)
-                            .compact()
-                            .disabled(busy)
-                            .track_focus(&rename_focus)
-                            .on_click({
-                                let focus = rename_focus.clone();
-                                move |_, window, cx| {
-                                    focus.focus(window, cx);
-                                    show_rename_profile(
-                                        &rename_view,
-                                        &rename_session,
-                                        &rename_localizer,
-                                        rename_profile.clone(),
-                                        window,
-                                        cx,
-                                    );
-                                }
-                            }),
-                    )
-                    .child(
-                        Button::new(("profile-duplicate", index))
-                            .label(duplicate_label)
-                            .accessibility_label(duplicate_accessible_label)
-                            .compact()
-                            .disabled(busy)
-                            .track_focus(&duplicate_focus)
-                            .on_click({
-                                let focus = duplicate_focus.clone();
-                                move |_, window, cx| {
-                                    focus.focus(window, cx);
-                                    let _ = dispatch_command(
-                                        &duplicate_view,
-                                        &duplicate_session,
-                                        Command::DuplicateProfile(duplicate_profile.clone()),
-                                        cx,
-                                    );
-                                }
-                            }),
-                    )
-                    .child(
-                        Button::new(("profile-delete", index))
-                            .label(delete_label)
-                            .accessibility_label(delete_accessible_label)
-                            .compact()
-                            .disabled(busy)
-                            .track_focus(&delete_focus)
-                            .on_click({
-                                let focus = delete_focus.clone();
-                                move |_, window, cx| {
-                                    focus.focus(window, cx);
-                                    let prompt = format_message(
-                                        delete_localizer
-                                            .read(cx)
-                                            .get("Profile_Delete_Confirmation"),
-                                        &[("profile_name", delete_profile.as_str().to_string())],
-                                    );
-                                    confirm_command(
-                                        &delete_view,
-                                        &delete_session,
-                                        Command::DeleteProfile(delete_profile.clone()),
-                                        prompt,
-                                        &delete_localizer,
-                                        window,
-                                        cx,
-                                    );
-                                }
-                            }),
-                    )
-            }))
+            .size_full()
+            .flex()
             .child(
+                // Left rail: the profile list, with its section header above
+                // and the "New Profile" button in the footer.
                 div()
-                    .id("profile-manager-selected-profile")
-                    .test_support()
-                    .mt_3()
-                    .pt_2()
-                    .border_t_1()
+                    .w(px(240.))
+                    .flex_shrink_0()
+                    .bg(theme.secondary)
+                    .border_r_1()
+                    .border_color(theme.border)
                     .flex()
                     .flex_col()
-                    .gap_1()
                     .child(
                         div()
-                            .font_weight(gpui_kit::FontWeight::BOLD)
-                            .child(selected_name),
+                            .px_4()
+                            .py_3()
+                            .border_b_1()
+                            .border_color(theme.border)
+                            .child(design::section_header(&theme, label_profiles)),
                     )
-                    .when(selected_mods.is_empty(), |this| {
-                        this.child(
+                    .child(div().flex_1().min_h_0().child(design::scroll_area(
+                        "profile-manager-list",
+                        div().children(profiles.iter().enumerate().map(|(index, profile)| {
+                            let is_selected = selected == *profile;
+                            let in_use = current == *profile;
+                            let profile_name = profile.as_str().to_string();
+                            let count = counts.get(profile).copied().unwrap_or(0);
+                            // `ensure_row_focus` ran above, so the map normally
+                            // hits; a fresh handle is the fallback, not a panic.
+                            let select_focus = row_focus
+                                .get(profile.as_str())
+                                .cloned()
+                                .unwrap_or_else(|| fallback_row_focus.clone());
+                            let select_accessible_label = format_message(acc_select.clone(), &[(
+                                "profile",
+                                profile_name.clone(),
+                            )]);
+                            let manager = manager.clone();
+                            let profile = profile.clone();
+
+                            let content = div()
+                                .w_full()
+                                .flex()
+                                .items_center()
+                                .gap_2()
+                                .child(
+                                    // The name wraps instead of truncating: a
+                                    // profile called "Breath of the Wild"
+                                    // must stay readable in full.
+                                    div()
+                                        .flex_1()
+                                        .min_w_0()
+                                        .whitespace_normal()
+                                        .when(is_selected, |this| {
+                                            this.font_weight(gpui_kit::FontWeight::SEMIBOLD)
+                                                .text_color(theme.foreground)
+                                        })
+                                        .when(!is_selected, |this| {
+                                            this.text_color(theme.muted_foreground)
+                                        })
+                                        .child(profile_name.clone()),
+                                )
+                                .child(
+                                    div()
+                                        .flex_shrink_0()
+                                        .text_size(px(12.))
+                                        .text_color(theme.muted_foreground)
+                                        .child(count.to_string()),
+                                )
+                                .when(in_use, |this| {
+                                    this.child(
+                                        design::pill(label_in_use.clone(), theme.accent)
+                                            .flex_shrink_0(),
+                                    )
+                                });
+
                             div()
-                                .id("profile-manager-no-mods")
+                                .id(format!("profile-manager-row:{}", profile.as_str()))
                                 .test_support()
-                                .child(no_mods.clone()),
-                        )
-                    })
-                    .children(selected_mods.into_iter().map(|name| {
+                                .w_full()
+                                .flex()
+                                .items_center()
+                                .border_b_1()
+                                .border_color(theme.border)
+                                .when(is_selected, |this| {
+                                    this.bg(theme.selection).child(
+                                        div().w(px(2.)).h(px(24.)).flex_shrink_0().bg(theme.accent),
+                                    )
+                                })
+                                .child(
+                                    Button::new(("profile-select", index))
+                                        .accessibility_label(select_accessible_label)
+                                        .custom(if is_selected {
+                                            selected_variant
+                                        } else {
+                                            row_variant
+                                        })
+                                        .track_focus(&select_focus)
+                                        .flex_1()
+                                        .on_click({
+                                            let focus = select_focus.clone();
+                                            let manager = manager.clone();
+                                            let profile = profile.clone();
+                                            move |_, window, cx| {
+                                                focus.focus(window, cx);
+                                                manager.update(cx, |manager, cx| {
+                                                    manager.select_profile(profile.clone(), cx);
+                                                });
+                                            }
+                                        })
+                                        .child(content),
+                                )
+                        })),
+                        window,
+                        cx,
+                    )))
+                    .child(
                         div()
-                            .id(format!("profile-manager-mod:{name}"))
-                            .test_support()
-                            .child(name)
-                    })),
+                            .px_4()
+                            .py_3()
+                            .border_t_1()
+                            .border_color(theme.border)
+                            .child(
+                                Button::new("profile-manager-new")
+                                    .icon(Icon::from(gpui_kit::assets::IconName::Plus))
+                                    .label(label_new.clone())
+                                    .compact()
+                                    .disabled(busy)
+                                    .track_focus(&focus.new_profile)
+                                    .w_full()
+                                    .on_click({
+                                        let view = view.clone();
+                                        let session = session.clone();
+                                        let localizer = localizer_entity.clone();
+                                        let new_focus = focus.new_profile.clone();
+                                        move |_, window, cx| {
+                                            // The dialog restores the focus
+                                            // to the button that opened it.
+                                            new_focus.focus(window, cx);
+                                            show_new_profile(
+                                                &view, &session, &localizer, window, cx,
+                                            )
+                                        }
+                                    }),
+                            ),
+                    ),
+            )
+            .child(
+                // Right pane: the selected profile's header, its mods, and the
+                // pane-level action bar.
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .flex_col()
+                    .child(
+                        div()
+                            .w_full()
+                            .border_b_1()
+                            .border_color(theme.border)
+                            .px_4()
+                            .py_3()
+                            .flex()
+                            .items_start()
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .flex()
+                                    .flex_col()
+                                    .gap_1()
+                                    .child(
+                                        // The name wraps rather than
+                                        // ellipsizes, so the header always
+                                        // shows the profile in full.
+                                        div()
+                                            .text_size(px(20.))
+                                            .font_weight(gpui_kit::FontWeight::BOLD)
+                                            .text_color(theme.foreground)
+                                            .whitespace_normal()
+                                            .child(selected_name.clone()),
+                                    )
+                                    .child(
+                                        div()
+                                            .text_size(px(13.))
+                                            .text_color(theme.muted_foreground)
+                                            .child(subtitle.clone()),
+                                    ),
+                            )
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap_2()
+                                    .when(selected_is_current, |this| {
+                                        this.child(design::pill(label_in_use.clone(), theme.accent))
+                                    })
+                                    .when(!selected_is_current, |this| {
+                                        this.child({
+                                            let view = view.clone();
+                                            let session = session.clone();
+                                            let selected = selected.clone();
+                                            Button::new(("profile-switch", 0usize))
+                                                .label(label_switch.clone())
+                                                .primary()
+                                                .compact()
+                                                .disabled(busy)
+                                                .track_focus(&focus.switch_profile)
+                                                .on_click({
+                                                    let view = view.clone();
+                                                    let session = session.clone();
+                                                    let selected = selected.clone();
+                                                    let switch_focus = focus.switch_profile.clone();
+                                                    move |_, window, cx| {
+                                                        // The button keeps the
+                                                        // focus, so the sheet
+                                                        // gives it back when
+                                                        // the profile switch
+                                                        // finishes.
+                                                        switch_focus.focus(window, cx);
+                                                        let _ = dispatch_command(
+                                                            &view,
+                                                            &session,
+                                                            Command::SwitchProfile(
+                                                                selected.clone(),
+                                                            ),
+                                                            cx,
+                                                        );
+                                                    }
+                                                })
+                                        })
+                                    }),
+                            ),
+                    )
+                    .child(
+                        div().flex_1().min_h_0().child(design::scroll_area(
+                            "profile-manager-mods",
+                            div().px_4().py_3().child(
+                                div()
+                                    .id("profile-manager-selected-profile")
+                                    .test_support()
+                                    .w_full()
+                                    .flex()
+                                    .flex_col()
+                                    .gap_2()
+                                    .when(selected_mods.is_empty(), |this| {
+                                        // An empty profile gets a quiet, framed
+                                        // note rather than an empty card.
+                                        this.child(
+                                            div()
+                                                .id("profile-manager-no-mods")
+                                                .test_support()
+                                                .w_full()
+                                                .rounded(theme.radius)
+                                                .border_1()
+                                                .border_color(theme.border)
+                                                .px_4()
+                                                .py_8()
+                                                .text_center()
+                                                .text_color(theme.muted_foreground)
+                                                .child(label_no_mods.clone()),
+                                        )
+                                    })
+                                    .when(!selected_mods.is_empty(), |this| {
+                                        this.child(design::card(&theme).p_4().children(
+                                            selected_mods.iter().enumerate().map(
+                                                |(index, name)| {
+                                                    div()
+                                                        .id(format!("profile-manager-mod:{name}"))
+                                                        .test_support()
+                                                        .w_full()
+                                                        .flex()
+                                                        .items_center()
+                                                        .gap_2()
+                                                        .px_2()
+                                                        .py_1()
+                                                        .child(
+                                                            div()
+                                                                .flex_shrink_0()
+                                                                .text_size(px(12.))
+                                                                .text_color(theme.muted_foreground)
+                                                                .child(format!("{}.", index + 1)),
+                                                        )
+                                                        .child(
+                                                            div()
+                                                                .min_w_0()
+                                                                .truncate()
+                                                                .text_color(theme.foreground)
+                                                                .child(name.clone()),
+                                                        )
+                                                },
+                                            ),
+                                        ))
+                                    }),
+                            ),
+                            window,
+                            cx,
+                        )),
+                    )
+                    .child(
+                        div()
+                            .w_full()
+                            .border_t_1()
+                            .border_color(theme.border)
+                            .px_4()
+                            .py_3()
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .child({
+                                let view = view.clone();
+                                let session = session.clone();
+                                let localizer = localizer_entity.clone();
+                                let profile = selected.clone();
+                                Button::new(("profile-rename", 0usize))
+                                    .label(label_rename.clone())
+                                    .accessibility_label(format_message(acc_rename.clone(), &[(
+                                        "profile",
+                                        profile.as_str().to_string(),
+                                    )]))
+                                    .ghost()
+                                    .compact()
+                                    .disabled(busy)
+                                    .track_focus(&focus.rename)
+                                    .on_click({
+                                        let view = view.clone();
+                                        let session = session.clone();
+                                        let localizer = localizer.clone();
+                                        let profile = profile.clone();
+                                        let rename_focus = focus.rename.clone();
+                                        move |_, window, cx| {
+                                            // The dialog restores the focus
+                                            // to the button that opened it.
+                                            rename_focus.focus(window, cx);
+                                            show_rename_profile(
+                                                &view,
+                                                &session,
+                                                &localizer,
+                                                profile.clone(),
+                                                window,
+                                                cx,
+                                            )
+                                        }
+                                    })
+                            })
+                            .child({
+                                let view = view.clone();
+                                let session = session.clone();
+                                let profile = selected.clone();
+                                Button::new(("profile-duplicate", 0usize))
+                                    .icon(Icon::from(gpui_kit::assets::IconName::Copy))
+                                    .label(label_duplicate.clone())
+                                    .accessibility_label(format_message(acc_duplicate.clone(), &[
+                                        ("profile", profile.as_str().to_string()),
+                                    ]))
+                                    .ghost()
+                                    .compact()
+                                    .disabled(busy)
+                                    .track_focus(&focus.duplicate)
+                                    .on_click({
+                                        let view = view.clone();
+                                        let session = session.clone();
+                                        let profile = profile.clone();
+                                        let duplicate_focus = focus.duplicate.clone();
+                                        move |_, window, cx| {
+                                            duplicate_focus.focus(window, cx);
+                                            let _ = dispatch_command(
+                                                &view,
+                                                &session,
+                                                Command::DuplicateProfile(profile.clone()),
+                                                cx,
+                                            );
+                                        }
+                                    })
+                            })
+                            .child(div().flex_1().min_w_0())
+                            .child({
+                                let view = view.clone();
+                                let session = session.clone();
+                                let localizer = localizer_entity.clone();
+                                let profile = selected.clone();
+                                Button::new(("profile-delete", 0usize))
+                                    .icon(Icon::from(gpui_kit::assets::IconName::Delete))
+                                    .label(label_delete.clone())
+                                    .accessibility_label(format_message(acc_delete.clone(), &[(
+                                        "profile",
+                                        profile.as_str().to_string(),
+                                    )]))
+                                    .danger()
+                                    .compact()
+                                    .disabled(busy)
+                                    .track_focus(&focus.delete)
+                                    .on_click({
+                                        let view = view.clone();
+                                        let session = session.clone();
+                                        let localizer = localizer.clone();
+                                        let profile = profile.clone();
+                                        let delete_focus = focus.delete.clone();
+                                        move |_, window, cx| {
+                                            delete_focus.focus(window, cx);
+                                            let prompt = format_message(
+                                                localizer
+                                                    .read(cx)
+                                                    .get("Profile_Delete_Confirmation"),
+                                                &[("profile_name", profile.as_str().to_string())],
+                                            );
+                                            confirm_command(
+                                                &view,
+                                                &session,
+                                                Command::DeleteProfile(profile.clone()),
+                                                prompt,
+                                                &localizer,
+                                                window,
+                                                cx,
+                                            )
+                                        }
+                                    })
+                            }),
+                    ),
             )
     }
 }
@@ -1831,23 +2171,46 @@ fn show_profile_manager(
             view: manager_view.clone(),
             session: manager_session.clone(),
             localizer: manager_localizer.clone(),
-            selected,
+            selected: selected.clone(),
             selected_profile: None,
+            profile_counts: FxHashMap::default(),
+            counted_profiles: Vec::new(),
+            // `u64::MAX` means "never computed", so the first reload reads the
+            // store even when the session is still at revision 0.
+            counts_revision: u64::MAX,
+            counted_selected: selected,
+            selected_revision: u64::MAX,
             row_focus: FxHashMap::default(),
+            focus: ProfileFocus {
+                new_profile: cx.focus_handle().tab_index(0).tab_stop(true),
+                switch_profile: cx.focus_handle().tab_index(0).tab_stop(true),
+                rename: cx.focus_handle().tab_index(0).tab_stop(true),
+                duplicate: cx.focus_handle().tab_index(0).tab_stop(true),
+                delete: cx.focus_handle().tab_index(0).tab_stop(true),
+            },
             _view: observer,
         };
         manager.reload_selected(cx);
         manager
     });
-    window.open_sheet(cx, move |sheet, _window, _cx| {
-        sheet.title(title.clone()).overlay(false).w(px(560.)).child(
-            div()
-                .id("profile-manager-sheet-content")
-                .test_support()
-                .role(Role::Complementary)
-                .aria_label(title.clone())
-                .child(manager.clone()),
-        )
+    window.open_sheet(cx, move |sheet, _window, cx| {
+        let theme = Theme::global(cx);
+        sheet
+            .title(title.clone())
+            .overlay(false)
+            .size(px(680.))
+            .bg(design::modal_bg(theme))
+            .px_0()
+            .child(
+                div()
+                    .id("profile-manager-sheet-content")
+                    .test_support()
+                    .role(Role::Complementary)
+                    .aria_label(title.clone())
+                    .bg(design::modal_bg(theme))
+                    .size_full()
+                    .child(manager.clone()),
+            )
     });
 }
 
@@ -1888,6 +2251,7 @@ fn show_rename_profile(
             .close_button(false)
             .w(px(420.))
             .centered()
+            .bg(design::modal_bg(Theme::global(cx)))
             .on_ok({
                 let session = session.clone();
                 let view = view.clone();

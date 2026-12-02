@@ -8,9 +8,12 @@ use std::sync::Arc;
 use gpui_kit::{
     App, Context, Entity, EventEmitter, FocusHandle, Focusable, IntoElement, Render, SharedString,
     Subscription, Window,
-    component::dock::{
-        BasePanel, BasePanelView, DockArea, DockAreaState, DockLayout, DockState, Panel,
-        PanelEvent, PanelInfo, PanelState, panel_handle, register_panel,
+    component::{
+        dock::{
+            BasePanel, BasePanelView, DockArea, DockAreaState, DockLayout, DockState, Panel,
+            PanelEvent, PanelInfo, PanelState, panel_handle, register_panel,
+        },
+        theme::Theme,
     },
     div,
     prelude::*,
@@ -21,7 +24,7 @@ use uk_app::Session;
 
 use crate::{
     deploy::DeployUi, info::InfoUi, install::InstallUi, localization::Localizer, log_panel::LogUi,
-    mods::ModsUi, package::PackageUi, session::SessionView,
+    mods::ModsUi, package::PackageUi, session::SessionView, theme,
 };
 
 /// The panels in the workbench.
@@ -151,6 +154,11 @@ pub struct WorkbenchPanel {
     localizer: Entity<Localizer>,
     visibility: Entity<PanelVisibility>,
     focus: FocusHandle,
+    /// Whether this panel is the active tab of its group.
+    ///
+    /// The dock tells a panel when it becomes the active tab, and the tab
+    /// marks itself with the Sheikah Slate's diamond.
+    active: bool,
     /// Repaints this panel when its shared views change.
     _views: Vec<Subscription>,
     /// The Mods panel's dedicated state.
@@ -213,6 +221,7 @@ impl WorkbenchPanel {
             localizer,
             visibility,
             focus,
+            active: false,
             _views: views,
             mods,
             info,
@@ -238,6 +247,14 @@ impl BasePanel for WorkbenchPanel {
         // tree is what lets the menu reopen it in the same place.
         false
     }
+
+    fn set_active(&mut self, active: bool, _window: &mut Window, cx: &mut Context<Self>) {
+        if self.active == active {
+            return;
+        }
+        self.active = active;
+        cx.notify();
+    }
 }
 
 impl Panel for WorkbenchPanel {
@@ -245,9 +262,24 @@ impl Panel for WorkbenchPanel {
         // The dock tab bar renders `tab_name` as plain text at its own size,
         // so the name is left unset and the tab falls back to this element,
         // which keeps the title a notch smaller than the tab bar default.
+        let label = self.localizer.read(cx).get(self.kind.title_key()).clone();
+        let theme = Theme::global(cx);
+        // The Sheikah Slate marks the active tab with a diamond and a cyan
+        // rule; the other themes leave the tab bar as the dock draws it.
+        let marked = self.active && theme::current(cx) == theme::Kind::SheikahSlate;
         div()
+            .h_full()
+            .flex()
+            .items_center()
+            .gap_1()
             .text_xs()
-            .child(self.localizer.read(cx).get(self.kind.title_key()))
+            .when(marked, |this| {
+                this.border_b_1()
+                    .border_color(theme.accent)
+                    .text_color(theme.accent)
+            })
+            .child(label)
+            .when(marked, |this| this.child(crate::design::tab_pip(theme)))
     }
 
     fn tab_name(&self, _cx: &App) -> Option<SharedString> {

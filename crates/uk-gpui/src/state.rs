@@ -4,9 +4,10 @@
 //! frontend's (`ui-egui.json`), so the two never overwrite each other.
 //!
 //! When the file does not exist yet, the language is seeded from the older
-//! state files: the shared `ui.json` (v2), the EGUI frontend's `ui-egui.json`,
-//! and finally the v1 `lang` field in `settings.yml`. Everything else starts
-//! at its default.
+//! state files: the EGUI frontend's `ui-egui.json` (the per-frontend files
+//! are newer than the shared `ui.json` v2), then that shared `ui.json`, and
+//! finally the v1 `lang` field in `settings.yml`. Everything else starts at
+//! its default.
 
 use std::{
     io::Write,
@@ -19,6 +20,8 @@ use serde::{Deserialize, Serialize};
 use uk_app::{model::Settings, view::Sort};
 use uk_localization::LocLang;
 
+use crate::{backdrop, theme::Kind as ThemeKind};
+
 /// The frontend's persisted state.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
@@ -29,6 +32,8 @@ pub struct UiState {
     pub lang: LocLang,
     /// The font scale, where 1.0 is the default size.
     pub font_scale: f32,
+    /// How opaque the window's surfaces are, where 1.0 is fully opaque.
+    pub window_opacity: f32,
     /// How the mod list is sorted.
     pub list_sort: Sort,
     /// Whether the mod list is sorted in descending order.
@@ -37,8 +42,8 @@ pub struct UiState {
     pub column_widths: Vec<f32>,
     /// Whether the log panel is open.
     ///
-    /// This remains in the file for compatibility with the Stage 1 state. The
-    /// dock now persists closed panel names separately.
+    /// Kept in the file for compatibility with older state files; the dock also
+    /// persists closed panel names separately (see `closed_panels`).
     pub show_log: bool,
     /// Stable panel names that are closed in the workbench.
     pub closed_panels: Vec<String>,
@@ -53,19 +58,19 @@ pub struct UiState {
 }
 
 impl UiState {
-    /// Keeps the Stage 1 log flag and the Stage 2 closed-panel list in sync.
+    /// Keeps the legacy log flag and the closed-panel list in sync.
     ///
-    /// Stage 1 files have `show_log` but no `closed_panels`. A closed log is
-    /// therefore migrated into the new list, while newer files keep the two
-    /// representations consistent.
+    /// Older files have `show_log` but no `closed_panels`, so a closed log
+    /// migrates into the list; newer files keep the two representations
+    /// consistent.
     fn reconcile_log_visibility(&mut self) {
         let log_is_closed = self.closed_panels.iter().any(|name| name == "log");
         if log_is_closed {
-            // The panel list is the Stage 2 source of truth. This also repairs
-            // files written by older builds whose compatibility flag was stale.
+            // The panel list is the source of truth. This also repairs files
+            // written by older builds whose compatibility flag was stale.
             self.show_log = false;
         } else if !self.show_log {
-            // Stage 1 files only have the compatibility flag.
+            // Older files only have the compatibility flag.
             self.closed_panels.push("log".to_string());
         }
     }
@@ -81,15 +86,24 @@ impl UiState {
             self.show_log = open;
         }
     }
+
+    /// The theme the frontend paints with.
+    ///
+    /// The file holds the theme's name, so a build that knows another theme
+    /// still opens: an unknown name falls back to the default one.
+    pub fn theme(&self) -> ThemeKind {
+        ThemeKind::from_name(&self.theme)
+    }
 }
 
 impl Default for UiState {
     fn default() -> Self {
         let install_path = default_install_path();
         Self {
-            theme: "Sheikah Slate".to_string(),
+            theme: "Fluent Dark".to_string(),
             lang: LocLang::English,
             font_scale: 1.0,
+            window_opacity: backdrop::DEFAULT_OPACITY,
             list_sort: Sort::Priority,
             list_descending: false,
             column_widths: Vec::new(),
@@ -134,6 +148,8 @@ pub fn load_from(path: &Path) -> UiState {
 /// files when `path` does not exist yet.
 ///
 /// `settings_lang` is the v1 language from `settings.yml`, the last fallback.
+/// The per-frontend EGUI file (`ui-egui.json`) is newer than the shared
+/// `ui.json`, so it wins when both exist.
 pub fn load_seeded(path: &Path, settings_lang: LocLang) -> UiState {
     load_seeded_from(
         path,
@@ -147,7 +163,8 @@ pub fn load_seeded(path: &Path, settings_lang: LocLang) -> UiState {
 /// files when `path` does not exist yet.
 ///
 /// The paths are parameters so a test can keep them out of the user's config
-/// directory.
+/// directory. `egui` is the newer per-frontend file; `legacy` is the shared
+/// pre-per-frontend `ui.json`.
 pub fn load_seeded_from(
     path: &Path,
     settings_lang: LocLang,
@@ -165,13 +182,14 @@ pub fn load_seeded_from(
 
 /// The language from the older state files.
 ///
-/// The shared `ui.json` (v2) is the newest of them, then the EGUI frontend's
-/// `ui-egui.json`, and finally the v1 `lang` field in `settings.yml`.
+/// The EGUI frontend's `ui-egui.json` is the newest of them — the language
+/// moved out of the shared `ui.json` (v2) into the per-frontend files — then
+/// the shared `ui.json`, and finally the v1 `lang` field in `settings.yml`.
 fn legacy_language(settings_lang: LocLang, legacy: &Path, egui: &Path) -> LocLang {
-    if let Some(lang) = read_lang(legacy) {
+    if let Some(lang) = read_lang(egui) {
         return lang;
     }
-    if let Some(lang) = read_lang(egui) {
+    if let Some(lang) = read_lang(legacy) {
         return lang;
     }
     settings_lang
@@ -274,6 +292,52 @@ mod tests {
             1,
             "the atomic state writer left a temporary file behind"
         );
+    }
+
+    #[test]
+    fn the_persisted_theme_name_selects_the_theme() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let file = dir.path().join("ui-gpui.json");
+        fs_err::write(&file, r#"{"theme":"Sheikah Slate"}"#).expect("write the state");
+        assert_eq!(
+            load_from(&file).theme(),
+            ThemeKind::SheikahSlate,
+            "the persisted name has to select the theme it names"
+        );
+
+        // A name this build does not know still opens, on the default theme.
+        fs_err::write(&file, r#"{"theme":"Some Other Theme"}"#).expect("write the state");
+        assert_eq!(
+            load_from(&file).theme(),
+            ThemeKind::FluentDark,
+            "an unknown theme name has to fall back to the default"
+        );
+    }
+
+    #[test]
+    fn the_window_opacity_defaults_and_round_trips() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let file = dir.path().join("ui-gpui.json");
+        assert_eq!(
+            UiState::default().window_opacity,
+            backdrop::DEFAULT_OPACITY,
+            "the window opacity has to start at the default"
+        );
+
+        // A state file written before the setting existed keeps the default.
+        fs_err::write(&file, r#"{"theme":"Fluent Dark"}"#).expect("write the state");
+        assert_eq!(
+            load_from(&file).window_opacity,
+            backdrop::DEFAULT_OPACITY,
+            "a state file without the setting has to fall back to the default"
+        );
+
+        let state = UiState {
+            window_opacity: 0.25,
+            ..UiState::default()
+        };
+        save_to(&file, &state).expect("save state");
+        assert_eq!(load_from(&file).window_opacity, 0.25);
     }
 
     #[test]

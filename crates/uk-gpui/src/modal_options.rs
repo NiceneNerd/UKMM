@@ -38,6 +38,7 @@ use uk_app::{
 };
 
 use crate::{
+    design,
     localization::Localizer,
     session::{SessionView, submit_command},
 };
@@ -348,7 +349,6 @@ pub fn show_install(
 ) {
     let dialog = cx.new(|_cx| OptionsDialog::new_install(prompt, view, session, localizer.clone()));
     let dialog_entity = dialog.clone();
-    let initial_title_localizer = dialog.read(cx).localizer.clone();
 
     window.open_dialog(cx, move |dialog_builder, _window, cx| {
         let title = dialog_entity
@@ -360,13 +360,13 @@ pub fn show_install(
             .title(title)
             .w(px(480.))
             .centered()
+            .bg(design::modal_bg(Theme::global(cx)))
             .on_ok({
                 let dialog = dialog_entity.clone();
                 move |_, _window, cx| submit_dialog(&dialog, cx)
             })
             .child(dialog_entity.clone())
     });
-    let _ = initial_title_localizer;
 }
 
 /// Opens the edit-time option picker.
@@ -395,6 +395,7 @@ pub fn show_edit(
             .title(title)
             .w(px(480.))
             .centered()
+            .bg(design::modal_bg(Theme::global(cx)))
             .on_ok({
                 let dialog = dialog_entity.clone();
                 move |_, _window, cx| submit_dialog(&dialog, cx)

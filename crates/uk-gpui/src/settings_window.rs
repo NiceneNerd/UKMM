@@ -10,16 +10,17 @@
 use std::{path::PathBuf, sync::Arc};
 
 use gpui_kit::{
-    Bounds, Context, Entity, IntoElement, Render, Subscription, Window, WindowBounds,
+    Bounds, Context, Entity, EventEmitter, IntoElement, Render, Subscription, Window, WindowBounds,
     WindowOptions, component::theme::Theme, div, point, prelude::*, px, size,
 };
 use uk_app::Session;
 
 use crate::{
+    backdrop,
     language::LanguagePicker,
     localization::Localizer,
     session::SessionView,
-    settings::{SettingsUi, SettingsUiEvent},
+    settings::{FrontendSettings, SettingsUi, SettingsUiEvent},
     state::{self, UiState},
     theme,
 };
@@ -29,17 +30,25 @@ const WIDTH: f32 = 980.;
 const HEIGHT: f32 = 780.;
 
 /// The smallest the window may be.
-const MIN_WIDTH: f32 = 720.;
-const MIN_HEIGHT: f32 = 520.;
+///
+/// The panel reflows for a narrow window: the rows stack their control under
+/// the label, and the navigation becomes a strip of tabs.
+const MIN_WIDTH: f32 = 420.;
+const MIN_HEIGHT: f32 = 480.;
 
 /// The options for the Settings window.
 pub fn window_options() -> WindowOptions {
     WindowOptions {
+        // The same application id as the main window, so both windows group
+        // under the one desktop entry.
+        app_id: Some(crate::startup::APP_ID.to_string()),
         window_bounds: Some(WindowBounds::Windowed(Bounds::new(
             point(px(120.), px(80.)),
             size(px(WIDTH), px(HEIGHT)),
         ))),
         window_min_size: Some(size(px(MIN_WIDTH), px(MIN_HEIGHT))),
+        // The same frosted backdrop the main window asks for.
+        window_background: backdrop::appearance(),
         ..Default::default()
     }
 }
@@ -54,10 +63,17 @@ pub struct SharedFrontend {
     pub session: Arc<Session>,
     /// The shared interface-language picker.
     pub language: Entity<LanguagePicker>,
-    /// The current interface font scale.
-    pub font_scale: f32,
+    /// The frontend-only settings the panel starts from.
+    pub frontend: FrontendSettings,
     /// The file the persisted frontend state lives in.
     pub state_path: PathBuf,
+}
+
+/// Changes the Settings window made to the frontend's own settings.
+#[derive(Debug, Clone, Copy)]
+pub enum SettingsWindowEvent {
+    /// The frontend-only settings changed.
+    Frontend(FrontendSettings),
 }
 
 /// The root view of the standalone Settings window.
@@ -68,30 +84,66 @@ pub struct SettingsWindow {
     localizer: Entity<Localizer>,
     /// The file the persisted frontend state lives in.
     state_path: PathBuf,
+    /// The frontend-only settings the window is editing.
+    frontend: FrontendSettings,
     /// Keeps the panel's font-scale events and language changes flowing.
     _subscriptions: Vec<Subscription>,
 }
 
+impl EventEmitter<SettingsWindowEvent> for SettingsWindow {}
+
 impl SettingsWindow {
     /// Builds the window's root view around a fresh Settings panel.
     pub fn new(shared: SharedFrontend, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let frontend = shared.frontend;
         let settings = cx.new(|cx| {
             SettingsUi::new(
                 shared.view,
                 shared.localizer.clone(),
                 shared.session,
                 shared.language.clone(),
-                shared.font_scale,
+                frontend,
                 window,
                 cx,
             )
         });
-        // Persist a changed font scale exactly like the main window does.
-        let scale_sub = cx.subscribe(&settings, |this, _, event, cx| {
-            let SettingsUiEvent::FontScale(scale) = event;
-            theme::apply_font_scale(*scale, cx);
-            this.persist(|ui| ui.font_scale = *scale);
-            cx.notify();
+        // One handler for every change the panel reports. The font scale,
+        // theme, and language persist at once; the opacity is applied on
+        // every change but written to the state file only when the slider is
+        // released, so a drag does not sync the file on every step.
+        let settings_sub = cx.subscribe(&settings, |this, _, event, cx| {
+            match event {
+                SettingsUiEvent::FontScale(scale) => {
+                    theme::apply_font_scale(*scale, cx);
+                    this.persist(|ui| ui.font_scale = *scale);
+                    this.frontend.font_scale = *scale;
+                    cx.emit(SettingsWindowEvent::Frontend(this.frontend));
+                    cx.notify();
+                }
+                SettingsUiEvent::WindowOpacity(opacity) => {
+                    theme::apply_window_opacity(*opacity, cx);
+                    this.frontend.window_opacity = *opacity;
+                    cx.emit(SettingsWindowEvent::Frontend(this.frontend));
+                    cx.notify();
+                }
+                SettingsUiEvent::WindowOpacityCommitted(opacity) => {
+                    this.persist(|ui| ui.window_opacity = *opacity);
+                }
+                SettingsUiEvent::Theme(kind) => {
+                    // A new theme repaints the whole application, in every
+                    // window, and the state file keeps the choice.
+                    theme::apply(
+                        *kind,
+                        this.frontend.font_scale,
+                        this.frontend.window_opacity,
+                        cx,
+                    );
+                    this.persist(|ui| ui.theme = kind.name().to_string());
+                    this.frontend.theme = *kind;
+                    cx.emit(SettingsWindowEvent::Frontend(this.frontend));
+                    cx.notify();
+                }
+            }
         });
         // Follow the shared language picker, updating the shared localizer
         // and the state file (the main window mirrors this in reverse).
@@ -107,7 +159,8 @@ impl SettingsWindow {
             settings,
             localizer: shared.localizer,
             state_path: shared.state_path,
-            _subscriptions: vec![scale_sub, lang_sub, loc_sub],
+            frontend,
+            _subscriptions: vec![settings_sub, lang_sub, loc_sub],
         }
     }
 
@@ -131,9 +184,25 @@ impl Render for SettingsWindow {
         let theme = Theme::global(cx);
         div()
             .size_full()
-            .bg(theme.tokens.background)
+            .relative()
+            // The one wash of the window's ground: the window Root paints
+            // `tokens.background`, which stays transparent (see
+            // `theme::apply_window_opacity`), so this root paints the wash
+            // exactly once.
+            .bg(theme::ground_wash(cx))
             .text_color(theme.foreground)
             .font(theme::ui_font())
+            // The Sheikah Slate's ground carries a faint grid, under the
+            // window's wash.
+            .when_some(theme::current(cx).grid(), |this, color| {
+                this.child(
+                    div()
+                        .absolute()
+                        .inset_0()
+                        .id("settings-ground-grid")
+                        .child(crate::design::grid(color).w_full().h_full()),
+                )
+            })
             .child(self.settings.clone())
     }
 }

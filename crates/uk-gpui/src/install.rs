@@ -10,7 +10,7 @@ use std::{
 };
 
 use gpui_kit::{
-    ClickEvent, Context, Entity, FocusHandle, IntoElement, Render, Subscription, Task,
+    ClickEvent, Context, Entity, FocusHandle, Half, IntoElement, Render, Subscription, Task,
     TestSupportExt, Window,
     component::{
         Disableable, Icon, Sizable, WindowExt,
@@ -412,7 +412,7 @@ impl Render for InstallUi {
                             .items_center()
                             .gap_2()
                             .cursor_pointer()
-                            .rounded_sm()
+                            .rounded(ui.radius.half())
                             .when(is_selected, |row| {
                                 row.bg(ui.accent.alpha(0.16)).text_color(ui.accent)
                             })
@@ -456,7 +456,6 @@ impl Render for InstallUi {
             .size_full()
             .flex()
             .flex_col()
-            .bg(ui.tokens.background)
             .child(self.render_toolbar(window, cx))
             .child(
                 div()
@@ -465,10 +464,9 @@ impl Render for InstallUi {
                     .flex_1()
                     .min_h_0()
                     .m_2()
-                    .rounded_md()
+                    .rounded(ui.radius)
                     .border_1()
                     .border_color(ui.border)
-                    .bg(ui.tokens.background)
                     .overflow_hidden()
                     .track_focus(&self.focus)
                     .on_key_down(cx.listener(Self::handle_key_down))

@@ -687,7 +687,7 @@ impl PackageUi {
             .w_full()
             .aria_label(url_label.clone());
 
-        design::content_wide(&ui).child(
+        design::content_wide().child(
             // Two columns on a wide dock: the metadata on the left, the
             // source and its actions on the right. Both columns keep a
             // minimum width, so a narrow split stacks them.
@@ -997,16 +997,14 @@ impl Render for PackageUi {
             .flex()
             .flex_col()
             .overflow_hidden()
-            .child(
-                div()
-                    .id("package-content")
-                    .test_support()
-                    .flex_1()
-                    .min_h_0()
-                    .overflow_y_scroll()
-                    .bg(Theme::global(cx).tokens.background)
-                    .child(self.render_form(window, cx)),
-            )
+            .child(div().flex_1().min_h_0().child(design::scroll_area(
+                "package-content",
+                // `into_any_element` ends the form's borrow of `cx`, so
+                // the scroll area can take the context too.
+                self.render_form(window, cx).into_any_element(),
+                window,
+                cx,
+            )))
             .child(
                 div()
                     .id("package-actions")

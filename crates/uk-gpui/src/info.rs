@@ -12,24 +12,25 @@ use std::{
 };
 
 use gpui_kit::{
-    App, Context, Entity, FocusHandle, Image, ImageFormat, IntoElement, Render, SharedString,
-    Subscription, TestSupportExt, Window,
+    App, ClickEvent, Context, Div, Entity, FocusHandle, FontWeight, Image, ImageFormat,
+    IntoElement, ObjectFit, Render, SharedString, Stateful, Subscription, TestSupportExt, Window,
+    base::ObservedElement,
     component::{
-        Disableable, Icon, WindowExt,
-        button::Button,
+        Disableable, Icon, Sizable, WindowExt,
+        button::{Button, ButtonVariants},
         checkbox::Checkbox,
-        description_list::DescriptionList,
+        collapsible::Collapsible,
         list::ListItem,
         text::TextView,
         theme::Theme,
         tree::{TreeItem, TreeState, tree},
     },
-    div, img,
+    div, img, linear_color_stop, linear_gradient,
     prelude::*,
     px,
 };
 use rustc_hash::{FxHashMap, FxHasher};
-use uk_app::{ModEntry, ModId, model::Manifest};
+use uk_app::{ModEntry, ModId, host::shell, model::Manifest};
 
 use crate::{
     design,
@@ -58,6 +59,15 @@ pub struct InfoUi {
     manifest_failed: bool,
     /// Whether the tree has roots to render.
     manifest_has_items: bool,
+    /// Whether the description section is expanded.
+    ///
+    /// The description is the first thing a reader wants, so it starts open.
+    description_open: bool,
+    /// Whether the manifest section is expanded.
+    ///
+    /// The manifest is a long file list that most readers skip, so it starts
+    /// closed.
+    manifest_open: bool,
     /// Keeps the panel synchronized with the shared session view.
     _view: Subscription,
     /// Keeps manifest root labels synchronized with the interface language.
@@ -87,6 +97,8 @@ impl InfoUi {
             manifest_key: None,
             manifest_failed: false,
             manifest_has_items: false,
+            description_open: true,
+            manifest_open: false,
             _view: view_observer,
             _localizer: localizer_observer,
         };
@@ -200,68 +212,127 @@ impl InfoUi {
             .cloned()
     }
 
-    /// Renders the metadata table.
-    fn render_metadata(&self, entry: &ModEntry, cx: &App) -> impl IntoElement {
-        let localizer = self.localizer.read(cx);
-        // Two columns pair the short fields (name/version, author/category)
-        // so the list is half as tall.
-        let mut list = DescriptionList::vertical().columns(2).bordered(false);
+    /// Renders the mod's title card.
+    ///
+    /// The card is a poster: the mod's picture fills it, a scrim fades that
+    /// picture into the panel's ground, and the name and version sit over the
+    /// bottom of it. The name is clamped to two lines, so a long title never
+    /// pushes past the card.
+    fn render_hero(
+        &self,
+        entry: &ModEntry,
+        preview: Option<Arc<Image>>,
+        cx: &App,
+    ) -> impl IntoElement {
+        let ui = Theme::global(cx).clone();
         let name = entry.meta.name.to_string();
-        if !name.is_empty() {
-            list = list.item(
-                localizer.get("Info_Name"),
-                div()
-                    .id("info-meta-name")
-                    .test_support()
-                    .aria_label(name.clone())
-                    .child(name)
-                    .into_any_element(),
-                1,
-            );
-        }
         let version = entry.meta.version.to_string();
-        if !version.is_empty() {
-            list = list.item(
-                localizer.get("Info_Version"),
+
+        hero_card(&ui, preview.map(Into::into))
+            // The title, over the bottom of the picture.
+            .child(
                 div()
-                    .id("info-meta-version")
-                    .test_support()
-                    .aria_label(version.clone())
-                    .child(version)
-                    .into_any_element(),
-                1,
-            );
-        }
+                    .w_full()
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .p_3()
+                    .child(
+                        div()
+                            .id("info-meta-name")
+                            .test_support()
+                            .aria_label(name.clone())
+                            .text_size(px(17.))
+                            .line_clamp(2)
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(ui.foreground)
+                            .child(name),
+                    )
+                    .when(!version.is_empty(), |this| {
+                        this.child(
+                            div()
+                                .id("info-meta-version")
+                                .test_support()
+                                .aria_label(version.clone())
+                                .text_sm()
+                                .line_clamp(1)
+                                .text_color(ui.foreground.alpha(0.75))
+                                .child(version),
+                        )
+                    }),
+            )
+    }
+
+    /// Renders the metadata table.
+    ///
+    /// The rows are label/value pairs in a narrow, fixed label column: the
+    /// value takes the rest of the row and truncates, so the table survives a
+    /// narrow panel instead of pushing past its edge.
+    fn render_metadata(&self, entry: &ModEntry, cx: &App) -> impl IntoElement {
+        let ui = Theme::global(cx).clone();
+        let localizer = self.localizer.read(cx);
+
         let category = localizer.get(entry.meta.category.to_loc_str()).to_string();
-        if !category.is_empty() {
-            list = list.item(
-                localizer.get("Info_Category"),
-                div()
-                    .id("info-meta-category")
-                    .test_support()
-                    .aria_label(category.clone())
-                    .child(category)
-                    .into_any_element(),
-                1,
-            );
-        }
         let author = entry.meta.author.to_string();
-        if !author.is_empty() {
-            list = list.item(
-                localizer.get("Info_Author"),
-                div()
-                    .id("info-meta-author")
-                    .test_support()
-                    .aria_label(author.clone())
-                    .child(author)
-                    .into_any_element(),
-                1,
-            );
-        }
-        list
+        let url = entry
+            .meta
+            .url
+            .as_ref()
+            .map(|url| url.to_string())
+            .unwrap_or_default();
+
+        div()
+            .w_full()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .child(meta_row(
+                &ui,
+                "info-meta-category",
+                localizer.get("Info_Category"),
+                category,
+            ))
+            .when(!author.is_empty(), |this| {
+                this.child(meta_row(
+                    &ui,
+                    "info-meta-author",
+                    localizer.get("Info_Author"),
+                    author,
+                ))
+            })
+            .when(!url.is_empty(), |this| {
+                this.child(
+                    div()
+                        .w_full()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .child(
+                            div()
+                                .w(px(META_LABEL_WIDTH))
+                                .flex_shrink_0()
+                                .text_xs()
+                                .text_color(ui.muted_foreground)
+                                .child(localizer.get("Info_URL")),
+                        )
+                        .child(
+                            Button::new("info-meta-url")
+                                .label(url.clone())
+                                .ghost()
+                                .compact()
+                                .on_click(move |_, _, _| {
+                                    shell::open_url(&url);
+                                }),
+                        ),
+                )
+            })
     }
 
     /// Renders the enabled options and their editor action.
+    ///
+    /// The options live inside the summary card rather than in a card of their
+    /// own: the panel shows one card per column, and a rule is enough to
+    /// separate the options from the metadata above them.
     fn render_options(
         &self,
         entry: &ModEntry,
@@ -285,13 +356,16 @@ impl InfoUi {
         let options_button_focus = self.options_focus.clone();
         let options_restore_focus = self.options_focus.clone();
 
-        design::card(&ui)
+        div()
             .id("info-options")
             .test_support()
-            .p_3()
+            .w_full()
             .flex()
             .flex_col()
             .gap_2()
+            .border_t_1()
+            .border_color(ui.border)
+            .pt_2()
             .child(
                 div()
                     .w_full()
@@ -300,7 +374,9 @@ impl InfoUi {
                     .justify_between()
                     .child(
                         div()
-                            .font_weight(gpui_kit::FontWeight::BOLD)
+                            .text_sm()
+                            .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+                            .text_color(ui.foreground)
                             .child(options_label),
                     )
                     .child(
@@ -344,78 +420,164 @@ impl InfoUi {
                 this.child(
                     div()
                         .id("info-options-none")
+                        .text_sm()
                         .text_color(ui.muted_foreground)
                         .child(localizer.get("Info_Options_None")),
                 )
             })
     }
 
-    /// Renders the manifest tree or its load error.
-    fn render_manifest(&self, cx: &App) -> impl IntoElement {
+    /// Renders the description section.
+    ///
+    /// The section is open by default: the description is the part of the
+    /// panel a reader comes for. Its box takes as much height as the text
+    /// needs: the panel scrolls, not the box, so a paragraph is never cut off
+    /// in the middle of a word.
+    fn render_description(&self, description: String, cx: &mut Context<Self>) -> impl IntoElement {
+        let ui = Theme::global(cx).clone();
+        let title = self.localizer.read(cx).get("Info_Description");
+        let open = self.description_open;
+        let manager = cx.entity();
+
+        Collapsible::new()
+            .open(open)
+            .child(section_toggle(
+                &ui,
+                "info-description-toggle",
+                title,
+                open,
+                move |_, _, cx| {
+                    manager.update(cx, |manager, cx| {
+                        manager.description_open = !manager.description_open;
+                        cx.notify();
+                    });
+                },
+            ))
+            .content(
+                div()
+                    .id("info-description-content")
+                    .test_support()
+                    .mt_2()
+                    .child(
+                        div().id("info-description-text").test_support().child(
+                            TextView::markdown("info-description", SharedString::from(description))
+                                .scrollable(false),
+                        ),
+                    ),
+            )
+    }
+
+    /// Renders the manifest section or its load error.
+    ///
+    /// The manifest is a long file list that most readers skip, so the
+    /// section starts closed. A manifest that failed to load says so without
+    /// being expanded first.
+    fn render_manifest(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let ui = Theme::global(cx).clone();
         let localizer = self.localizer.read(cx);
-        let title = design::section_header(&ui, localizer.get("Info_Manifest"));
+        let title = localizer.get("Info_Manifest");
+        let open = self.manifest_open;
+        let manager = cx.entity();
 
         if self.manifest_failed {
-            return design::card(&ui)
-                .id("info-manifest-error")
-                .p_3()
-                .flex()
-                .flex_col()
-                .gap_2()
-                .border_color(ui.danger.alpha(0.55))
-                .child(title)
+            return div()
+                .id("info-manifest")
+                .test_support()
+                .w_full()
                 .child(
                     div()
+                        .id("info-manifest-error")
+                        .test_support()
+                        .rounded(ui.radius)
+                        .border_1()
+                        .border_color(ui.danger.alpha(0.55))
+                        .bg(ui.danger.alpha(0.1))
+                        .px_2()
+                        .py_1()
+                        .text_sm()
                         .text_color(ui.danger)
                         .child(localizer.get("Info_Manifest_LoadFailed")),
                 )
                 .into_any_element();
         }
-        if !self.manifest_has_items {
-            return design::card(&ui)
-                .id("info-manifest")
-                .p_3()
-                .child(title)
-                .into_any_element();
-        }
 
-        let tree = tree(&self.tree, |_, entry, _, _, _| {
+        let tree_ui = ui.clone();
+        let tree = tree(&self.tree, move |_, entry, _, _, _| {
             let marker = if entry.is_folder() {
                 if entry.is_expanded() { "▾" } else { "▸" }
             } else {
                 "•"
             };
+            // Each level is indented by its own depth, so the hierarchy is
+            // readable instead of a flat list of names.
+            let indent = px(12. * entry.depth() as f32);
             ListItem::new(entry.item().id.clone())
                 .accessibility_label(entry.item().label.clone())
                 .child(
                     div()
+                        .id(format!("info-manifest-row:{}", entry.item().id))
+                        .test_support()
                         .flex()
                         .items_center()
                         .gap_2()
-                        .child(div().w(px(12.)).child(marker))
+                        .ml(indent)
+                        .child(
+                            div()
+                                .w(px(12.))
+                                .flex_shrink_0()
+                                .text_color(tree_ui.muted_foreground)
+                                .child(marker),
+                        )
                         .child(entry.item().label.clone()),
                 )
         });
 
-        design::card(&ui)
+        div()
             .id("info-manifest")
-            .p_3()
-            .flex()
-            .flex_col()
-            .gap_2()
-            .child(title)
+            .test_support()
+            .w_full()
             .child(
-                div()
-                    .id("info-manifest-tree")
-                    .test_support()
-                    .h(px(200.))
-                    .rounded_md()
-                    .border_1()
-                    .border_color(ui.border)
-                    .bg(ui.tokens.background)
-                    .overflow_hidden()
-                    .child(tree),
+                Collapsible::new()
+                    .open(open)
+                    .child(section_toggle(
+                        &ui,
+                        "info-manifest-toggle",
+                        title,
+                        open,
+                        move |_, _, cx| {
+                            manager.update(cx, |manager, cx| {
+                                manager.manifest_open = !manager.manifest_open;
+                                cx.notify();
+                            });
+                        },
+                    ))
+                    .content(
+                        div()
+                            .mt_2()
+                            .when(!self.manifest_has_items, |this| {
+                                this.child(
+                                    div()
+                                        .id("info-manifest-empty")
+                                        .test_support()
+                                        .text_sm()
+                                        .text_color(ui.muted_foreground)
+                                        .child(localizer.get("Info_Manifest_Empty")),
+                                )
+                            })
+                            .when(self.manifest_has_items, |this| {
+                                this.child(
+                                    div()
+                                        .id("info-manifest-tree")
+                                        .test_support()
+                                        .h(px(200.))
+                                        .rounded(ui.radius)
+                                        .border_1()
+                                        .border_color(ui.border)
+                                        .overflow_hidden()
+                                        .child(tree),
+                                )
+                            }),
+                    ),
             )
             .into_any_element()
     }
@@ -429,7 +591,6 @@ impl Render for InfoUi {
             return div()
                 .id("info-panel")
                 .size_full()
-                .bg(ui.tokens.background)
                 .child(
                     div()
                         .id("info-empty")
@@ -442,70 +603,159 @@ impl Render for InfoUi {
         };
 
         let preview = self.previews.get(&entry.id.0).cloned().flatten();
-        let thumbnail = preview.map(|preview| thumbnail_element(&ui, preview));
         let description = entry.meta.description.to_string();
-        let description_label = self.localizer.read(cx).get("Info_Description");
         let has_options = !entry.meta.options.is_empty();
 
-        div()
-            .id("info-panel")
-            .size_full()
-            .overflow_y_scroll()
-            .p_2()
-            .bg(ui.tokens.background)
-            .child(
-                // Two columns on a wide dock: thumbnail + metadata + options on
-                // the left, description + manifest on the right. Both columns
-                // keep a minimum width, so a narrow split stacks them.
-                div()
-                    .w_full()
-                    .flex()
-                    .flex_wrap()
-                    .items_start()
-                    .gap_3()
-                    .child(
-                        div()
-                            .id("info-left-column")
-                            .test_support()
-                            .flex_1()
-                            .min_w(px(280.))
-                            .flex()
-                            .flex_col()
-                            .gap_2()
-                            .when_some(thumbnail, |this, thumbnail| this.child(thumbnail))
-                            .child(
-                                design::card(&ui)
-                                    .p_3()
-                                    .child(self.render_metadata(&entry, cx)),
-                            )
-                            .when(has_options, |this| {
-                                this.child(self.render_options(&entry, window, cx))
-                            }),
-                    )
-                    .child(
-                        div()
-                            .id("info-right-column")
-                            .test_support()
-                            .flex_1()
-                            .min_w(px(320.))
-                            .flex()
-                            .flex_col()
-                            .gap_2()
-                            .child(
-                                design::section(&ui, description_label).child(
-                                    TextView::markdown(
-                                        "info-description",
-                                        SharedString::from(description),
-                                    )
-                                    .scrollable(false),
+        design::scroll_area(
+            "info-panel",
+            div()
+                // The panel's scrollbar sits over the right edge, so the
+                // content keeps a gutter wide enough to clear it.
+                .px_3()
+                .py_2()
+                .child(
+                    // The mod's header sits at the top of the left column, so the
+                    // panel opens with the mod itself. Below it, a wide dock splits
+                    // into two columns and a narrow one stacks them.
+                    div()
+                        .id("info-columns")
+                        .test_support()
+                        .w_full()
+                        .flex()
+                        .flex_wrap()
+                        .items_start()
+                        .gap_2()
+                        .child(
+                            div()
+                                .id("info-left-column")
+                                .test_support()
+                                .flex_1()
+                                .min_w(px(190.))
+                                .flex()
+                                .flex_col()
+                                .gap_2()
+                                .child(self.render_hero(&entry, preview, cx))
+                                .child(
+                                    design::card(&ui)
+                                        .id("info-summary")
+                                        .test_support()
+                                        .p_2()
+                                        .flex()
+                                        .flex_col()
+                                        .gap_2()
+                                        .child(self.render_metadata(&entry, cx))
+                                        .when(has_options, |this| {
+                                            this.child(self.render_options(&entry, window, cx))
+                                        }),
                                 ),
-                            )
-                            .child(self.render_manifest(cx)),
-                    ),
-            )
-            .test_support()
-            .into_any_element()
+                        )
+                        .child(
+                            div()
+                                .id("info-right-column")
+                                .test_support()
+                                .flex_1()
+                                .min_w(px(210.))
+                                .flex()
+                                .flex_col()
+                                .gap_2()
+                                .child(
+                                    design::card(&ui)
+                                        .id("info-details")
+                                        .test_support()
+                                        .p_2()
+                                        .flex()
+                                        .flex_col()
+                                        .gap_2()
+                                        .child(self.render_description(description, cx))
+                                        .child(self.render_manifest(cx)),
+                                ),
+                        ),
+                ),
+            window,
+            cx,
+        )
+        .into_any_element()
     }
+}
+
+/// The width of the label column in the metadata rows.
+///
+/// Narrow enough to leave the value room in a short panel, wide enough for
+/// the longest label ("Category").
+const META_LABEL_WIDTH: f32 = 62.;
+
+/// A compact label/value row.
+///
+/// The label sits in a fixed, narrow column and the value takes the rest of
+/// the row. The value truncates rather than pushing the row past the edge of
+/// the panel, so the table keeps its shape in a narrow dock.
+fn meta_row(
+    theme: &Theme,
+    id: &'static str,
+    label: impl Into<SharedString>,
+    value: impl Into<SharedString>,
+) -> Div {
+    let value = value.into();
+    div()
+        .w_full()
+        .flex()
+        .items_center()
+        .gap_2()
+        .child(
+            div()
+                .w(px(META_LABEL_WIDTH))
+                .flex_shrink_0()
+                .text_xs()
+                .text_color(theme.muted_foreground)
+                .child(label.into()),
+        )
+        .child(
+            div()
+                .id(id)
+                .test_support()
+                .aria_label(value.clone())
+                .flex_1()
+                .min_w_0()
+                .text_sm()
+                .text_color(theme.foreground)
+                .truncate()
+                .child(value),
+        )
+}
+
+/// A collapsible section header: a chevron, the accent rule, and the title.
+///
+/// The header is a button, so the section can be folded with the keyboard as
+/// well as the mouse.
+fn section_toggle(
+    theme: &Theme,
+    id: &'static str,
+    title: SharedString,
+    open: bool,
+    on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> Button {
+    Button::new(id)
+        .ghost()
+        .compact()
+        .w_full()
+        .on_click(on_click)
+        .child(
+            div()
+                .w_full()
+                .flex()
+                .items_center()
+                .gap_2()
+                .child(
+                    Icon::from(if open {
+                        gpui_kit::assets::IconName::ChevronDown
+                    } else {
+                        gpui_kit::assets::IconName::ChevronRight
+                    })
+                    .small()
+                    .text_color(theme.muted_foreground),
+                )
+                .child(design::section_header(theme, title)),
+        )
 }
 
 /// A node in the manifest's path hierarchy.
@@ -554,7 +804,9 @@ where
         let parts = file.as_ref().split('/').collect::<Vec<_>>();
         insert_path(&mut root, &parts);
     }
-    TreeItem::new(id, label).children(into_tree_items(root, id))
+    TreeItem::new(id, label)
+        .expanded(true)
+        .children(into_tree_items(root, id))
 }
 
 /// Produces a stable key for the selected mod's manifest and root labels.
@@ -572,32 +824,114 @@ fn manifest_key(
     hasher.finish()
 }
 
-/// The selected mod's thumbnail element.
+/// The proportions of the title card.
 ///
-/// The image is capped at the panel width and 240 px tall and painted with
-/// `object-fit: contain`, so it always scales down to fit with its aspect
-/// ratio intact instead of rendering at its natural size and being cropped.
-pub fn thumbnail_element(
+/// The card is a little wider than it is tall, so the mod's picture fills a
+/// band rather than a sliver.
+const HERO_ASPECT: f32 = 1.9;
+
+/// The shortest the title card may be.
+///
+/// A narrow panel would otherwise squeeze the card down to a strip that the
+/// title cannot fit in.
+const HERO_MIN_HEIGHT: f32 = 132.;
+
+/// The widest the title card grows.
+///
+/// Past this the picture would be stretched into a banner so wide that a
+/// square thumbnail turns into a band of pixels.
+const HERO_MAX_WIDTH: f32 = 420.;
+
+/// The title card: the mod's picture, the scrim over it, and the surface the
+/// title sits on.
+///
+/// The card is a poster. The picture fills it, a wash keeps a bright picture
+/// from glaring, and a scrim fades its lower half into the panel's ground so
+/// the title stays readable over it. The title itself is a child of the card,
+/// so it lands over the bottom of the picture.
+pub fn hero_card(
     theme: &Theme,
-    preview: impl Into<gpui_kit::ImageSource>,
-) -> gpui_kit::AnyElement {
+    preview: Option<gpui_kit::ImageSource>,
+) -> ObservedElement<Stateful<Div>> {
     div()
-        .id("info-thumbnail")
+        .id("info-hero")
         .test_support()
+        .relative()
         .w_full()
+        .max_w(px(HERO_MAX_WIDTH))
+        .aspect_ratio(HERO_ASPECT)
+        .min_h(px(HERO_MIN_HEIGHT))
+        // The minimum height must not push a minimum width onto the card: in a
+        // narrow column that would make the card wider than the panel it sits
+        // in.
+        .min_w_0()
+        .rounded(theme.radius_lg)
+        .overflow_hidden()
+        .border_1()
+        .border_color(theme.border)
+        .bg(theme.secondary)
+        .flex()
+        .flex_col()
+        .justify_end()
+        .child(match preview {
+            Some(preview) => hero_image(preview),
+            None => hero_placeholder(theme),
+        })
+        // A wash that keeps a bright picture from glaring...
+        .child(div().absolute().inset_0().bg(theme.background.alpha(0.25)))
+        // ...and a scrim that fades it into the ground behind the title.
+        .child(div().absolute().inset_0().bg(linear_gradient(
+            0.,
+            linear_color_stop(theme.background.alpha(0.94), 0.),
+            linear_color_stop(theme.background.alpha(0.), 1.),
+        )))
+}
+
+/// The mod's picture, cropped to fill the title card.
+///
+/// The picture is painted with `object-fit: cover`, so it fills the card and
+/// is cropped rather than letterboxed: a title card shows a band of the
+/// image, not a small picture floating in it.
+pub fn hero_image(preview: impl Into<gpui_kit::ImageSource>) -> gpui_kit::AnyElement {
+    div()
+        .id("info-hero-image-layer")
+        .test_support()
+        .absolute()
+        .inset_0()
+        // The layer is a flex container on purpose: in a flex container the
+        // picture's height resolves against the card, so it fills the card
+        // instead of taking the height its own proportions would give it.
         .flex()
         .items_center()
         .justify_center()
         .child(
             img(preview.into())
-                .max_w_full()
-                .max_h(px(160.))
-                .object_fit(gpui_kit::ObjectFit::Contain)
-                .id("info-thumbnail-image")
-                .test_support()
-                .rounded_md()
-                .border_1()
-                .border_color(theme.border),
+                .size_full()
+                .object_fit(ObjectFit::Cover)
+                .id("info-hero-image")
+                .test_support(),
+        )
+        .into_any_element()
+}
+
+/// The title card's placeholder, shown for a mod without a picture.
+///
+/// The placeholder keeps the card the same shape from one mod to the next,
+/// so the panel does not jump when the selection changes. It sits behind the
+/// title as a faint watermark.
+pub fn hero_placeholder(theme: &Theme) -> gpui_kit::AnyElement {
+    div()
+        .id("info-hero-placeholder")
+        .test_support()
+        .absolute()
+        .inset_0()
+        .flex()
+        .items_center()
+        .justify_center()
+        .child(
+            Icon::from(gpui_kit::assets::IconName::Frame)
+                .with_size(px(48.))
+                .text_color(theme.muted_foreground.alpha(0.18)),
         )
         .into_any_element()
 }

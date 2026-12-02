@@ -45,6 +45,7 @@ use uk_app::{
 };
 
 use crate::{
+    design,
     localization::Localizer,
     session::{SessionView, submit_command},
 };
@@ -321,6 +322,7 @@ pub fn show_with_replace(
             .title(title)
             .w(px(560.))
             .centered()
+            .bg(design::modal_bg(Theme::global(cx)))
             .on_ok({
                 let dialog = dialog_entity.clone();
                 move |_, _window, cx| submit_dialog(&dialog, cx)

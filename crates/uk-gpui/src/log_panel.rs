@@ -6,8 +6,8 @@
 //! clipboard access independent of the logging thread.
 
 use gpui_kit::{
-    AnyElement, App, ClickEvent, ClipboardItem, Context, Entity, FollowMode, Hsla, IntoElement,
-    ListAlignment, ListState, Render, Subscription, Task, TestSupportExt, Window,
+    AnyElement, App, ClickEvent, ClipboardItem, Context, Entity, FollowMode, Half, Hsla,
+    IntoElement, ListAlignment, ListState, Render, Subscription, Task, TestSupportExt, Window,
     component::{
         button::Button,
         checkbox::Checkbox,
@@ -600,7 +600,8 @@ impl Render for LogUi {
                             return div().into_any_element();
                         };
                         let color = level_color(&line, theme);
-                        render_row(line, index, color, theme.muted_foreground).into_any_element()
+                        render_row(line, index, color, theme.muted_foreground, theme.radius)
+                            .into_any_element()
                     })
                     .size_full(),
                 )
@@ -613,7 +614,6 @@ impl Render for LogUi {
             .size_full()
             .flex()
             .flex_col()
-            .bg(Theme::global(cx).tokens.background)
             .child(self.render_toolbar(counts, cx))
             .child(self.render_header(cx))
             .child(
@@ -657,6 +657,7 @@ fn render_row(
     index: usize,
     level_color: Hsla,
     muted_color: Hsla,
+    radius: gpui_kit::Pixels,
 ) -> impl IntoElement {
     let target = if line.target.is_empty() {
         "—".to_string()
@@ -706,7 +707,7 @@ fn render_row(
                     .items_center()
                     .child(
                         div()
-                            .rounded_sm()
+                            .rounded(radius.half())
                             .bg(level_color.alpha(0.12))
                             .px_1()
                             .text_color(level_color)

@@ -51,7 +51,7 @@ use crate::{
         Bridge, COMMAND_QUEUE_REJECTED_KEY, DispatchOutcome, SessionView, SessionViewEvent,
         submit_deferred_command,
     },
-    settings::SettingsUi,
+    settings::{FrontendSettings, SettingsUi},
     settings_window::{self, SettingsWindow},
     state::{self, UiState},
     theme,
@@ -344,6 +344,32 @@ fn close_admitted(busy: bool) -> bool {
     !busy
 }
 
+/// What the queue does with a retained command after one dispatch attempt.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum DrainAction {
+    /// The command started; the queue moves on.
+    Started,
+    /// No job slot is free yet; the command stays at the front of the queue.
+    Requeue,
+    /// The worker refused the command permanently; the failure is reported
+    /// once and the command is dropped.
+    Drop,
+}
+
+/// Classifies the result of dispatching a retained command.
+///
+/// Only a temporary "still busy" result is requeued. A permanent failure
+/// must be dropped: requeueing it would livelock the queue — the frontend
+/// would stay busy forever, and the close guard would keep refusing to let
+/// the user quit.
+fn drain_outcome(started: &std::result::Result<Option<JobId>, AppError>) -> DrainAction {
+    match started {
+        Ok(Some(_)) => DrainAction::Started,
+        Ok(None) => DrainAction::Requeue,
+        Err(_) => DrainAction::Drop,
+    }
+}
+
 /// Whether release checks and update offers are enabled.
 fn updates_enabled(preference: &UpdatePreference) -> bool {
     !matches!(preference, UpdatePreference::None)
@@ -441,6 +467,10 @@ pub struct App {
     settings_window: Option<gpui_kit::AnyWindowHandle>,
     /// The open Settings window's root view, for forwarding session events.
     settings_window_view: Option<gpui_kit::WeakEntity<settings_window::SettingsWindow>>,
+    /// Keeps the open Settings window's frontend-setting events flowing. One
+    /// subscription at a time: it is dropped when the window closes, so
+    /// reopening never stacks another one.
+    settings_window_event: Option<gpui_kit::Subscription>,
     /// The foreground tasks that drain the session and IPC channels.
     _tasks: Vec<Task<()>>,
     /// Keeps the quit handler alive.
@@ -517,6 +547,7 @@ impl App {
             _view: Subscription::new(|| {}),
             _view_events: Subscription::new(|| {}),
             settings_window_view: None,
+            settings_window_event: None,
         };
 
         let (first_run, needs_config, updates_disabled) = {
@@ -537,7 +568,7 @@ impl App {
             app.spawn_update_check(cx);
         }
 
-        theme::apply_font_scale(app.ui.font_scale, cx);
+        theme::apply(app.ui.theme(), app.ui.font_scale, app.ui.window_opacity, cx);
 
         let snapshot = app.session.snapshot();
         let sort = app.ui.list_sort;
@@ -1088,6 +1119,9 @@ impl App {
             .filter(|handle| windows.contains(handle));
         if self.settings_window.is_none() {
             self.settings_window_view = None;
+            // The closed window's subscription is dead weight: drop it so
+            // reopening does not stack another one.
+            self.settings_window_event = None;
         }
         if let Some(handle) = self.settings_window {
             let _ = handle.update(cx, |_, window, _| window.activate_window());
@@ -1103,7 +1137,11 @@ impl App {
             localizer: self.localizer.clone(),
             session: self.session.clone(),
             language: self.language.clone(),
-            font_scale: self.ui.font_scale,
+            frontend: FrontendSettings {
+                font_scale: self.ui.font_scale,
+                window_opacity: self.ui.window_opacity,
+                theme: self.ui.theme(),
+            },
             state_path: self.state_path.clone(),
         };
         // Wrap the window in gpui-component's Root, exactly like the main
@@ -1116,6 +1154,18 @@ impl App {
             Ok((handle, view)) => {
                 self.settings_window = Some(handle);
                 self.settings_window_view = Some(view.downgrade());
+                // The Settings window owns the frontend-only settings, so
+                // mirror its changes here: the main window writes the state
+                // file too, and it must not write a stale copy back.
+                self.settings_window_event = Some(cx.subscribe(&view, |this, _, event, cx| {
+                    let settings_window::SettingsWindowEvent::Frontend(frontend) = event;
+                    this.ui.font_scale = frontend.font_scale;
+                    this.ui.window_opacity = frontend.window_opacity;
+                    // The theme's name is persisted, so the main window
+                    // keeps the one the Settings window picked.
+                    this.ui.theme = frontend.theme.name().to_string();
+                    cx.notify();
+                }));
             }
             Err(error) => log::error!("Failed to open the Settings window: {error:#}"),
         }
@@ -1529,8 +1579,24 @@ impl App {
         let started = view.update(cx, |view, cx| {
             view.dispatch_pending_command(&session, pending.clone(), cx)
         });
-        if !matches!(started, Ok(Some(_))) {
-            view.update(cx, |view, cx| view.requeue_pending_command(pending, cx));
+        match drain_outcome(&started) {
+            DrainAction::Started => {}
+            // No job slot is free yet: the command goes back to the front of
+            // the queue and the next idle frame tries again.
+            DrainAction::Requeue => {
+                view.update(cx, |view, cx| view.requeue_pending_command(pending, cx));
+            }
+            // The worker refused the command for good (it shut down). The
+            // failure was already reported through
+            // `SessionViewEvent::CommandFailed`, so the command is dropped:
+            // requeueing a permanent failure would keep the frontend busy
+            // forever and the close guard would refuse to let the user quit.
+            DrainAction::Drop => {
+                log::error!(
+                    target: "uk_gpui",
+                    "Dropped a deferred command after a permanent dispatch failure"
+                );
+            }
         }
     }
 
@@ -1763,15 +1829,9 @@ impl Render for App {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.open_pending_modal(window, cx);
         self.drain_pending_commands(window, cx);
-        let (background, foreground, accent, border, danger) = {
+        let (foreground, accent, border, danger) = {
             let theme = gpui_kit::component::theme::Theme::global(cx);
-            (
-                theme.tokens.background,
-                theme.foreground,
-                theme.accent,
-                theme.border,
-                theme.danger,
-            )
+            (theme.foreground, theme.accent, theme.border, theme.danger)
         };
         let view = self.view.read(cx);
         let snapshot = view.snapshot();
@@ -1864,8 +1924,25 @@ impl Render for App {
             .flex_col()
             // The UI font carries the CJK fallback chain; see `theme::ui_font`.
             .font(theme::ui_font())
-            .bg(background)
+            // The one wash of the window's ground: the Root surface and the
+            // dock's tab groups paint `tokens.background`, which stays
+            // transparent, so this root is the only place the frosted
+            // backdrop gets its tint — painting the wash again anywhere else
+            // would stack the washes and hide the backdrop.
+            .bg(theme::ground_wash(cx))
             .text_color(foreground)
+            // The Sheikah Slate's ground carries a faint grid. It sits under
+            // every surface that washes it, so no text ever shares a line
+            // with it.
+            .when_some(theme::current(cx).grid(), |this, color| {
+                this.child(
+                    div()
+                        .absolute()
+                        .inset_0()
+                        .id("app-ground-grid")
+                        .child(design::grid(color).w_full().h_full()),
+                )
+            })
             // Toolbar.
             .child(
                 div()
@@ -1881,25 +1958,6 @@ impl Render for App {
                     .border_b_1()
                     .border_color(border)
                     .child(menu_bar)
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap_2()
-                            .child(div().w(px(10.)).h(px(10.)).rounded_full().bg(accent))
-                            .child(
-                                div()
-                                    .font_weight(gpui_kit::FontWeight::BOLD)
-                                    .text_size(px(14.))
-                                    .text_color(foreground)
-                                    .child("UKMM"),
-                            ),
-                    )
-                    .child(design::pill(
-                        gpui_kit::component::theme::Theme::global(cx),
-                        profile_pill,
-                        accent,
-                    ))
                     .when(busy, |this| {
                         this.child(
                             div()
@@ -1909,6 +1967,15 @@ impl Render for App {
                         )
                     })
                     .child(div().flex_1())
+                    // The profile pill sits on the right side of the bar,
+                    // apart from the menu items: the window manager's title
+                    // bar already carries the app's name, so the left side is
+                    // just the menus.
+                    .child(
+                        design::pill(profile_pill, accent)
+                            .id("toolbar-profile-pill")
+                            .test_support(),
+                    )
                     .child(
                         Button::new("toolbar-log-toggle")
                             .icon(Icon::from(gpui_kit::assets::IconName::ChevronsUpDown))
@@ -1934,7 +2001,6 @@ impl Render for App {
                             }),
                     )
                     .child(design::pill(
-                        gpui_kit::component::theme::Theme::global(cx),
                         platform,
                         gpui_kit::component::theme::Theme::global(cx).muted_foreground,
                     ))
@@ -2091,6 +2157,29 @@ mod tests {
         let mut pending = VecDeque::new();
         queue_error_modal(&mut pending, Some(&active), active.clone());
         assert!(pending.is_empty());
+    }
+
+    #[test]
+    fn only_temporary_contention_requeues_a_deferred_command() {
+        // A started command is done: nothing to requeue.
+        assert_eq!(
+            drain_outcome(&Ok(Some(JobId(1)))),
+            DrainAction::Started,
+            "a started command must not be requeued"
+        );
+        // A busy worker is temporary contention: the command waits.
+        assert_eq!(
+            drain_outcome(&Ok(None)),
+            DrainAction::Requeue,
+            "a busy worker is temporary: the command has to be requeued"
+        );
+        // A permanent failure (the worker is gone) must be dropped, or the
+        // queue would stay busy forever and block quitting.
+        assert_eq!(
+            drain_outcome(&Err(AppError::WorkerUnavailable)),
+            DrainAction::Drop,
+            "a permanent failure must be dropped, not retried forever"
+        );
     }
 
     #[test]

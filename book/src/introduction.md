@@ -14,8 +14,9 @@ an expanding feature set wed to backward compatibility all conspired to ensure
 it would one day grind to a halt.
 
 Enter **UKMM**, U-King Mod Manager, a complete, ground-up replacement for
-everything BCML did and more, written in pure Rust and compiled to a single
-binary. UKMM incorporates all of the lessons, skills, and general experience
+everything BCML did and more, written in pure Rust and shipped as a small set
+of self-contained binaries. UKMM incorporates all of the lessons, skills, and
+general experience
 accumulated through the whole history of BOTW modding since BCML first began in
 a smooth, reliable, and robust mod management solution which solves nearly
 everything that made people (ever so often even justifiably) rage and screech

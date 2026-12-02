@@ -6,6 +6,7 @@ use gpui_kit::{
         WindowExt,
         button::{Button, ButtonVariants},
         dialog::DialogFooter,
+        theme::Theme,
     },
     div,
     prelude::*,
@@ -13,7 +14,10 @@ use gpui_kit::{
 };
 use uk_app::host::shell;
 
-use crate::localization::{Localizer, format_message};
+use crate::{
+    design,
+    localization::{Localizer, format_message},
+};
 
 /// Opens the About dialog.
 pub fn show(localizer: &Entity<Localizer>, window: &mut Window, cx: &mut App) {
@@ -32,11 +36,13 @@ pub fn show(localizer: &Entity<Localizer>, window: &mut Window, cx: &mut App) {
     )]);
     let muted = gpui_kit::component::theme::Theme::global(cx).muted_foreground;
 
-    window.open_dialog(cx, move |dialog, _, _| {
+    window.open_dialog(cx, move |dialog, _, cx| {
+        let theme = Theme::global(cx);
         dialog
             .title(title.clone())
             .w(px(440.))
             .centered()
+            .bg(design::modal_bg(theme))
             .child(
                 div()
                     .id("about-dialog-content")

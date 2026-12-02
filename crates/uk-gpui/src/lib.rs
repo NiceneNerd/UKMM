@@ -4,9 +4,6 @@
 //! dispatches [`uk_app::Command`]s and renders the
 //! [`uk_app::Snapshot`]s and [`uk_app::Event`]s that come back.
 //!
-//! The layout mirrors the plan in
-//! `/home/nn/.opencode/plan/gpui-frontend-replacement.md`:
-//!
 //! - [`app`] — the root entity and its `Render` impl.
 //! - [`session`] — the bridge from `uk-app`'s flume event stream to GPUI.
 //! - [`state`] — the persisted per-frontend state (`ui-gpui.json`).
@@ -14,13 +11,15 @@
 //! - [`logging`] — the `tracing` subscriber, the `log` bridge, the log buffer.
 //! - [`localization`] — the `SharedString` cache over `uk-localization`.
 //! - [`language`] — the language picker.
-//! - [`theme`] — the Sheikah theme.
+//! - [`theme`] — the Fluent Dark and Sheikah Slate themes.
+//! - [`backdrop`] — the frosted backdrop the window asks the compositor for.
 //! - [`startup`] — the application and its window.
 
 pub mod about;
 pub mod actions;
 pub mod app;
 pub mod assets;
+pub mod backdrop;
 pub mod changelog;
 pub mod deploy;
 pub mod design;

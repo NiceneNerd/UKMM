@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Changes from the GUI refactor branch `gui2` (not yet released):
 
+- New optional GPUI frontend, selected with `ukmm --frontend gpui`: a dock-based
+  workbench with a standalone Settings window, a theme picker (Fluent Dark by
+  default, Sheikah Slate opt-in), a window opacity setting (shown as 100% and
+  disabled where the compositor cannot provide a frosted backdrop), and
+  hover-fade scrollbars. The EGUI frontend stays the default, and
+  `ukmm-legacy` remains as the OpenGL fallback.
+
 **Added**
 
 - Zoom setting (UI scale), for making the program bigger or smaller: zoom in
