@@ -41,12 +41,40 @@ pub fn load_fonts(context: &egui::Context) {
             })
             .unwrap_or_else(|| "Ubuntu".to_owned())
     };
+    let mono_font_to_try = if cfg!(windows) {
+        "Consolas".to_owned()
+    } else if cfg!(target_os = "macos") {
+        "SF Mono".to_owned()
+    } else {
+        std::process::Command::new("gsettings")
+            .args(["get", "org.gnome.desktop.interface", "monospace-font-name"])
+            .output()
+            .ok()
+            .and_then(|o| (!o.stdout.is_empty()).then_some(o))
+            .and_then(|o| {
+                String::from_utf8(o.stdout)
+                    .map(|s| {
+                        let last_space = s.rfind(' ').unwrap();
+                        s[..last_space].trim_matches('\'').to_string()
+                    })
+                    .ok()
+            })
+            .unwrap_or_else(|| "DejaVu Sans Mono".to_owned())
+    };
     if let Some(system_font) =
         font_loader::system_fonts::get(&FontPropertyBuilder::new().family(&font_to_try).build())
     {
         fonts.font_data.insert(
             "System".to_owned(),
             std::sync::Arc::new(egui::FontData::from_owned(system_font.0)),
+        );
+    }
+    if let Some(mono_system_font) =
+        font_loader::system_fonts::get(&FontPropertyBuilder::new().family(&mono_font_to_try).build())
+    {
+        fonts.font_data.insert(
+            "Mono".to_owned(),
+            std::sync::Arc::new(egui::FontData::from_owned(mono_system_font.0)),
         );
     }
     if let Some(system_font) = font_loader::system_fonts::get(
@@ -117,5 +145,9 @@ pub fn load_fonts(context: &egui::Context) {
                 "NotoSCBold".to_owned(),
             ]
         );
+    fonts.families.insert(
+        egui::FontFamily::Monospace,
+        vec!["Mono".to_owned()]
+    );
     context.set_fonts(fonts);
 }
