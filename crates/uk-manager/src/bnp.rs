@@ -386,11 +386,9 @@ impl BnpConverter {
                 &fs::read_to_string(packs_path).context("Failed to read packs.json")?,
             )
             .context("Failed to parse packs.json")?;
-            for pack in log.into_values().filter_map(|p| {
-                let p = p.replace('\\', "/");
-                (!(p.starts_with("Pack/Bootup_") && p.len() == 21))
-                    .then(|| self.current_root.join(p))
-            }) {
+            for pack in log.iter()
+                .filter(|&(k, _)| !(k.starts_with("Pack/Bootup_") && k.len() == 21))
+                .map(|(_, v)| self.current_root.join(v)) {
                 if is_root {
                     self.parent_packs.insert(pack.clone());
                 }
