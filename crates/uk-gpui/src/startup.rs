@@ -9,7 +9,7 @@ use std::{cell::RefCell, rc::Rc};
 use anyhow_ext::Result;
 use flume::Receiver;
 use gpui_kit::{App, Bounds, WindowBounds, WindowOptions, point, px, size};
-use uk_app::host::oneclick::IpcMessage;
+use uk_app::{host::oneclick::IpcMessage, model::Platform};
 
 use crate::{assets, backdrop, session::Bridge, shell, state, theme};
 
@@ -26,8 +26,10 @@ const MIN_HEIGHT: f32 = 600.;
 
 /// Opens the application and its window.
 ///
+/// The mode override selects the active platform for this session only.
+///
 /// The call blocks until the window closes.
-pub fn run(ipc: Receiver<IpcMessage>) -> Result<()> {
+pub fn run(ipc: Receiver<IpcMessage>, mode: Option<Platform>) -> Result<()> {
     // `Application::run` has no way to report an error, so the failure is
     // carried out of the callback and returned here.
     let failure: Rc<RefCell<Option<anyhow_ext::Error>>> = Rc::new(RefCell::new(None));
@@ -45,7 +47,7 @@ pub fn run(ipc: Receiver<IpcMessage>) -> Result<()> {
                 // gives the window a palette to open with.
                 theme::apply(theme::Kind::FluentDark, 1., backdrop::DEFAULT_OPACITY, cx);
 
-                let result = Bridge::open(ipc).and_then(|bridge| {
+                let result = Bridge::open(ipc, mode).and_then(|bridge| {
                     let state_path = state::state_file();
                     gpui_kit::open_window(window_options(), cx, move |window, cx| {
                         window.set_window_title(TITLE);

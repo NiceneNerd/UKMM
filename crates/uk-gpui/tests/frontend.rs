@@ -223,6 +223,48 @@ fn temp_session_in(dir: &tempfile::TempDir) -> Session {
     Session::open(Arc::new(core)).expect("session")
 }
 
+/// Creates the smallest Wii U dump that passes the guided setup's real
+/// resource and language checks.
+fn write_setup_dump(root: &PathBuf) -> (PathBuf, PathBuf) {
+    let base = root.join("base");
+    let update = root.join("update");
+    std::fs::create_dir_all(base.join("Map/MainField/A-1")).expect("base map folder");
+    std::fs::create_dir_all(base.join("Pack")).expect("base pack folder");
+    std::fs::create_dir_all(update.join("Actor/Pack")).expect("update actor folder");
+    std::fs::write(
+        base.join("Map/MainField/A-1/A-1.00_Clustering.sblwp"),
+        b"base",
+    )
+    .expect("base sentinel");
+    std::fs::write(base.join("Pack/Bootup_USen.pack"), b"language").expect("language pack");
+    std::fs::write(
+        update.join("Actor/Pack/Enemy_Lynel_Dark.sbactorpack"),
+        b"update",
+    )
+    .expect("update sentinel");
+    (base, update)
+}
+
+/// Creates a combined base/update Switch dump for dual-platform setup tests.
+fn write_switch_dump(root: &PathBuf) -> PathBuf {
+    let base = root.join("romfs");
+    std::fs::create_dir_all(base.join("Map/MainField/A-1")).expect("base map folder");
+    std::fs::create_dir_all(base.join("Actor/Pack")).expect("base actor folder");
+    std::fs::create_dir_all(base.join("Pack")).expect("base pack folder");
+    std::fs::write(
+        base.join("Map/MainField/A-1/A-1.00_Clustering.sblwp"),
+        b"base",
+    )
+    .expect("base sentinel");
+    std::fs::write(
+        base.join("Actor/Pack/Enemy_Lynel_Dark.sbactorpack"),
+        b"update",
+    )
+    .expect("update sentinel");
+    std::fs::write(base.join("Pack/Bootup_USen.pack"), b"language").expect("language pack");
+    base
+}
+
 /// One synthetic installed mod for frontend-only tests.
 fn mod_entry(id: usize, name: &str, enabled: bool) -> ModEntry {
     let mut meta = Meta::blank(ModPlatform::Universal);
@@ -433,13 +475,14 @@ fn drain_command_queue(cx: &mut TestAppContext, view: &Entity<SessionView>) {
     });
 }
 
-/// Dismisses the first-run introduction shown by an unconfigured workbench.
+/// Dismisses the guided setup shown by an unconfigured workbench.
 fn dismiss_startup_intro(window: &mut Window, cx: &mut App) {
     assert!(
-        window.try_find("changelog-dialog-content").is_some(),
-        "the first-run introduction is missing"
+        window.try_find("setup-page-welcome").is_some(),
+        "the first-run setup is missing"
     );
-    window.click("changelog-ok", cx);
+    window.click("setup-later", cx);
+    window.render_frame(cx);
     window.render_frame(cx);
 }
 
@@ -3245,6 +3288,7 @@ fn the_app_renders_the_session(cx: &mut TestAppContext) {
 
     cx.update_window(window.into(), |_, window, cx| {
         window.render_frame(cx);
+        dismiss_startup_intro(window, cx);
         // The mod list is on the screen.
         let list = window
             .try_find("mod-list")
@@ -3259,9 +3303,9 @@ fn the_app_renders_the_session(cx: &mut TestAppContext) {
     );
 }
 
-/// The first-run introduction is modal and blocks workbench menus until dismissed.
+/// First-run setup owns the main window until the user dismisses it.
 #[gpui_kit::test]
-fn the_startup_introduction_blocks_the_workbench_until_dismissed(cx: &mut TestAppContext) {
+fn the_startup_setup_blocks_the_workbench_until_dismissed(cx: &mut TestAppContext) {
     cx.update(gpui_kit::init);
     let (dir, session) = temp_session();
     let (_tx, ipc) = unbounded();
@@ -3273,18 +3317,170 @@ fn the_startup_introduction_blocks_the_workbench_until_dismissed(cx: &mut TestAp
 
     cx.update_window(window.into(), |_, window, cx| {
         window.render_frame(cx);
-        assert!(window.try_find("changelog-dialog-content").is_some());
-        assert_eq!(window.find("menu-file").disabled(), Some(true));
-        window.click("changelog-ok", cx);
+        assert!(window.try_find("setup-page-welcome").is_some());
+        assert!(window.try_find("menu-file").is_none());
+        window.click("setup-later", cx);
     })
-    .expect("dismiss the startup introduction");
+    .expect("dismiss the startup setup");
 
     cx.update_window(window.into(), |_, window, cx| {
         window.render_frame(cx);
-        assert!(window.try_find("changelog-dialog-content").is_none());
-        assert_ne!(window.find("menu-file").disabled(), Some(true));
+        assert!(window.try_find("setup-page-welcome").is_none());
+        assert!(window.try_find("menu-file").is_some());
     })
     .expect("render the unblocked workbench");
+}
+
+/// Invalid game files keep the wizard on the game page with actionable issues.
+#[gpui_kit::test]
+fn setup_rejects_an_empty_game_dump(cx: &mut TestAppContext) {
+    cx.update(gpui_kit::init);
+    let (dir, session) = temp_session();
+    let (_tx, ipc) = unbounded();
+    let state_path = dir.path().join("ui-gpui.json");
+    let (window, _app) = open_window(cx, Some(size(px(1000.), px(760.))), move |window, cx| {
+        let bridge = Bridge::from_session(session, ipc);
+        shell::open(bridge, state_path, window, cx)
+    });
+
+    cx.update_window(window.into(), |_, window, cx| {
+        window.render_frame(cx);
+        window.click("setup-continue", cx);
+        window.render_frame(cx);
+        assert!(window.try_find("setup-page-platform").is_some());
+        window.click("setup-continue", cx);
+        window.render_frame(cx);
+        assert!(window.try_find("setup-page-game").is_some());
+        window.click("setup-continue", cx);
+    })
+    .expect("start game-file validation");
+    cx.run_until_parked();
+
+    cx.update_window(window.into(), |_, window, cx| {
+        window.render_frame(cx);
+        assert!(window.try_find("setup-page-game").is_some());
+        assert!(window.try_find("setup-game-issues").is_some());
+        assert!(window.try_find("setup-issue-base").is_some());
+        assert!(window.try_find("setup-page-deployment").is_none());
+    })
+    .expect("reject the empty dump");
+}
+
+/// Both selected platforms must pass their game and deployment gates.
+#[gpui_kit::test]
+fn setup_configures_both_platforms_before_review(cx: &mut TestAppContext) {
+    cx.update(gpui_kit::init);
+    let (dir, session) = temp_session();
+    let (_tx, ipc) = unbounded();
+    let state_path = dir.path().join("ui-gpui.json");
+    let (base, update) = write_setup_dump(&dir.path().join("dump-wiiu"));
+    let switch_base = write_switch_dump(&dir.path().join("dump-switch"));
+    let output = dir.path().join("deploy-wiiu");
+    let switch_output = dir.path().join("deploy-switch");
+    let (window, _app) = open_window(cx, Some(size(px(1100.), px(820.))), move |window, cx| {
+        let bridge = Bridge::from_session(session, ipc);
+        shell::open(bridge, state_path, window, cx)
+    });
+
+    cx.update_window(window.into(), |_, window, cx| {
+        window.render_frame(cx);
+        window.click("setup-continue", cx);
+        window.render_frame(cx);
+        window.click("setup-platform-switch", cx);
+        window.render_frame(cx);
+        assert_eq!(window.find("setup-platform-wiiu").checked(), Some(true));
+        assert_eq!(window.find("setup-platform-switch").checked(), Some(true));
+        assert!(
+            window.try_find("setup-target-sdcafiine").is_some(),
+            "enabling Switch must not silently switch the visible settings"
+        );
+        assert!(window.try_find("setup-target-atmosphere").is_none());
+        window.click("setup-platform-tab-switch", cx);
+        window.render_frame(cx);
+        assert!(window.try_find("setup-target-atmosphere").is_some());
+        assert!(window.try_find("setup-target-sdcafiine").is_none());
+        window.click("setup-platform-tab-wiiu", cx);
+        window.render_frame(cx);
+        window.click("setup-continue", cx);
+        window.render_frame(cx);
+        window.click("setup-dump-base-input", cx);
+        window.input(base.to_str().unwrap(), cx);
+        window.click("setup-dump-update-input", cx);
+        window.input(update.to_str().unwrap(), cx);
+        window.render_frame(cx);
+    })
+    .expect("enter a valid dump");
+    cx.run_until_parked();
+    cx.update_window(window.into(), |_, window, cx| {
+        window.click("setup-continue", cx);
+    })
+    .expect("enter a valid dump");
+    std::thread::sleep(std::time::Duration::from_millis(100));
+    cx.run_until_parked();
+
+    cx.update_window(window.into(), |_, window, cx| {
+        window.render_frame(cx);
+        assert!(window.try_find("setup-page-game").is_some());
+        window.click("setup-dump-base-input", cx);
+        window.input(switch_base.to_str().unwrap(), cx);
+        window.render_frame(cx);
+    })
+    .expect("enter the Switch dump");
+    cx.run_until_parked();
+    cx.update_window(window.into(), |_, window, cx| {
+        window.click("setup-continue", cx);
+    })
+    .expect("validate the Switch dump");
+    cx.run_until_parked();
+
+    cx.update_window(window.into(), |_, window, cx| {
+        window.render_frame(cx);
+        assert!(window.try_find("setup-page-deployment").is_some());
+        for id in ["setup-deploy-auto-toggle", "setup-deploy-rules-toggle"] {
+            let checked = window.find(id).checked();
+            window.click(id, cx);
+            window.render_frame(cx);
+            assert_eq!(window.find(id).checked(), checked.map(|value| !value));
+            window.click(id, cx);
+            window.render_frame(cx);
+            assert_eq!(window.find(id).checked(), checked);
+        }
+        window.click("setup-deploy-output-input", cx);
+        window.input(output.to_str().unwrap(), cx);
+        window.render_frame(cx);
+    })
+    .expect("enter the Wii U deployment folder");
+    cx.run_until_parked();
+    cx.update_window(window.into(), |_, window, cx| {
+        window.click("setup-continue", cx);
+    })
+    .expect("validate the Wii U deployment folder");
+    cx.run_until_parked();
+
+    cx.update_window(window.into(), |_, window, cx| {
+        window.render_frame(cx);
+        assert!(window.try_find("setup-page-deployment").is_some());
+        window.click("setup-deploy-output-input", cx);
+        window.input(switch_output.to_str().unwrap(), cx);
+        window.render_frame(cx);
+    })
+    .expect("enter the Switch deployment folder");
+    cx.run_until_parked();
+    cx.update_window(window.into(), |_, window, cx| {
+        window.click("setup-continue", cx);
+    })
+    .expect("validate the Switch deployment folder");
+    cx.run_until_parked();
+
+    cx.update_window(window.into(), |_, window, cx| {
+        window.render_frame(cx);
+        assert!(window.try_find("setup-page-review").is_some());
+        assert!(window.try_find("setup-platform-tabs").is_some());
+        assert!(window.try_find("setup-startup-mode").is_some());
+        assert!(window.try_find("setup-issue-base").is_none());
+        assert!(window.try_find("setup-issue-output").is_none());
+    })
+    .expect("reach the verified review page");
 }
 
 /// One-click listener failures use the acknowledged error-dialog flow.
@@ -3604,6 +3800,7 @@ fn the_workbench_menus_match_the_legacy_commands(cx: &mut TestAppContext) {
 
         window.click("menu-help", cx);
         visible_menu_item(window, "Help");
+        visible_menu_item(window, "Setup wizard");
         visible_menu_item(window, "About");
     })
     .expect("update the window");
@@ -3761,6 +3958,7 @@ fn the_dock_layout_survives_a_restart(cx: &mut TestAppContext) {
     });
     cx.update_window(window2.into(), |_, window, cx| {
         window.render_frame(cx);
+        dismiss_startup_intro(window, cx);
         assert!(window.try_find("mod-list").is_some());
     })
     .expect("update the restored window");
@@ -3831,7 +4029,7 @@ fn the_about_dialog_opens_and_closes(cx: &mut TestAppContext) {
         window.render_frame(cx);
         dismiss_startup_intro(window, cx);
         window.click("menu-help", cx);
-        window.within("popup-menu").click(1usize, cx);
+        window.within("popup-menu").click(2usize, cx);
     })
     .expect("open the About dialog");
 
@@ -3882,6 +4080,7 @@ fn closed_panels_survive_a_restart(cx: &mut TestAppContext) {
 
     cx.update_window(window2.into(), |_, window, cx| {
         window.render_frame(cx);
+        dismiss_startup_intro(window, cx);
         assert!(window.try_find("log-panel").is_none());
     })
     .expect("restore the closed panel");

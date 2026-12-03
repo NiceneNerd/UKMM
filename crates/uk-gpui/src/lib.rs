@@ -40,6 +40,7 @@ pub mod restart;
 pub mod session;
 pub mod settings;
 pub mod settings_window;
+pub mod setup;
 pub mod shell;
 pub mod startup;
 pub mod state;
@@ -50,8 +51,10 @@ use flume::Receiver;
 use uk_app::host::oneclick::IpcMessage;
 
 /// Runs the GPUI frontend.
-pub fn main(ipc: Receiver<IpcMessage>) -> Result<()> {
+///
+/// The mode override selects the active platform for this session only.
+pub fn main(ipc: Receiver<IpcMessage>, mode: Option<uk_app::model::Platform>) -> Result<()> {
     logging::init();
     log::info!("Started ukmm (GPUI frontend)");
-    startup::run(ipc)
+    startup::run(ipc, mode)
 }

@@ -17,13 +17,17 @@ pub mod package;
 pub mod profile;
 pub mod session;
 pub mod settings;
+pub mod setup;
 pub mod sniff;
 #[doc(hidden)]
 pub mod testkit;
 pub mod view;
 
 pub use apply::apply_changes;
-pub use import::{import_cemu_settings, migrate_bcml, parse_bcml_settings};
+pub use import::{
+    cemu_settings_draft, import_cemu_settings, migrate_bcml, parse_bcml_settings,
+    preview_cemu_settings,
+};
 pub use lenient_semver;
 pub use open::{Opened, open_mod};
 pub use options::required_satisfied;

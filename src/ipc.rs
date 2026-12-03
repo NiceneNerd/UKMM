@@ -85,6 +85,9 @@ pub enum Prepared {
 enum StartupMode {
     /// An ordinary launch may detect and forward to an existing owner.
     Normal,
+    /// A launch with a session-only mode override must not forward its
+    /// request to an owner that cannot honor the override.
+    LocalOnly,
     /// A restart replacement waits for the previous owner to release the
     /// endpoint instead of mistaking that owner for a long-lived instance.
     Replacement,
@@ -1248,6 +1251,25 @@ pub fn prepare(address: SocketAddr, initial: Option<IpcMessage>) -> Result<Prepa
     )
 }
 
+/// Prepares the IPC endpoint without forwarding the request elsewhere.
+///
+/// A launch that carries a mode override cannot hand its request to an
+/// already-running instance, because that instance cannot honor the
+/// override. This variant therefore never forwards: it either becomes the
+/// owner (delivering the request locally) or reports that an owner exists.
+pub fn prepare_local_only(address: SocketAddr, initial: Option<IpcMessage>) -> Result<Prepared> {
+    prepare_with_mode(
+        address,
+        initial,
+        ACK_TIMEOUT,
+        BIND_RETRY_TIMEOUT,
+        &load_or_create_auth_key(&default_auth_key_path())
+            .context("Failed to prepare the local IPC capability")?,
+        Some(default_dedup_path()),
+        StartupMode::LocalOnly,
+    )
+}
+
 /// Prepares the IPC endpoint for a restart replacement.
 ///
 /// A replacement must wait for the previous owner to release the endpoint.
@@ -1365,7 +1387,10 @@ fn prepare_with_mode(
     // An ordinary launch may forward its command to an existing owner. A
     // replacement must not do that: the predecessor is about to exit, and
     // forwarding would make the replacement exit as well. A replacement waits
-    // for ownership and then delivers its initial command locally.
+    // for ownership and then delivers its initial command locally. A launch
+    // that cannot be forwarded (a mode override) waits for ownership too, and
+    // reports the conflict instead of handing the request to an instance that
+    // would ignore it.
     if mode == StartupMode::Normal
         && let Some(message) = initial.take()
     {
@@ -1402,8 +1427,12 @@ fn prepare_with_mode(
     // a second launch appear hung even though the request was merely to open
     // the existing frontend. If the probe is inconclusive, the bind loop
     // below still handles an owner that is in the process of exiting.
-    if mode == StartupMode::Normal
-        && initial.is_none()
+    //
+    // A launch that may not forward its request probes for the same reason:
+    // it has to learn that an owner exists before it can report the
+    // conflict, and it must not wait out the whole bind-retry window first.
+    if mode != StartupMode::Replacement
+        && (initial.is_none() || mode == StartupMode::LocalOnly)
         && let Ok(()) = probe(address, ack_timeout, auth)
     {
         return Ok(Prepared::Existing);
@@ -1561,6 +1590,28 @@ mod tests {
             started.elapsed() < Duration::from_secs(1),
             "an existing owner was not detected before the bind-retry deadline"
         );
+    }
+
+    #[test]
+    fn a_local_only_launch_reports_an_owner_without_forwarding_its_request() {
+        let address = unused_address();
+        let auth = test_auth();
+        let listener = Listener::bind(address, auth.clone()).expect("bind the existing instance");
+        let receiver = listener.spawn(None).expect("spawn the existing instance");
+
+        let prepared = prepare_with_mode(
+            address,
+            Some(IpcMessage::OneClick("must-not-forward".into())),
+            Duration::from_millis(100),
+            Duration::ZERO,
+            &auth,
+            None,
+            StartupMode::LocalOnly,
+        )
+        .expect("probe the existing instance");
+
+        assert!(matches!(prepared, Prepared::Existing));
+        assert!(receiver.try_recv().is_err());
     }
 
     #[test]

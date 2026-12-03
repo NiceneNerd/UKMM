@@ -312,68 +312,7 @@ impl SettingsUi {
 
     /// Applies an edited path to the frontend-owned draft.
     fn set_path_text(&mut self, target: PickerTarget, value: String, cx: &mut Context<Self>) {
-        let value = value.trim().to_string();
-        match target {
-            PickerTarget::Storage => self.draft.storage_dir = PathBuf::from(&value),
-            PickerTarget::DumpContent(platform) => {
-                let config = self.draft.platform_draft_mut(platform);
-                match &mut config.dump {
-                    DumpDraft::Unpacked {
-                        host_path,
-                        content_dir,
-                        ..
-                    } => {
-                        *host_path = "/".into();
-                        *content_dir = (!value.is_empty()).then(|| PathBuf::from(&value));
-                    }
-                    DumpDraft::ZArchive { content_dir, .. } => *content_dir = PathBuf::from(value),
-                }
-            }
-            PickerTarget::DumpUpdate(platform) => {
-                let config = self.draft.platform_draft_mut(platform);
-                match &mut config.dump {
-                    DumpDraft::Unpacked {
-                        host_path,
-                        update_dir,
-                        ..
-                    } => {
-                        *host_path = "/".into();
-                        *update_dir = (!value.is_empty()).then(|| PathBuf::from(&value));
-                    }
-                    DumpDraft::ZArchive { update_dir, .. } => *update_dir = PathBuf::from(value),
-                }
-            }
-            PickerTarget::DumpDlc(platform) => {
-                let config = self.draft.platform_draft_mut(platform);
-                match &mut config.dump {
-                    DumpDraft::Unpacked {
-                        host_path, aoc_dir, ..
-                    } => {
-                        *host_path = "/".into();
-                        *aoc_dir = (!value.is_empty()).then(|| PathBuf::from(&value));
-                    }
-                    DumpDraft::ZArchive { aoc_dir, .. } => {
-                        *aoc_dir = (!value.is_empty()).then(|| PathBuf::from(value));
-                    }
-                }
-            }
-            PickerTarget::DumpWua(platform) => {
-                let config = self.draft.platform_draft_mut(platform);
-                match &mut config.dump {
-                    DumpDraft::Unpacked { .. } => {}
-                    DumpDraft::ZArchive { host_path, .. } => *host_path = PathBuf::from(value),
-                }
-            }
-            PickerTarget::DeployOutput(platform) => {
-                self.draft.platform_draft_mut(platform).deploy_config.output = PathBuf::from(value);
-            }
-            PickerTarget::Emulator(platform) => {
-                self.draft
-                    .platform_draft_mut(platform)
-                    .deploy_config
-                    .executable = (!value.is_empty()).then_some(value);
-            }
-        }
+        set_draft_path(&mut self.draft, target, value);
         cx.notify();
     }
 
@@ -1971,7 +1910,7 @@ fn dump_problems(
 
 /// The path a native picker updates.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-enum PickerTarget {
+pub(crate) enum PickerTarget {
     /// The mod storage folder.
     Storage,
     /// A platform's base content folder.
@@ -1990,7 +1929,7 @@ enum PickerTarget {
 
 impl PickerTarget {
     /// Every editable path field.
-    const ALL: [Self; 13] = [
+    pub(crate) const ALL: [Self; 13] = [
         Self::Storage,
         Self::DumpContent(Platform::WiiU),
         Self::DumpUpdate(Platform::WiiU),
@@ -2008,7 +1947,7 @@ impl PickerTarget {
 }
 
 /// Builds an editable draft from the saved core settings.
-fn draft_from_settings(session: &Session) -> SettingsDraft {
+pub(crate) fn draft_from_settings(session: &Session) -> SettingsDraft {
     let settings = session.core().settings().clone();
     match SettingsDraft::try_from_settings(&settings) {
         Ok(draft) => draft,
@@ -2027,8 +1966,72 @@ fn draft_from_settings(session: &Session) -> SettingsDraft {
     }
 }
 
+/// Applies edited text to one path in a settings draft.
+pub(crate) fn set_draft_path(draft: &mut SettingsDraft, target: PickerTarget, value: String) {
+    let value = value.trim().to_string();
+    match target {
+        PickerTarget::Storage => draft.storage_dir = PathBuf::from(&value),
+        PickerTarget::DumpContent(platform) => {
+            let config = draft.platform_draft_mut(platform);
+            match &mut config.dump {
+                DumpDraft::Unpacked {
+                    host_path,
+                    content_dir,
+                    ..
+                } => {
+                    *host_path = "/".into();
+                    *content_dir = (!value.is_empty()).then(|| PathBuf::from(&value));
+                }
+                DumpDraft::ZArchive { content_dir, .. } => *content_dir = PathBuf::from(value),
+            }
+        }
+        PickerTarget::DumpUpdate(platform) => {
+            let config = draft.platform_draft_mut(platform);
+            match &mut config.dump {
+                DumpDraft::Unpacked {
+                    host_path,
+                    update_dir,
+                    ..
+                } => {
+                    *host_path = "/".into();
+                    *update_dir = (!value.is_empty()).then(|| PathBuf::from(&value));
+                }
+                DumpDraft::ZArchive { update_dir, .. } => *update_dir = PathBuf::from(value),
+            }
+        }
+        PickerTarget::DumpDlc(platform) => {
+            let config = draft.platform_draft_mut(platform);
+            match &mut config.dump {
+                DumpDraft::Unpacked {
+                    host_path, aoc_dir, ..
+                } => {
+                    *host_path = "/".into();
+                    *aoc_dir = (!value.is_empty()).then(|| PathBuf::from(&value));
+                }
+                DumpDraft::ZArchive { aoc_dir, .. } => {
+                    *aoc_dir = (!value.is_empty()).then(|| PathBuf::from(value));
+                }
+            }
+        }
+        PickerTarget::DumpWua(platform) => {
+            let config = draft.platform_draft_mut(platform);
+            match &mut config.dump {
+                DumpDraft::Unpacked { .. } => {}
+                DumpDraft::ZArchive { host_path, .. } => *host_path = PathBuf::from(value),
+            }
+        }
+        PickerTarget::DeployOutput(platform) => {
+            draft.platform_draft_mut(platform).deploy_config.output = PathBuf::from(value);
+        }
+        PickerTarget::Emulator(platform) => {
+            draft.platform_draft_mut(platform).deploy_config.executable =
+                (!value.is_empty()).then_some(value);
+        }
+    }
+}
+
 /// The editable text for a draft path field.
-fn path_text(draft: &SettingsDraft, target: PickerTarget) -> String {
+pub(crate) fn path_text(draft: &SettingsDraft, target: PickerTarget) -> String {
     match target {
         PickerTarget::Storage => draft.storage_dir.display().to_string(),
         PickerTarget::DumpContent(platform) => {
@@ -2083,7 +2086,10 @@ fn path_text(draft: &SettingsDraft, target: PickerTarget) -> String {
 }
 
 /// A platform's saved draft, if one exists.
-fn platform_draft_ref(draft: &SettingsDraft, platform: Platform) -> Option<&PlatformDraft> {
+pub(crate) fn platform_draft_ref(
+    draft: &SettingsDraft,
+    platform: Platform,
+) -> Option<&PlatformDraft> {
     match platform {
         Platform::WiiU => draft.wiiu.as_ref(),
         Platform::Switch => draft.switch.as_ref(),

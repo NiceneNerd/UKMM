@@ -21,14 +21,14 @@ use anyhow_ext::Result;
 compile_error!("at least one GUI frontend feature must be enabled");
 
 fn main() -> Result<()> {
-    ukmm::startup::run(|ipc| {
+    ukmm::startup::run(|ipc, mode| {
         #[cfg(feature = "gui-gpui")]
         {
-            uk_gpui::main(ipc)
+            uk_gpui::main(ipc, mode)
         }
         #[cfg(all(feature = "gui-egui", not(feature = "gui-gpui")))]
         {
-            gui::main(ipc).map_err(|error| anyhow_ext::anyhow!("{error}"))
+            gui::main(ipc, mode).map_err(|error| anyhow_ext::anyhow!("{error}"))
         }
     })
 }

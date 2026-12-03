@@ -30,6 +30,8 @@ xflags::xflags! {
         optional -d, --debug
         /// Run using settings in same folder as executable
         optional -p, --portable
+        /// Override the current platform for this invocation without saving it
+        optional --mode mode: String
         /// Automatically deploy after running command (redunant with `deploy` command)
         optional -D, --deploy
         /// Emit session events and snapshots as JSON lines on stdout
@@ -214,6 +216,7 @@ xflags::xflags! {
 pub struct Ukmm {
     pub debug: bool,
     pub portable: bool,
+    pub mode: Option<String>,
     pub deploy: bool,
     pub json: bool,
     pub subcommand: UkmmCmd,
@@ -548,7 +551,14 @@ pub fn run(cli: Ukmm) -> Result<()> {
         env_logger::init();
         log::set_max_level(log::LevelFilter::Debug);
     }
-    let core = Arc::new(Manager::init().context("Failed to initialize the mod manager")?);
+    let mode = cli
+        .mode
+        .as_deref()
+        .map(str::parse)
+        .transpose()
+        .context("Invalid --mode (expected wiiu or switch)")?;
+    let core =
+        Arc::new(Manager::init_with_mode(mode).context("Failed to initialize the mod manager")?);
     let session = Session::open(core)?;
     Runner {
         session,

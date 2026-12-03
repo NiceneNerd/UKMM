@@ -24,5 +24,5 @@ mod gui;
 mod logger;
 
 fn main() -> Result<()> {
-    ukmm::startup::run(|ipc| gui::main(ipc).map_err(|e| anyhow_ext::anyhow!("{e}")))
+    ukmm::startup::run(|ipc, mode| gui::main(ipc, mode).map_err(|e| anyhow_ext::anyhow!("{e}")))
 }

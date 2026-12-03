@@ -15,7 +15,8 @@ fallback for Linux systems without a usable Vulkan driver.
 - On macOS, open the application bundle or extract the tar archive.
 - (Linux archive only) You may need to set the executable bits:
   `chmod +x ./ukmm ./ukmm-legacy`
-- Run `ukmm`. You have UKMM ready to go!
+- Run `ukmm` and follow the first-run setup wizard. You can configure Wii U,
+  Switch, or both. You have UKMM ready to go!
 
 ## Configuration Storage
 

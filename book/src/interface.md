@@ -125,6 +125,12 @@ installation. Use it if you want, or don't; it's up to you.
   back to [Configuration](setup/configuration.md). Each platform page shows a
   status pill summarizing its game dump setup, and dump paths warn inline
   when they are empty or do not exist.
+- On a first run, or when the active platform has no configuration, the GPUI
+  frontend opens a full-window setup wizard instead of the workbench. It guides
+  you through platform, game files, and deployment, and verifies each selected
+  platform before saving its configuration. You can configure Wii U, Switch, or
+  both. **Set up later** returns to the workbench without marking setup
+  complete. You can run the wizard again from **Help → Setup wizard**.
 - The Deploy tab shows your current deployment settings. If you don't have
   automatic deployment turned on, you will need to click the Deploy button here
   to deploy your mods to their final destination. The tab is a compact summary

@@ -10,7 +10,7 @@ use std::{any::Any, ffi::OsString, path::Path};
 
 use anyhow_ext::{Context, Result};
 use flume::Receiver;
-use uk_app::host::oneclick::IpcMessage;
+use uk_app::{host::oneclick::IpcMessage, model::Platform};
 use uk_cli::Ukmm;
 
 #[cfg(target_os = "windows")]
@@ -27,7 +27,7 @@ unsafe extern "system" {
 
 /// Runs the application: the CLI when the arguments ask for it, the frontend
 /// otherwise.
-pub fn run(gui: impl FnOnce(Receiver<IpcMessage>) -> Result<()>) -> Result<()> {
+pub fn run(gui: impl FnOnce(Receiver<IpcMessage>, Option<Platform>) -> Result<()>) -> Result<()> {
     // Consume the private restart marker before any startup work can create a
     // thread. The marker belongs only to this process and must not leak into
     // children started by the frontend.
@@ -47,6 +47,16 @@ pub fn run(gui: impl FnOnce(Receiver<IpcMessage>) -> Result<()>) -> Result<()> {
     {
         log::debug!("A rustls crypto provider was already installed");
     }
+
+    let args: Vec<OsString> = std::env::args_os().collect();
+    let (mode, request) = match parse_mode_override(&args) {
+        Ok(parsed) => parsed,
+        Err(error) => {
+            eprintln!("Error: {error}");
+            eprintln!("Run `ukmm --help` for usage.");
+            std::process::exit(2);
+        }
+    };
 
     let cli_error = match Ukmm::from_env() {
         Ok(command) => {
@@ -71,9 +81,23 @@ pub fn run(gui: impl FnOnce(Receiver<IpcMessage>) -> Result<()>) -> Result<()> {
     // argument naming a subcommand that failed to parse, or a first argument
     // that is neither a flag, a `bcml:` URL, nor an existing path (i.e. a
     // typo'd command).
-    let args: Vec<OsString> = std::env::args_os().collect();
-    let cli_error = args
-        .iter()
+    let cli_error = is_malformed_cli_invocation(&args);
+    if cli_error {
+        eprintln!("Error: {e}");
+        eprintln!("Run `ukmm --help` for usage.");
+        std::process::exit(2);
+    }
+
+    install_panic_hook();
+
+    let result = run_gui_stage(replacement, &args, mode, request, gui);
+    finish_gui(result, display_error)
+}
+
+/// Reports whether a failed CLI parse represents a malformed command rather
+/// than a GUI launch.
+fn is_malformed_cli_invocation(args: &[OsString]) -> bool {
+    args.iter()
         .skip(1)
         .any(|a| uk_cli::SUBCOMMANDS.contains(&a.to_string_lossy().as_ref()))
         || match args.get(1) {
@@ -84,17 +108,7 @@ pub fn run(gui: impl FnOnce(Receiver<IpcMessage>) -> Result<()>) -> Result<()> {
                     && !std::path::Path::new(s.as_ref()).exists()
             }
             None => false,
-        };
-    if cli_error {
-        eprintln!("Error: {e}");
-        eprintln!("Run `ukmm --help` for usage.");
-        std::process::exit(2);
-    }
-
-    install_panic_hook();
-
-    let result = run_gui_stage(replacement, &args, gui);
-    finish_gui(result, display_error)
+        }
 }
 
 /// Reads and removes the private restart marker from this process.
@@ -123,24 +137,84 @@ fn consume_replacement_marker_with(value: Option<OsString>, remove: impl FnOnce(
     replacement
 }
 
+/// Parses the `--mode` launch override.
+///
+/// Returns the requested platform and, when one was requested, the argument
+/// that should still be treated as the command-line request. The request
+/// argument is the first one that is neither a flag nor the value of
+/// `--mode`, so `ukmm --mode switch mod.zip` still opens the mod.
+///
+/// Without a mode override the request is `None`, and the caller keeps using
+/// the first argument as before.
+fn parse_mode_override(args: &[OsString]) -> Result<(Option<Platform>, Option<String>)> {
+    let mut mode: Option<Platform> = None;
+    let mut first_plain: Option<String> = None;
+    let mut index = 1;
+    while index < args.len() {
+        let argument = args[index].to_string_lossy().into_owned();
+        if argument == "--mode" {
+            let Some(value) = args.get(index + 1) else {
+                anyhow_ext::bail!("--mode needs a platform: wiiu or switch");
+            };
+            mode = Some(parse_mode_value(&value.to_string_lossy())?);
+            index += 2;
+            continue;
+        }
+        if let Some(value) = argument.strip_prefix("--mode=") {
+            mode = Some(parse_mode_value(value)?);
+            index += 1;
+            continue;
+        }
+        if !argument.starts_with('-') && first_plain.is_none() {
+            first_plain = Some(argument);
+        }
+        index += 1;
+    }
+    // Without a mode override the request keeps its existing meaning: the
+    // first argument. Only a launch that overrides the mode has to look past
+    // the flag and its value to find the argument it should act on.
+    let request = if mode.is_some() { first_plain } else { None };
+    Ok((mode, request))
+}
+
+/// Parses a platform name for the `--mode` override.
+fn parse_mode_value(value: &str) -> Result<Platform> {
+    value
+        .parse()
+        .map_err(|_| anyhow_ext::anyhow!("Unknown platform '{value}' (expected wiiu or switch)"))
+}
+
 /// Performs the GUI startup stages and runs the frontend.
 fn run_gui_stage(
     replacement: bool,
     args: &[OsString],
-    gui: impl FnOnce(Receiver<IpcMessage>) -> Result<()>,
+    mode: Option<Platform>,
+    request: Option<String>,
+    gui: impl FnOnce(Receiver<IpcMessage>, Option<Platform>) -> Result<()>,
 ) -> Result<()> {
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         let base =
             std::env::current_dir().context("Failed to read the current working directory")?;
-        let first_arg = args.get(1).map(|arg| arg.to_string_lossy().into_owned());
+        let first_arg =
+            request.or_else(|| args.get(1).map(|arg| arg.to_string_lossy().into_owned()));
         let initial = initial_message(first_arg.as_deref(), &base)?;
+        // A mode override must never be silently dropped by the single-instance
+        // guard: the request is not forwarded to a running instance, because
+        // that instance cannot honor the requested platform.
         let prepared = if replacement {
             crate::ipc::prepare_replacement(crate::ipc::ADDRESS, initial)?
+        } else if mode.is_some() {
+            crate::ipc::prepare_local_only(crate::ipc::ADDRESS, initial)?
         } else {
             crate::ipc::prepare(crate::ipc::ADDRESS, initial)?
         };
         let (ipc, warning) = match prepared {
             crate::ipc::Prepared::Local { messages, warning } => (messages, warning),
+            crate::ipc::Prepared::Existing if mode.is_some() => {
+                return Err(anyhow_ext::anyhow!(
+                    "UKMM is already running. Close it before launching with --mode."
+                ));
+            }
             crate::ipc::Prepared::Forwarded | crate::ipc::Prepared::Existing => {
                 return Ok(());
             }
@@ -151,7 +225,7 @@ fn run_gui_stage(
         if let Some(warning) = warning {
             report_warning(&warning);
         }
-        run_frontend(ipc, gui)
+        run_frontend(ipc, mode, gui)
     }));
 
     match result {
@@ -229,9 +303,10 @@ fn initial_message(arg: Option<&str>, base: &Path) -> Result<Option<IpcMessage>>
 /// Runs the frontend and preserves both initialization errors and panics.
 fn run_frontend(
     ipc: Receiver<IpcMessage>,
-    gui: impl FnOnce(Receiver<IpcMessage>) -> Result<()>,
+    mode: Option<Platform>,
+    gui: impl FnOnce(Receiver<IpcMessage>, Option<Platform>) -> Result<()>,
 ) -> Result<()> {
-    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| gui(ipc))) {
+    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| gui(ipc, mode))) {
         Ok(result) => result,
         Err(payload) => {
             Err(anyhow_ext::anyhow!(
@@ -312,6 +387,79 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_mode_override_selects_the_platform() {
+        let args = vec![
+            OsString::from("ukmm"),
+            OsString::from("--mode"),
+            OsString::from("switch"),
+        ];
+        let (mode, request) = parse_mode_override(&args).expect("parse the mode override");
+        assert_eq!(mode, Some(Platform::Switch));
+        assert_eq!(request, None);
+    }
+
+    #[test]
+    fn a_mode_override_accepts_the_joined_form_and_keeps_the_request() {
+        let args = vec![
+            OsString::from("ukmm"),
+            OsString::from("--mode=wiiu"),
+            OsString::from("mod.zip"),
+        ];
+        let (mode, request) = parse_mode_override(&args).expect("parse the mode override");
+        assert_eq!(mode, Some(Platform::WiiU));
+        assert_eq!(request.as_deref(), Some("mod.zip"));
+    }
+
+    #[test]
+    fn an_unknown_mode_override_is_rejected() {
+        let args = vec![
+            OsString::from("ukmm"),
+            OsString::from("--mode"),
+            OsString::from("gamecube"),
+        ];
+        let error = parse_mode_override(&args).expect_err("reject the unknown platform");
+        assert!(error.to_string().contains("gamecube"), "{error}");
+    }
+
+    #[test]
+    fn a_mode_override_without_a_value_is_rejected() {
+        let args = vec![OsString::from("ukmm"), OsString::from("--mode")];
+        let error = parse_mode_override(&args).expect_err("reject the missing platform");
+        assert!(error.to_string().contains("wiiu or switch"), "{error}");
+    }
+
+    #[test]
+    fn a_launch_without_a_mode_override_keeps_the_existing_argument_handling() {
+        let args = vec![OsString::from("ukmm"), OsString::from("mod.zip")];
+        let (mode, request) = parse_mode_override(&args).expect("parse the arguments");
+        assert_eq!(mode, None);
+        assert_eq!(request, None);
+    }
+
+    #[test]
+    fn a_mode_only_launch_falls_through_to_the_gui() {
+        let args = vec![
+            OsString::from("ukmm"),
+            OsString::from("--mode"),
+            OsString::from("switch"),
+        ];
+        assert!(Ukmm::from_vec(vec![OsString::from("--mode"), OsString::from("switch")]).is_err());
+        assert!(!is_malformed_cli_invocation(&args));
+    }
+
+    #[test]
+    fn a_mode_override_is_available_to_a_cli_subcommand() {
+        let args = vec![
+            OsString::from("--mode"),
+            OsString::from("nx"),
+            OsString::from("list"),
+        ];
+        let command = Ukmm::from_vec(args).expect("parse the CLI invocation");
+        assert_eq!(command.mode.as_deref(), Some("nx"));
+        assert!(matches!(command.subcommand, uk_cli::UkmmCmd::List(_)));
+    }
+
+    #[test]
     fn a_relative_mod_path_is_canonicalized_before_forwarding() {
         let directory = tempfile::tempdir().expect("create a temporary directory");
         let path = directory.path().join("mod.zip");
@@ -333,7 +481,7 @@ mod tests {
     #[test]
     fn a_frontend_initialization_error_is_propagated() {
         let (_sender, receiver) = unbounded();
-        let error = run_frontend(receiver, |_| {
+        let error = run_frontend(receiver, None, |_, _| {
             Err(anyhow_ext::anyhow!("frontend initialization failed"))
         })
         .expect_err("the frontend error must be returned");
@@ -343,9 +491,21 @@ mod tests {
     #[test]
     fn a_frontend_panic_is_propagated() {
         let (_sender, receiver) = unbounded();
-        let error = run_frontend(receiver, |_| panic!("frontend panic"))
+        let error = run_frontend(receiver, None, |_, _| panic!("frontend panic"))
             .expect_err("the frontend panic must be returned");
         assert!(error.to_string().contains("frontend panic"));
+    }
+
+    #[test]
+    fn a_frontend_receives_the_requested_mode() {
+        let (_sender, receiver) = unbounded();
+        let mut seen = None;
+        let result = run_frontend(receiver, Some(Platform::Switch), |_, mode| {
+            seen = mode;
+            Ok(())
+        });
+        assert!(result.is_ok());
+        assert_eq!(seen, Some(Platform::Switch));
     }
 
     #[test]

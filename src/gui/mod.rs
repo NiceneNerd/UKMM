@@ -219,12 +219,13 @@ impl App {
     fn new(
         cc: &eframe::CreationContext,
         ipc: Receiver<uk_app::host::oneclick::IpcMessage>,
+        mode: Option<uk_app::model::Platform>,
     ) -> Self {
         // Scaling follows the desktop environment in all DEs (no Wayland
         // special case); the zoom factor is applied on top, below.
         uk_ui::icons::load_icons(&cc.egui_ctx);
         uk_ui::load_fonts(&cc.egui_ctx);
-        let core = Arc::new(Manager::init().unwrap());
+        let core = Arc::new(Manager::init_with_mode(mode).unwrap());
         let session = Session::open(core.clone()).expect("Failed to open session");
         let events = session.subscribe();
         let snap = session.snapshot();
@@ -440,7 +441,10 @@ impl eframe::App for App {
     }
 }
 
-pub fn main(ipc: Receiver<uk_app::host::oneclick::IpcMessage>) -> Result<(), eframe::Error> {
+pub fn main(
+    ipc: Receiver<uk_app::host::oneclick::IpcMessage>,
+    mode: Option<uk_app::model::Platform>,
+) -> Result<(), eframe::Error> {
     crate::logger::init();
     log::debug!("Logger initialized");
     log::info!("Started ukmm");
@@ -465,6 +469,6 @@ pub fn main(ipc: Receiver<uk_app::host::oneclick::IpcMessage>) -> Result<(), efr
             },
             ..Default::default()
         },
-        Box::new(|cc| Ok(Box::new(App::new(cc, ipc)))),
+        Box::new(|cc| Ok(Box::new(App::new(cc, ipc, mode)))),
     )
 }

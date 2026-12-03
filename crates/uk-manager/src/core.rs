@@ -3,7 +3,10 @@ use std::sync::Arc;
 use anyhow_ext::{Context, Result};
 use parking_lot::{RwLock, RwLockReadGuard, RwLockWriteGuard};
 
-use crate::{deploy, mods, settings::Settings};
+use crate::{
+    deploy, mods,
+    settings::{Platform, Settings},
+};
 
 #[derive(Debug, Clone)]
 pub struct Manager {
@@ -14,9 +17,53 @@ pub struct Manager {
 
 impl std::panic::RefUnwindSafe for Manager {}
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::settings::Platform;
+
+    #[test]
+    fn a_mode_override_applies_to_the_session_without_being_saved() {
+        let directory = tempfile::tempdir().expect("create a temporary directory");
+        let settings_path = directory.path().join("settings.yml");
+        let settings = Settings::load_from(&settings_path);
+        settings.read().save().expect("save the settings");
+
+        // The override reaches the managers this session runs with.
+        let manager = Manager::init_with_mode_from(settings.clone(), Some(Platform::Switch))
+            .expect("create the manager");
+        assert_eq!(manager.settings().current_mode, Platform::Switch);
+
+        // It is in-memory only: the file on disk still holds the platform the
+        // user saved.
+        let reloaded = Settings::load_from(&settings_path);
+        assert_eq!(reloaded.read().current_mode, Platform::WiiU);
+    }
+}
+
 impl Manager {
     pub fn init() -> Result<Self> {
-        Self::init_with(Settings::load())
+        Self::init_with_mode(None)
+    }
+
+    /// Initializes a manager with an optional in-memory platform override.
+    ///
+    /// The override is applied before the mod and deployment managers are
+    /// constructed, and is never written back to `settings.yml` by this call.
+    pub fn init_with_mode(mode: Option<Platform>) -> Result<Self> {
+        Self::init_with_mode_from(Settings::load(), mode)
+    }
+
+    /// Initializes a manager on an explicit settings instance with an optional
+    /// in-memory platform override.
+    pub fn init_with_mode_from(
+        settings: Arc<RwLock<Settings>>,
+        mode: Option<Platform>,
+    ) -> Result<Self> {
+        if let Some(mode) = mode {
+            settings.write().current_mode = mode;
+        }
+        Self::init_with(settings)
     }
 
     /// Initializes a manager on top of an explicitly provided settings

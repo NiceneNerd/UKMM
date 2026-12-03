@@ -17,7 +17,14 @@ use uk_manager::{
 use uk_reader::ResourceReader;
 use uk_util::PathExt;
 
-pub fn import_cemu_settings(core: &Manager, path: &Path) -> Result<()> {
+use crate::settings::{DumpDraft, SettingsDraft};
+
+/// Reads the Cemu configuration and returns the platform settings it implies.
+///
+/// This does not save anything. A guided setup flow can apply the result to an
+/// editable draft, while [`import_cemu_settings`] keeps its existing
+/// save-and-reload behavior.
+pub fn preview_cemu_settings(path: &Path) -> Result<PlatformSettings> {
     let dirs = cemu::CemuDirs::detect(path);
     let settings_path = cemu::find_settings_xml(&dirs)?;
     let settings_xml =
@@ -49,8 +56,6 @@ pub fn import_cemu_settings(core: &Manager, path: &Path) -> Result<()> {
         #[cfg(not(windows))]
         dirs.config.join("graphicPacks")
     };
-    let mut settings = core.settings_mut();
-    settings.current_mode = Platform::WiiU;
     let dump = if let Some(path) = wua {
         Arc::new(ResourceReader::from_zarchive(path).context("Failed to validate game dump")?)
     } else {
@@ -119,30 +124,46 @@ pub fn import_cemu_settings(core: &Manager, path: &Path) -> Result<()> {
     } else {
         None
     };
+    Ok(PlatformSettings {
+        language: Language::USen,
+        profile: "Default".into(),
+        dump,
+        deploy_config: Some(DeployConfig {
+            auto: true,
+            method: uk_manager::settings::DeployMethod::Symlink,
+            output: gfx_folder,
+            cemu_rules: true,
+            executable: exe_cmd,
+            layout: uk_manager::settings::DeployLayout::WithName,
+        }),
+    })
+}
+
+/// Applies the Cemu configuration to an editable settings draft.
+///
+/// The draft's language and profile are preserved; only the dump and
+/// deployment settings come from Cemu.
+pub fn cemu_settings_draft(draft: &SettingsDraft, path: &Path) -> Result<SettingsDraft> {
+    let imported = preview_cemu_settings(path)?;
+    let mut draft = draft.clone();
+    draft.current_mode = Platform::WiiU;
+    let config = draft.platform_draft_mut(Platform::WiiU);
+    config.dump = DumpDraft::try_from(imported.dump.as_ref())?;
+    config.deploy_config = imported.deploy_config.unwrap_or_default();
+    Ok(draft)
+}
+
+/// Imports the Cemu configuration into the saved settings.
+pub fn import_cemu_settings(core: &Manager, path: &Path) -> Result<()> {
+    let imported = preview_cemu_settings(path)?;
+    let mut settings = core.settings_mut();
+    settings.current_mode = Platform::WiiU;
     if let Some(wiiu_config) = settings.wiiu_config.as_mut() {
-        wiiu_config.dump = dump;
-        let deploy_config = wiiu_config.deploy_config.get_or_insert_default();
-        deploy_config.auto = true;
-        deploy_config.cemu_rules = true;
-        deploy_config.output = gfx_folder.clone();
-        deploy_config.executable = exe_cmd;
-        deploy_config.method = uk_manager::settings::DeployMethod::Symlink;
-        deploy_config.layout = uk_manager::settings::DeployLayout::WithName;
+        wiiu_config.dump = imported.dump;
+        wiiu_config.deploy_config = imported.deploy_config;
     } else {
-        settings.wiiu_config = Some(PlatformSettings {
-            language: Language::USen,
-            profile: "Default".into(),
-            dump,
-            deploy_config: Some(DeployConfig {
-                auto: true,
-                method: uk_manager::settings::DeployMethod::Symlink,
-                output: gfx_folder.clone(),
-                cemu_rules: true,
-                executable: exe_cmd,
-                layout: uk_manager::settings::DeployLayout::WithName,
-            }),
-        })
-    };
+        settings.wiiu_config = Some(imported);
+    }
     settings.save()?;
     Ok(())
 }

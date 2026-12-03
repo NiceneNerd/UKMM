@@ -1,7 +1,26 @@
 # Configuration
 
-When you first run UKMM, you will need to configure some basic settings before
-you can do much of anything.
+When you first run UKMM, the GPUI frontend opens a guided setup wizard. Choose
+Wii U, Switch, or both, then enter each selected platform's game dump and
+deployment destination. Use the platform checkboxes to choose what to configure;
+when both are selected, the **Settings for** tabs switch between their options.
+Configuring both platforms is optional; you can set up the other one later by
+running the wizard again.
+
+The wizard checks each platform independently. It verifies that the required
+dump resources and selected game language are readable, that UKMM can write to
+its storage and deployment folders, and that the selected deployment method
+works. DLC is optional. If a link method is not available, choose **Use Copy
+instead**. When both platforms are configured, choose which one UKMM should use
+at startup on the review page.
+
+You can go back without losing your entries, or choose **Set up later** to
+configure UKMM through Settings instead. A successful setup verifies what UKMM
+can check on your computer; your emulator or console may still require an
+activation step of its own.
+
+You can reopen the wizard from **Help → Setup wizard**. The wizard is currently
+specific to the GPUI frontend; `ukmm-legacy` uses the Settings tab.
 
 ## General Settings
 

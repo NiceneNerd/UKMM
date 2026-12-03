@@ -22,7 +22,7 @@ use uk_app::{
     Command, Event, JobId, ModId, Session, Snapshot,
     error::AppError,
     host::oneclick::IpcMessage,
-    model::Manager,
+    model::{Manager, Platform},
     view::{Sort, filter_entries, sort_entries},
 };
 
@@ -49,8 +49,11 @@ pub struct Bridge {
 
 impl Bridge {
     /// Opens the manager and the session.
-    pub fn open(ipc: Receiver<IpcMessage>) -> Result<Bridge> {
-        let core = Arc::new(Manager::init()?);
+    ///
+    /// The mode override applies to this session only: it selects the active
+    /// platform without writing the choice back to `settings.yml`.
+    pub fn open(ipc: Receiver<IpcMessage>, mode: Option<Platform>) -> Result<Bridge> {
+        let core = Arc::new(Manager::init_with_mode(mode)?);
         let session = Session::open(core)?;
         Ok(Bridge::from_session(session, ipc))
     }

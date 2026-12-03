@@ -2,8 +2,8 @@
 
 UKMM ships with a full command-line interface that runs on the same engine as
 the graphical interface. Running `ukmm` with no arguments (or with a mod file
-path or a `bcml:` one-click URL) opens the GUI; everything else is a CLI
-subcommand.
+path or a `bcml:` one-click URL) opens the GUI; a recognized subcommand runs the
+CLI.
 
 ```sh
 ukmm <SUBCOMMAND> [ARGS] [FLAGS]
@@ -18,6 +18,19 @@ Global flags:
 - `-p`, `--portable` — use a `config` folder next to the executable instead of
   the system config folder.
 - `-D`, `--deploy` — automatically deploy after running the command.
+- `--mode <wiiu|switch>` — use the selected platform for this launch without
+  changing the saved current mode. This works for the GUI, `ukmm-legacy`, and
+  CLI subcommands. For example:
+
+  ```sh
+  ukmm --mode switch
+  ukmm --mode wiiu list
+  ukmm-legacy --mode switch
+  ```
+
+  Close a running UKMM instance before launching another with `--mode`; UKMM
+  reports an error rather than ignoring the requested platform. Use
+  `ukmm mode <wiiu|switch>` or Settings to change the saved mode instead.
 
 The config folder can also be overridden with the `UKMM_CONFIG_DIR`
 environment variable (useful for scripts and tests).
@@ -76,8 +89,9 @@ change is saved even if you never run `apply` yourself:
 - `ukmm reload` — re-read settings from disk.
 - `ukmm import-cemu` — import settings from a Cemu `settings.xml`.
 - `ukmm migrate-bcml` — migrate a BCML installation.
-- `ukmm save-settings` / `ukmm mode <wiiu|switch>` — change the current mode;
-  platform settings are edited in the GUI and saved via its Save button.
+- `ukmm save-settings <path>` — save a YAML settings draft and reload it.
+- `ukmm mode <wiiu|switch>` — change the saved current mode. Platform settings
+  can also be edited in the GUI and saved with its Save button.
 
 ## Packaging and development
 

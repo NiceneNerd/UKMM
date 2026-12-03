@@ -19,6 +19,7 @@ gpui_kit::actions!(uk_gpui, [
     ToggleDeploy,
     ToggleLog,
     OpenDocumentation,
+    RunSetupWizard,
     ShowAbout,
     CloseMenu,
 ]);

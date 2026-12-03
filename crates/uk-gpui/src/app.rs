@@ -5,7 +5,7 @@
 //! listener receives a message, or when the log buffer grows — never on a
 //! timer.
 
-use std::{collections::VecDeque, path::PathBuf, sync::Arc};
+use std::{collections::VecDeque, path::PathBuf, rc::Rc, sync::Arc};
 
 use anyhow_ext::{Context as _, Result};
 use flume::Receiver;
@@ -36,8 +36,9 @@ use crate::{
     about,
     actions::{
         CloseMenu, Exit, OpenConfigFolder, OpenDeployFolder, OpenDocumentation, OpenFile,
-        OpenStorageFolder, RefreshMerge, ResetPending, ResetWindow, ShowAbout, ToggleDeploy,
-        ToggleInfo, ToggleInstall, ToggleLog, ToggleMods, TogglePackage, ToggleSettings,
+        OpenStorageFolder, RefreshMerge, ResetPending, ResetWindow, RunSetupWizard, ShowAbout,
+        ToggleDeploy, ToggleInfo, ToggleInstall, ToggleLog, ToggleMods, TogglePackage,
+        ToggleSettings,
     },
     changelog, design,
     install::command_for_paths,
@@ -53,6 +54,7 @@ use crate::{
     },
     settings::{FrontendSettings, SettingsUi},
     settings_window::{self, SettingsWindow},
+    setup::{self, SetupWizard},
     state::{self, UiState},
     theme,
 };
@@ -225,8 +227,6 @@ enum PendingModal {
     },
     /// Install options that must be resolved first.
     Options(Box<OptionsPrompt>),
-    /// The first-run introduction.
-    Intro { markdown: String },
     /// A release changelog or an available update.
     Changelog {
         markdown: String,
@@ -471,6 +471,10 @@ pub struct App {
     /// subscription at a time: it is dropped when the window closes, so
     /// reopening never stacks another one.
     settings_window_event: Option<gpui_kit::Subscription>,
+    /// The guided setup flow, when it owns the main window.
+    setup: Option<Entity<SetupWizard>>,
+    /// One-click requests held while the user is configuring UKMM.
+    deferred_ipc: VecDeque<IpcMessage>,
     /// The foreground tasks that drain the session and IPC channels.
     _tasks: Vec<Task<()>>,
     /// Keeps the quit handler alive.
@@ -548,6 +552,8 @@ impl App {
             _view_events: Subscription::new(|| {}),
             settings_window_view: None,
             settings_window_event: None,
+            setup: None,
+            deferred_ipc: VecDeque::new(),
         };
 
         let (first_run, needs_config, updates_disabled) = {
@@ -559,9 +565,7 @@ impl App {
             )
         };
         if first_run || needs_config {
-            let markdown = app.localizer.read(cx).get("Intro_Message").to_string();
-            app.pending_modals
-                .push_back(PendingModal::Intro { markdown });
+            app.open_setup(true, window, cx);
         } else if !updates_disabled {
             // Release discovery runs off the domain worker so its network
             // timeout cannot delay ordinary mod-management commands.
@@ -643,10 +647,21 @@ impl App {
         // action. Closing the last window also quits explicitly so macOS does
         // not leave a hidden process behind.
         let app_ref = cx.entity().downgrade();
-        window.on_window_should_close(cx, move |_, cx| {
+        window.on_window_should_close(cx, move |window, cx| {
             match app_ref.read_with(cx, |app, cx| app.busy(cx)) {
                 Ok(busy) if !close_admitted(busy) => false,
                 Ok(_) => {
+                    let dirty = app_ref
+                        .read_with(cx, |app, cx| {
+                            app.setup
+                                .as_ref()
+                                .is_some_and(|setup| setup.read(cx).is_dirty())
+                        })
+                        .unwrap_or(false);
+                    if dirty {
+                        setup::confirm_quit(window, cx);
+                        return false;
+                    }
                     cx.quit();
                     // Returning true lets the native close proceed. Returning
                     // false here cancels the platform close on macOS, even
@@ -780,7 +795,17 @@ impl App {
                 package.update(cx, |package, cx| package.finish_parse(job, cx));
                 if let Err(error) = result {
                     self.status = format!("{error}");
-                    self.queue_error(error.clone());
+                    let setup_save = self
+                        .setup
+                        .as_ref()
+                        .is_some_and(|setup| setup.read(cx).is_save_job(job));
+                    if setup_save {
+                        if let Some(setup) = &self.setup {
+                            setup.update(cx, |setup, cx| setup.save_failed(error, cx));
+                        }
+                    } else {
+                        self.queue_error(error.clone());
+                    }
                 }
             }
             Event::Updated { from, to } => {
@@ -803,6 +828,9 @@ impl App {
                 output_wiped,
                 pending_reset,
             } => {
+                if let Some(setup) = &self.setup {
+                    setup.update(cx, |setup, cx| setup.settings_saved(cx));
+                }
                 let view = self.view.clone();
                 view.update(cx, |view, cx| view.clear_selection(cx));
                 self.forward_to_settings_window(cx, |settings, cx| settings.finish_save(cx));
@@ -1015,17 +1043,6 @@ impl App {
                         cx,
                     );
                 }
-                PendingModal::Intro { markdown } => {
-                    changelog::show(
-                        markdown,
-                        None,
-                        self.view.clone(),
-                        self.session.clone(),
-                        self.localizer.clone(),
-                        window,
-                        cx,
-                    );
-                }
                 PendingModal::Changelog { markdown, update } => {
                     changelog::show(
                         markdown,
@@ -1046,9 +1063,7 @@ impl App {
     fn modal_allowed(&self, modal: &PendingModal) -> bool {
         let settings = self.session.core().settings();
         match modal {
-            PendingModal::Intro { .. } | PendingModal::Meta { .. } | PendingModal::Options(_) => {
-                true
-            }
+            PendingModal::Meta { .. } | PendingModal::Options(_) => true,
             PendingModal::Error(_) => true,
             PendingModal::Changelog { update: None, .. } => {
                 changelog_enabled(settings.show_changelog, &settings.check_updates)
@@ -1068,6 +1083,14 @@ impl App {
 
     /// Reacts to a one-click IPC message.
     fn on_ipc(&mut self, message: IpcMessage, cx: &mut Context<Self>) {
+        if self.setup.is_some() && !matches!(message, IpcMessage::Error(_)) {
+            if self.deferred_ipc.len() < 64 {
+                self.deferred_ipc.push_back(message);
+            } else {
+                log::warn!("Dropping one-click request received during setup: queue is full");
+            }
+            return;
+        }
         match message {
             IpcMessage::OpenMod(path) => {
                 if matches!(
@@ -1106,6 +1129,50 @@ impl App {
     /// Which menu-bar root's menu is open, if any.
     pub fn open_menu(&self) -> Option<&'static str> {
         self.open_menu
+    }
+
+    /// Opens the guided setup flow in the main window.
+    pub fn open_setup(&mut self, required: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if self.setup.is_some() {
+            return;
+        }
+        let completed = cx.entity().downgrade();
+        let on_completed = Rc::new(move |cx: &mut gpui_kit::App| {
+            let _ = completed.update(cx, |app, cx| {
+                app.setup = None;
+                app.replay_deferred_ipc(cx);
+                cx.notify();
+            });
+        });
+        let dismissed = cx.entity().downgrade();
+        let on_dismissed = Rc::new(move |cx: &mut gpui_kit::App| {
+            let _ = dismissed.update(cx, |app, cx| {
+                app.setup = None;
+                cx.notify();
+            });
+        });
+        let setup = cx.new(|cx| {
+            SetupWizard::new(
+                self.view.clone(),
+                self.localizer.clone(),
+                self.session.clone(),
+                self.language.clone(),
+                required,
+                on_completed,
+                on_dismissed,
+                window,
+                cx,
+            )
+        });
+        self.setup = Some(setup);
+        cx.notify();
+    }
+
+    /// Replays one-click requests received while setup owned the window.
+    fn replay_deferred_ipc(&mut self, cx: &mut Context<Self>) {
+        while let Some(message) = self.deferred_ipc.pop_front() {
+            self.on_ipc(message, cx);
+        }
     }
 
     /// Opens the standalone Settings window, or brings the existing one to
@@ -1489,6 +1556,18 @@ impl App {
         }
     }
 
+    /// Handles the guided setup action.
+    fn handle_run_setup_wizard(
+        &mut self,
+        _: &RunSetupWizard,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.actions_admitted(window, cx) {
+            self.open_setup(false, window, cx);
+        }
+    }
+
     /// Handles the About action.
     fn handle_show_about(&mut self, _: &ShowAbout, window: &mut Window, cx: &mut Context<Self>) {
         if self.actions_admitted(window, cx) {
@@ -1661,6 +1740,7 @@ impl App {
         let settings_label = localizer.get("Tab_Settings");
         let log_label = localizer.get("Tab_Log");
         let help_label = localizer.get("Menu_Help");
+        let setup_label = localizer.get("Setup_Menu");
         let about_label = localizer.get("Menu_Help_About");
 
         let visibility = self.visibility.read(cx);
@@ -1793,6 +1873,7 @@ impl App {
                         Box::new(OpenDocumentation),
                         !enabled,
                     )
+                    .menu_with_disabled(setup_label.clone(), Box::new(RunSetupWizard), !enabled)
                     .menu_with_disabled(
                         about_label.clone(),
                         Box::new(ShowAbout),
@@ -1829,6 +1910,24 @@ impl Render for App {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.open_pending_modal(window, cx);
         self.drain_pending_commands(window, cx);
+        if let Some(setup) = self.setup.clone() {
+            return div()
+                .size_full()
+                .relative()
+                .font(theme::ui_font())
+                .bg(theme::ground_wash(cx))
+                .text_color(gpui_kit::component::theme::Theme::global(cx).foreground)
+                .when_some(theme::current(cx).grid(), |this, color| {
+                    this.child(
+                        div()
+                            .absolute()
+                            .inset_0()
+                            .id("setup-ground-grid")
+                            .child(design::grid(color).w_full().h_full()),
+                    )
+                })
+                .child(setup);
+        }
         let (foreground, accent, border, danger) = {
             let theme = gpui_kit::component::theme::Theme::global(cx);
             (theme.foreground, theme.accent, theme.border, theme.danger)
@@ -1917,6 +2016,7 @@ impl Render for App {
             .on_action(cx.listener(Self::handle_toggle_deploy))
             .on_action(cx.listener(Self::handle_toggle_log))
             .on_action(cx.listener(Self::handle_open_documentation))
+            .on_action(cx.listener(Self::handle_run_setup_wizard))
             .on_action(cx.listener(Self::handle_show_about))
             .size_full()
             .relative()
