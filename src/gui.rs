@@ -466,16 +466,15 @@ impl App {
 }
 
 impl eframe::App for App {
-    fn ui(&mut self, ui: &mut Ui, frame: &mut eframe::Frame) {
-        self.render_menu(ui, frame);
+    fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx();
-        self.handle_update(ctx, frame);
+        self.handle_update(ctx);
         self.render_error(ctx);
         self.render_confirm(ctx);
         self.render_new_profile(ctx);
         self.render_about(ctx);
         self.render_option_picker(ctx);
-        self.profiles_state.borrow_mut().render(self, ui.ctx());
+        self.profiles_state.borrow_mut().render(self, ctx);
         self.render_changelog(ctx);
         self.meta_input.ui(ctx);
         let id = Id::unique("egui_dock::DockArea");
@@ -488,11 +487,12 @@ impl eframe::App for App {
             id,
             ui_builder,
         );
+        self.render_menu(&mut ui);
         ui.spacing_mut().item_spacing = [8.0, 8.0].into();
         DockArea::new(&mut Rc::clone(&self.tree).borrow_mut())
             .style(self.dock_style.clone())
             .show_inside(&mut ui, self);
-        self.render_busy(ctx, frame);
+        self.render_busy(ctx);
         self.toasts.show(ctx);
     }
 

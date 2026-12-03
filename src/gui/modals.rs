@@ -256,7 +256,7 @@ impl App {
         }
     }
 
-    pub fn render_busy(&self, ctx: &egui::Context, _frame: &eframe::Frame) {
+    pub fn render_busy(&self, ctx: &egui::Context) {
         if self.busy.get() {
             egui::Window::new("Busy_Working".localize())
                 .default_size([240., 80.])

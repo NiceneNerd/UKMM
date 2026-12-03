@@ -2,12 +2,12 @@ use uk_localization::string_ext::LocString;
 use super::*;
 
 impl App {
-    pub fn render_menu(&mut self, ui: &mut Ui, frame: &mut eframe::Frame) {
+    pub fn render_menu(&mut self, ui: &mut Ui) {
         egui::Panel::top("menu_bar").show(ui, |ui| {
             ui.style_mut().visuals.button_frame = false;
             ui.add_enabled_ui(!self.modal_open(), |ui| {
-                ui.horizontal(|ui| {
-                    ui.menu_button("Menu_File".localize(), |ui| self.file_menu(ui, frame));
+                egui::MenuBar::new().ui(ui, |ui| {
+                    ui.menu_button("Menu_File".localize(), |ui| self.file_menu(ui));
                     ui.menu_button("Menu_Tools".localize(), |ui| self.tool_menu(ui));
                     ui.menu_button("Menu_Window".localize(), |ui| self.window_menu(ui));
                     ui.menu_button("Menu_Help".localize(), |ui| self.help_menu(ui));
@@ -22,32 +22,32 @@ impl App {
         });
     }
 
-    pub fn file_menu(&self, ui: &mut Ui, _frame: &mut eframe::Frame) {
+    pub fn file_menu(&self, ui: &mut Ui) {
         if ui.button("Menu_File_Open".localize()).clicked() {
-            ui.close_kind(egui::UiKind::Menu);
+            ui.close();
             self.do_update(Message::SelectFile);
         }
         if ui.button("Generic_Exit".localize()).clicked() {
-            ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
+            ui.send_viewport_cmd(egui::ViewportCommand::Close);
         }
     }
 
     pub fn tool_menu(&mut self, ui: &mut Ui) {
         if ui.button("Menu_Tools_RefreshMerge".localize()).clicked() {
-            ui.close_kind(egui::UiKind::Menu);
+            ui.close();
             self.do_update(Message::Remerge);
         }
         if ui.button("Menu_Tools_ResetPending".localize()).clicked() {
-            ui.close_kind(egui::UiKind::Menu);
+            ui.close();
             self.do_update(Message::ResetPending);
         }
         if ui.button("Menu_Tools_ConfigFolder".localize()).clicked() {
-            ui.close_kind(egui::UiKind::Menu);
+            ui.close();
             open::that(Settings::config_dir()).unwrap_or(());
         }
         let settings = self.core.settings();
         if ui.button("Menu_Tools_StorageFolder".localize()).clicked() {
-            ui.close_kind(egui::UiKind::Menu);
+            ui.close();
             open::that(&settings.storage_dir).unwrap_or(());
         }
         let deploy_dir = settings.deploy_dir();
@@ -58,14 +58,14 @@ impl App {
             )
             .clicked()
         {
-            ui.close_kind(egui::UiKind::Menu);
+            ui.close();
             open::that(deploy_dir.unwrap()).unwrap_or(());
         }
     }
 
     pub fn window_menu(&mut self, ui: &mut Ui) {
         if ui.button("Menu_Window_Reset".localize()).clicked() {
-            ui.close_kind(egui::UiKind::Menu);
+            ui.close();
             *self.tree.borrow_mut() = tabs::default_ui();
         }
         ui.separator();
@@ -86,7 +86,7 @@ impl App {
                 )
                 .clicked()
             {
-                ui.close_kind(egui::UiKind::Menu);
+                ui.close();
                 if let Some(parent) = self.closed_tabs.remove(&tab) {
                     let mut tree = self.tree.borrow_mut();
                     let mut has_parent = false;
@@ -115,11 +115,11 @@ impl App {
 
     pub fn help_menu(&self, ui: &mut Ui) {
         if ui.button("Menu_Help".localize()).clicked() {
-            ui.close_kind(egui::UiKind::Menu);
+            ui.close();
             open::that("https://nicenenerd.github.io/UKMM").unwrap_or(());
         }
         if ui.button("Menu_Help_About".localize()).clicked() {
-            ui.close_kind(egui::UiKind::Menu);
+            ui.close();
             self.do_update(Message::ShowAbout);
         }
     }

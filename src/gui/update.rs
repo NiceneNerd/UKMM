@@ -4,11 +4,7 @@ use uk_localization::string_ext::LocString;
 use super::*;
 
 impl App {
-    pub(super) fn handle_update(
-        &mut self,
-        ctx: &egui::Context,
-        _frame: &mut eframe::Frame,
-    ) {
+    pub(super) fn handle_update(&mut self, ctx: &egui::Context) {
         if let Ok(msg) = self.channel.1.try_recv() {
             match msg {
                 Message::Noop => self.busy.set(false),
