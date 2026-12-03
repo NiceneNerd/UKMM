@@ -28,6 +28,7 @@ a new setting to apply app-specific scaling *on top of* your monitor's scaling.
 
 - Fixed game dump validation only working for the base game folder. UKMM will now
   fail to save your settings if any of your paths is wrong, not just the first one.
+- Fixed importing BNPs with languages that your dump doesn't have.
 
 ## [0.17.3] 2026-11-05
 
