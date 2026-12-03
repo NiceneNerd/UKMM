@@ -10,8 +10,6 @@ use font_loader::system_fonts::FontPropertyBuilder;
 use include_flate::flate;
 pub use paths::PathNode;
 
-flate!(static NOTOSANS_REG: [u8] from "fonts/NotoSans-Regular.ttf");
-flate!(static NOTOSANS_BOLD: [u8] from "fonts/NotoSans-Bold.ttf");
 flate!(static NOTOSANSJP_REG: [u8] from "fonts/NotoSansJP-Regular.ttf");
 flate!(static NOTOSANSJP_BOLD: [u8] from "fonts/NotoSansJP-Bold.ttf");
 flate!(static NOTOSANSKR_REG: [u8] from "fonts/NotoSansKR-Regular.ttf");
@@ -43,40 +41,12 @@ pub fn load_fonts(context: &egui::Context) {
             })
             .unwrap_or_else(|| "Ubuntu".to_owned())
     };
-    let mono_font_to_try = if cfg!(windows) {
-        "Consolas".to_owned()
-    } else if cfg!(target_os = "macos") {
-        "SF Mono".to_owned()
-    } else {
-        std::process::Command::new("gsettings")
-            .args(["get", "org.gnome.desktop.interface", "monospace-font-name"])
-            .output()
-            .ok()
-            .and_then(|o| (!o.stdout.is_empty()).then_some(o))
-            .and_then(|o| {
-                String::from_utf8(o.stdout)
-                    .map(|s| {
-                        let last_space = s.rfind(' ').unwrap();
-                        s[..last_space].trim_matches('\'').to_string()
-                    })
-                    .ok()
-            })
-            .unwrap_or_else(|| "DejaVu Sans Mono".to_owned())
-    };
     if let Some(system_font) =
         font_loader::system_fonts::get(&FontPropertyBuilder::new().family(&font_to_try).build())
     {
         fonts.font_data.insert(
             "System".to_owned(),
             std::sync::Arc::new(egui::FontData::from_owned(system_font.0)),
-        );
-    }
-    if let Some(mono_system_font) =
-        font_loader::system_fonts::get(&FontPropertyBuilder::new().family(&mono_font_to_try).build())
-    {
-        fonts.font_data.insert(
-            "Mono".to_owned(),
-            std::sync::Arc::new(egui::FontData::from_owned(mono_system_font.0)),
         );
     }
     if let Some(system_font) = font_loader::system_fonts::get(
@@ -96,14 +66,6 @@ pub fn load_fonts(context: &egui::Context) {
             std::sync::Arc::new(egui::FontData::from_owned(system_font.0)),
         );
     }
-    fonts.font_data.insert(
-        "Noto".to_owned(),
-        std::sync::Arc::new(egui::FontData::from_static(&NOTOSANS_REG))
-    );
-    fonts.font_data.insert(
-        "NotoBold".to_owned(),
-        std::sync::Arc::new(egui::FontData::from_static(&NOTOSANS_BOLD))
-    );
     fonts.font_data.insert(
         "NotoJP".to_owned(),
         std::sync::Arc::new(egui::FontData::from_static(&NOTOSANSJP_REG))
@@ -139,7 +101,7 @@ pub fn load_fonts(context: &egui::Context) {
     if let Some(family) = fonts
         .families
         .get_mut(&egui::FontFamily::Proportional) {
-        ["NotoAR", "NotoSC", "NotoKR", "NotoJP", "Noto", "System"].iter().for_each(|s| {
+        ["NotoAR", "NotoSC", "NotoKR", "NotoJP", "System"].iter().for_each(|s| {
             family.insert(0, s.to_string());
         });
     }
@@ -149,16 +111,11 @@ pub fn load_fonts(context: &egui::Context) {
             egui::FontFamily::Name("Bold".into()),
             vec![
                 "Bold".to_owned(),
-                "NotoBold".to_owned(),
                 "NotoJPBold".to_owned(),
                 "NotoKRBold".to_owned(),
                 "NotoSCBold".to_owned(),
                 "NotoARBold".to_owned(),
             ]
         );
-    fonts.families.insert(
-        egui::FontFamily::Monospace,
-        vec!["Mono".to_owned()]
-    );
     context.set_fonts(fonts);
 }

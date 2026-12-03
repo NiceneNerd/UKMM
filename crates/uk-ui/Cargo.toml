@@ -18,6 +18,8 @@ egui-aesthetix = { git = "https://github.com/GingerAvalanche/egui-aesthetix", fe
 egui = { version = "0.37.0", default-features = false, features = [
     "color-hex",
     "persistence",
+    "default_fonts",
+    "monochrome_emoji_fonts",
 ] }
 egui_dock = { version = "0.22.0", features = ["serde"] }
 egui_extras = { version = "0.37.0", features = ["image", "svg", "svg_text"] }
