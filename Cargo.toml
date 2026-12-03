@@ -63,6 +63,7 @@ uk-reader = { path = "crates/uk-reader" }
 uk-ui = { path = "crates/uk-ui" }
 uk-util = { path = "crates/uk-util" }
 xflags = "0.3.2"
+arboard = "3.7.0"
 
 [build-dependencies]
 astrolabe = "0.5.4"
