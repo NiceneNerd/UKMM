@@ -227,7 +227,7 @@ impl App {
                     state.reload(&self.core);
                     let assigned = state.all_assigned_mod_hashes();
                     mods.iter()
-                        .filter(|(h, _)| !assigned.contains(h))
+                        .filter(|(h, _)| !assigned.contains(*h))
                         .for_each(|(_, p)| fs::remove_file(p).unwrap_or_default());
                     self.busy.set(false);
                 }
