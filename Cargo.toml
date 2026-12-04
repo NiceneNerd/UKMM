@@ -124,8 +124,8 @@ strfmt = "0.2.5"
 thiserror = "2.0.18"
 typetag = "0.2.22"
 unrar = "0.5.8"
-zip = { version = "9.0.0-pre2", default-features = false }
-zstd = { version = "0.13.3", features = ["experimental"] }
+zip = { version = "9.9.0", default-features = false }
+zstd = { version = "0.14.5", features = ["experimental"] }
 
 # Config for 'cargo dist'
 [workspace.metadata.dist]

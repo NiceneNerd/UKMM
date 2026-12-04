@@ -30,6 +30,8 @@ a new setting to apply app-specific scaling *on top of* your monitor's scaling.
   fail to save your settings if any of your paths is wrong, not just the first one.
 - Fixed importing BNPs with languages that your dump doesn't have.
 - Fixed not being able to scroll the mod list when dragging mods.
+- Updated zip reader to latest version (this solves some security issues but doesn't
+  really change anything about the program functionality)
 
 ## [0.17.3] 2026-11-05
 
