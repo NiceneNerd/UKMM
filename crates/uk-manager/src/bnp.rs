@@ -388,7 +388,7 @@ impl BnpConverter {
             .context("Failed to parse packs.json")?;
             for pack in log.iter()
                 .filter(|&(k, _)| !(k.starts_with("Pack/Bootup_") && k.len() == 21))
-                .map(|(_, v)| self.current_root.join(v)) {
+                .map(|(_, v)| self.current_root.join(v.replace("\\", "/"))) {
                 if is_root {
                     self.parent_packs.insert(pack.clone());
                 }
