@@ -39,6 +39,7 @@ a new setting to apply app-specific scaling *on top of* your monitor's scaling.
     handler, I can't completely test this. Running the command that the browser 
     *should* run works fine, though, so I assume people with browsers that aren't
     throwing tantrums should still be able to use One-Click links just fine.
+- Fixed finding the Cemu settings file when using a portable install of Cemu
 
 ## [0.17.3] 2026-11-05
 
