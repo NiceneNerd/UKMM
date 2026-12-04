@@ -971,7 +971,7 @@ pub fn oneclick(url: &str) {
                     .path()
                     .unwrap_or_default()
                     .split('/')
-                    .last()
+                    .next_back()
                     .map(|n| n.to_owned())
                     .unwrap_or_else(|| format!("{mod_name}.bnp"));
                 let data = response(redir)

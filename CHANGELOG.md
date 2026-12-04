@@ -32,6 +32,13 @@ a new setting to apply app-specific scaling *on top of* your monitor's scaling.
 - Fixed not being able to scroll the mod list when dragging mods.
 - Updated zip reader to latest version (this solves some security issues but doesn't
   really change anything about the program functionality)
+- Updated rustls to latest version (this solves some security issues but doesn't
+  really change anything about the program functionality)
+  - rustls governs UKMM's ability to handle One-Click mods. This should work fine
+    still, but since browsers refuse to send One-Click links to my computer's MIME
+    handler, I can't completely test this. Running the command that the browser 
+    *should* run works fine, though, so I assume people with browsers that aren't
+    throwing tantrums should still be able to use One-Click links just fine.
 
 ## [0.17.3] 2026-11-05
 

@@ -53,7 +53,8 @@ image = { version = "0.25.10", features = ["jpeg", "png"] }
 mimalloc = { version = "0.1.52", default-features = false }
 open = "5.2"
 roxmltree = "0.21.1"
-rustls = "0.23.40"
+rustls = "0.24.0-dev.3"
+rustls-aws-lc-rs = "0.24.0-dev.3"
 shlex = "2.0.1"
 uk-content = { path = "crates/uk-content" }
 uk-localization = { path = "crates/uk-localization" }

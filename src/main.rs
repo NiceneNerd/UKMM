@@ -36,9 +36,9 @@ fn main() -> Result<()> {
     }
 
     // I don't know why I need this and I hate it.
-    rustls::crypto::aws_lc_rs::default_provider()
-        .install_default()
-        .unwrap();
+    rustls::client::ClientConfig::builder(rustls_aws_lc_rs::DEFAULT_PROVIDER.into())
+        .with_root_certificates(rustls::RootCertStore::empty())
+        .with_no_client_auth()?;
 
     match Ukmm::from_env() {
         Ok(command) => {
