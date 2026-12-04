@@ -99,7 +99,7 @@ impl Component for ModInfo<'_> {
             ui.add_space(4.);
             let md_cache = ui.data_mut(|d| {
                 d.get_temp_mut_or_default::<Arc<Mutex<egui_commonmark::CommonMarkCache>>>(
-                    egui::Id::new("md_cache"),
+                    egui::Id::unique("md_cache"),
                 )
                 .clone()
             });

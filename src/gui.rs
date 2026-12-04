@@ -52,8 +52,8 @@ use uk_mod::{pack::sanitise, Manifest, Meta, ModPlatform};
 pub use uk_ui::visuals;
 use uk_ui::{
     egui::{
-        self, epaint::Margin, text::LayoutJob, Align, Align2, ComboBox, Frame, Id, Label, LayerId,
-        Layout, RichText, Spinner, TextStyle, Ui, UiStackInfo, Vec2, ViewportBuilder,
+        self, epaint::Margin, text::LayoutJob, Align, Align2, ComboBox, Frame, Id, Label,
+        Layout, RichText, Spinner, TextStyle, Ui, Vec2, ViewportBuilder,
     },
     egui_dock::{DockArea, DockState, NodeIndex},
     ext::UiExt,
@@ -351,7 +351,7 @@ impl App {
             tree: Rc::new(RefCell::new(ui_state.tree)),
             toasts: egui_notify::Toasts::new().with_anchor(egui_notify::Anchor::BottomRight),
             theme: ui_state.theme,
-            dock_style: visuals::style_dock(&cc.egui_ctx.style()),
+            dock_style: visuals::style_dock(&cc.egui_ctx.style_of(cc.egui_ctx.theme())),
             install_queue: Default::default(),
             update_mod: Default::default(),
             error_queue: Default::default(),
@@ -443,9 +443,9 @@ impl App {
     fn handle_drops(&mut self, ctx: &egui::Context) {
         let files = ctx.input(|i| i.raw.dropped_files.clone());
         if !(self.modal_open() || files.is_empty()) {
-            let first = files.first().and_then(|f| f.path.clone()).unwrap();
+            let first = files.first().and_then(|f| Some(f.path().to_owned())).unwrap();
             self.install_queue
-                .extend(files.iter().skip(1).filter_map(|f| f.path.clone()));
+                .extend(files.iter().skip(1).filter_map(|f| Some(f.path().to_owned())));
             self.error_queue.clear();
             self.do_task(move |core| tasks::open_mod(&core, &first, None));
         }
@@ -466,36 +466,26 @@ impl App {
 }
 
 impl eframe::App for App {
-    fn update(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
-        self.handle_update(ctx, frame);
-        self.render_menu(ctx, frame);
-        self.render_error(ctx);
-        self.render_confirm(ctx);
-        self.render_new_profile(ctx);
-        self.render_about(ctx);
-        self.render_option_picker(ctx);
-        self.profiles_state.borrow_mut().render(self, ctx);
-        self.render_changelog(ctx);
-        self.meta_input.ui(ctx);
-        // let layer_id = LayerId::background();
-        // let max_rect = ctx.available_rect();
-        //let clip_rect = ctx.available_rect();
-        let id = Id::new("egui_dock::DockArea");
-        let mut ui_builder = egui::UiBuilder::new();
-        ui_builder.layer_id = Some(LayerId::background());
-        ui_builder.max_rect = Some(ctx.available_rect());
-        ui_builder.ui_stack_info = UiStackInfo::new(egui::UiKind::CentralPanel);
-        let mut ui = Ui::new(
-            ctx.clone(),
-            id,
-            ui_builder,
-        );
+    fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
+        // This is a lazy port from egui 0.28.0 -> 0.37.0, these should probably be refactored
+        // to take &mut Ui instead of &Context, and then retrieve the context when needed
+        let ctx = ui.ctx().clone();
+        self.render_menu(ui);
+        self.handle_update(&ctx);
+        self.render_error(&ctx);
+        self.render_confirm(&ctx);
+        self.render_new_profile(&ctx);
+        self.render_about(&ctx);
+        self.render_option_picker(&ctx);
+        self.profiles_state.borrow_mut().render(self, &ctx);
+        self.render_changelog(&ctx);
+        self.meta_input.ui(&ctx);
         ui.spacing_mut().item_spacing = [8.0, 8.0].into();
         DockArea::new(&mut Rc::clone(&self.tree).borrow_mut())
             .style(self.dock_style.clone())
-            .show_inside(&mut ui, self);
-        self.render_busy(ctx, frame);
-        self.toasts.show(ctx);
+            .show_inside(ui, self);
+        self.render_busy(&ctx);
+        self.toasts.show(&ctx);
     }
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {

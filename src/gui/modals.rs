@@ -1,7 +1,6 @@
 use uk_localization::string_ext::LocString;
 use uk_manager::settings::Platform;
 use uk_mod::{Meta, ModCategory};
-use uk_ui::egui::OutputCommand;
 use util::SmartStringWrapper;
 
 use super::*;
@@ -62,7 +61,7 @@ impl MetaInputModal {
             egui::Window::new("Info_Provide_Label".localize())
                 .collapsible(false)
                 .anchor(Align2::CENTER_CENTER, Vec2::default())
-                .frame(Frame::window(&ctx.style()).inner_margin(8.))
+                .frame(Frame::window(&ctx.style_of(ctx.theme())).inner_margin(8.))
                 .show(ctx, |ui| {
                     ui.spacing_mut().item_spacing.y = 8.0;
                     ui.label("Info_Provide_Message".localize());
@@ -141,7 +140,7 @@ impl App {
                 .collapsible(false)
                 .anchor(Align2::CENTER_CENTER, Vec2::default())
                 .auto_sized()
-                .frame(Frame::window(&ctx.style()).inner_margin(8.))
+                .frame(Frame::window(&ctx.style_of(ctx.theme())).inner_margin(8.))
                 .show(ctx, |ui| {
                     ui.add_space(8.);
                     ui.label(label);
@@ -170,15 +169,11 @@ impl App {
                                 if ui.button("Generic_OK".localize()).clicked() {
                                     self.do_update(Message::CloseError);
                                 }
-                                let response = ui.button("Generic_Copy".localize());
-                                egui::Tooltip::for_widget(&response)
-                                    .at_pointer()
-                                    .popup
-                                    .sense(egui::Sense::click())
-                                    .show(|ui| ui.label("Generic_Copied".localize()));
                                 if ui.button("Generic_Copy".localize()).clicked() {
-                                    ui.output_mut(|o| o.commands
-                                        .push(OutputCommand::CopyText(format!("{:?}", &err))));
+                                    arboard::Clipboard::new().map(|mut c| {
+                                        c.set_text(format!("{:?}", &err)).unwrap_or_default();
+                                    }).unwrap_or_default();
+                                    self.do_update(Message::Toast("Generic_Copied".localize().into()));
                                 }
                                 ui.shrink_width_to_current();
                             },
@@ -195,7 +190,7 @@ impl App {
                 .collapsible(false)
                 .anchor(Align2::CENTER_CENTER, Vec2::default())
                 .auto_sized()
-                .frame(Frame::window(&ctx.style()).inner_margin(8.))
+                .frame(Frame::window(&ctx.style_of(ctx.theme())).inner_margin(8.))
                 .show(ctx, |ui| {
                     ui.add_space(8.);
                     ui.label(&self.confirm.as_ref().unwrap().1);
@@ -229,7 +224,7 @@ impl App {
                 .collapsible(false)
                 .anchor(Align2::CENTER_CENTER, Vec2::default())
                 .auto_sized()
-                .frame(Frame::window(&ctx.style()).inner_margin(8.))
+                .frame(Frame::window(&ctx.style_of(ctx.theme())).inner_margin(8.))
                 .show(ctx, |ui| {
                     ui.add_space(8.);
                     ui.label("Profile_New_Label".localize());
@@ -261,13 +256,13 @@ impl App {
         }
     }
 
-    pub fn render_busy(&self, ctx: &egui::Context, _frame: &eframe::Frame) {
+    pub fn render_busy(&self, ctx: &egui::Context) {
         if self.busy.get() {
             egui::Window::new("Busy_Working".localize())
                 .default_size([240., 80.])
                 .anchor(Align2::CENTER_CENTER, Vec2::default())
                 .collapsible(false)
-                .frame(Frame::window(&ctx.style()).inner_margin(8.))
+                .frame(Frame::window(&ctx.style_of(ctx.theme())).inner_margin(8.))
                 .show(ctx, |ui| {
                     let max_width =
                         (ui.available_width() / 2.).min(ctx.content_rect().size().x - 64.0).max(0.0);
@@ -302,7 +297,7 @@ impl App {
                 .collapsible(false)
                 .anchor(Align2::CENTER_CENTER, Vec2::default())
                 .fixed_size([360.0, 240.0])
-                .frame(Frame::window(&ctx.style()).inner_margin(8.))
+                .frame(Frame::window(&ctx.style_of(ctx.theme())).inner_margin(8.))
                 .show(ctx, |ui| {
                     ui.spacing_mut().item_spacing.y = 8.0;
                     ui.vertical_centered(|ui| {
@@ -459,14 +454,14 @@ impl App {
                 .collapsible(false)
                 .scroll([false, true])
                 .anchor(Align2::CENTER_CENTER, Vec2::default())
-                .frame(Frame::window(&ctx.style()).inner_margin(6.))
+                .frame(Frame::window(&ctx.style_of(ctx.theme())).inner_margin(6.))
                 .default_width(600.0)
                 .default_height(500.0)
                 .show(ctx, |ui| {
                     ui.spacing_mut().item_spacing.y = 6.0;
                     let md_cache = ui.data_mut(|d| {
                         d.get_temp_mut_or_default::<Arc<Mutex<egui_commonmark::CommonMarkCache>>>(
-                            Id::new("md_cache_changelog"),
+                            Id::unique("md_cache_changelog"),
                         )
                         .clone()
                     });
@@ -489,11 +484,10 @@ impl App {
                             .on_hover_text("Changelog_Bitcoin_Copy".localize())
                             .clicked()
                         {
-                            ui.output_mut(|o| o.commands
-                                .push(OutputCommand::CopyText(
-                                    "392YEGQ8WybkRSg4oyeLf7Pj2gQNhPcWoa".into()
-                                ))
-                            );
+                            arboard::Clipboard::new().map(|mut c| {
+                                c.set_text("392YEGQ8WybkRSg4oyeLf7Pj2gQNhPcWoa")
+                                    .unwrap_or_default();
+                            }).unwrap_or_default();
                             self.do_update(Message::Toast(
                                 "Changelog_Bitcoin_Copied".localize().into(),
                             ));

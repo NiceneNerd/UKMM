@@ -278,7 +278,7 @@ impl App {
         }
         self.render_drag_state(*text_height, *icon_width, *numeric_col_width, ui);
         if ui.input_mut(|i| i.pointer.any_released()) {
-            ui.memory_mut(|m| m.data.insert_temp(Id::new("drag_delay_frames"), 0usize));
+            ui.memory_mut(|m| m.data.insert_temp(Id::unique("drag_delay_frames"), 0usize));
             if let Some((_start_index, dest_index)) = self
                 .drag_index.zip(self.hover_index)
                 .filter(|(s, d)| s != d)
@@ -299,7 +299,7 @@ impl App {
         ui: &mut Ui,
     ) {
         let being_dragged = ui.ctx().dragged_id().is_some();
-        let delay_id = Id::new("drag_delay_frames");
+        let delay_id = Id::unique("drag_delay_frames");
         let mut delay_frames: usize = ui.memory_mut(|m| *m.data.get_temp_mut_or_default(delay_id));
         if being_dragged {
             if delay_frames < 6 {

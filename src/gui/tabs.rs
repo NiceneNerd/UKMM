@@ -1,38 +1,42 @@
 use uk_localization::string_ext::LocString;
 use uk_ui::{
     egui::{self, Ui, WidgetText},
-    egui_dock::{DockState, Node, NodeIndex, TabViewer, tab_viewer::OnCloseResponse},
+    egui_dock::{DockState, Node, NodeIndex, NodePath, TabViewer, tab_viewer::OnCloseResponse},
     visuals::Theme,
 };
-
+use uk_ui::egui::Id;
 use super::{info, visuals, Component, Tabs};
 
 pub fn default_ui() -> DockState<Tabs> {
     let mut state = DockState::new(vec![Tabs::Mods, Tabs::Package, Tabs::Settings]);
     let [main, side] = state.split(
-        (0.into(), 0.into()),
+        NodePath::new(0.into(), 0.into()),
         uk_ui::egui_dock::Split::Right,
         0.85,
         Node::leaf_with(vec![Tabs::Info, Tabs::Install]),
     );
     let [_side_top, _side_bottom] = state.split(
-        (0.into(), side),
+        NodePath::new(0.into(), side),
         uk_ui::egui_dock::Split::Below,
         0.6,
         Node::leaf(Tabs::Deploy),
     );
     let [main, _log] = state.split(
-        (0.into(), main),
+        NodePath::new(0.into(), main),
         uk_ui::egui_dock::Split::Below,
         0.75,
         Node::leaf(Tabs::Log),
     );
-    state.set_focused_node_and_surface((0.into(), main));
+    state.set_focused_node_and_surface(NodePath::new(0.into(), main));
     state
 }
 
 impl TabViewer for super::App {
     type Tab = Tabs;
+
+    fn id(&mut self, tab: &mut Self::Tab) -> Id {
+        Id::unique(tab)
+    }
 
     fn title(&mut self, tab: &mut Self::Tab) -> WidgetText {
         tab.to_string().into()

@@ -21,7 +21,7 @@ pub fn code_view_ui(ui: &mut egui::Ui, mut code: &str) {
     );
 }
 
-impl egui::util::cache::ComputerMut<(&CodeTheme, &str, &str), LayoutJob> for Highlighter {
+impl egui::cache::ComputerMut<(&CodeTheme, &str, &str), LayoutJob> for Highlighter {
     fn compute(&mut self, (theme, code, lang): (&CodeTheme, &str, &str)) -> LayoutJob {
         self.highlight(theme, code, lang)
     }
@@ -29,11 +29,11 @@ impl egui::util::cache::ComputerMut<(&CodeTheme, &str, &str), LayoutJob> for Hig
 
 /// Memoized Code highlighting
 pub fn highlight(ctx: &egui::Context, theme: &CodeTheme, code: &str, language: &str) -> LayoutJob {
-    type HighlightCache = egui::util::cache::FrameCache<LayoutJob, Highlighter>;
+    type HighlightCache = egui::cache::FrameCache<LayoutJob, Highlighter>;
 
     ctx.memory_mut(|m| {
         let highlight_cache = m.caches.cache::<HighlightCache>();
-        highlight_cache.get((theme, code, language))
+        highlight_cache.get((theme, code, language)).to_owned()
     })
 }
 
@@ -121,14 +121,14 @@ impl CodeTheme {
     }
 
     pub fn from_memory(ctx: &egui::Context) -> Self {
-        if ctx.style().visuals.dark_mode {
+        if ctx.style_of(ctx.theme()).visuals.dark_mode {
             ctx.data(|d| {
-                d.get_temp(egui::Id::new("dark"))
+                d.get_temp(egui::Id::unique("dark"))
                     .unwrap_or_else(CodeTheme::dark)
             })
         } else {
             ctx.data(|d| {
-                d.get_temp(egui::Id::new("light"))
+                d.get_temp(egui::Id::unique("light"))
                     .unwrap_or_else(CodeTheme::light)
             })
         }
@@ -136,9 +136,9 @@ impl CodeTheme {
 
     pub fn store_in_memory(self, ctx: &egui::Context) {
         if self.dark_mode {
-            ctx.data_mut(|d| d.insert_temp(egui::Id::new("dark"), self));
+            ctx.data_mut(|d| d.insert_temp(egui::Id::unique("dark"), self));
         } else {
-            ctx.data_mut(|d| d.insert_temp(egui::Id::new("light"), self));
+            ctx.data_mut(|d| d.insert_temp(egui::Id::unique("light"), self));
         }
     }
 }
@@ -248,11 +248,11 @@ impl Highlighter {
     }
 }
 
-fn as_byte_range(whole: &str, range: &str) -> std::ops::Range<usize> {
+fn as_byte_range(whole: &str, range: &str) -> egui::text::ByteRange {
     let whole_start = whole.as_ptr() as usize;
     let range_start = range.as_ptr() as usize;
     assert!(whole_start <= range_start);
     assert!(range_start + range.len() <= whole_start + whole.len());
     let offset = range_start - whole_start;
-    offset..(offset + range.len())
+    egui::text::ByteIndex(offset)..egui::text::ByteIndex(offset + range.len())
 }

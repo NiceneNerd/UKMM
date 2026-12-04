@@ -10,14 +10,14 @@ use font_loader::system_fonts::FontPropertyBuilder;
 use include_flate::flate;
 pub use paths::PathNode;
 
-flate!(static NOTOSANS_REG: [u8] from "fonts/NotoSans-Regular.ttf");
-flate!(static NOTOSANS_BOLD: [u8] from "fonts/NotoSans-Bold.ttf");
 flate!(static NOTOSANSJP_REG: [u8] from "fonts/NotoSansJP-Regular.ttf");
 flate!(static NOTOSANSJP_BOLD: [u8] from "fonts/NotoSansJP-Bold.ttf");
 flate!(static NOTOSANSKR_REG: [u8] from "fonts/NotoSansKR-Regular.ttf");
 flate!(static NOTOSANSKR_BOLD: [u8] from "fonts/NotoSansKR-Bold.ttf");
 flate!(static NOTOSANSSC_REG: [u8] from "fonts/NotoSansSC-Regular.ttf");
 flate!(static NOTOSANSSC_BOLD: [u8] from "fonts/NotoSansSC-Bold.ttf");
+flate!(static NOTOSANSAR: [u8] from "fonts/NotoSansArabic-Regular.ttf");
+flate!(static NOTOSANSAR_BOLD: [u8] from "fonts/NotoSansArabic-Bold.ttf");
 
 pub fn load_fonts(context: &egui::Context) {
     let mut fonts = egui::FontDefinitions::default();
@@ -67,14 +67,6 @@ pub fn load_fonts(context: &egui::Context) {
         );
     }
     fonts.font_data.insert(
-        "Noto".to_owned(),
-        std::sync::Arc::new(egui::FontData::from_static(&NOTOSANS_REG))
-    );
-    fonts.font_data.insert(
-        "NotoBold".to_owned(),
-        std::sync::Arc::new(egui::FontData::from_static(&NOTOSANS_BOLD))
-    );
-    fonts.font_data.insert(
         "NotoJP".to_owned(),
         std::sync::Arc::new(egui::FontData::from_static(&NOTOSANSJP_REG))
     );
@@ -98,10 +90,18 @@ pub fn load_fonts(context: &egui::Context) {
         "NotoSCBold".to_owned(),
         std::sync::Arc::new(egui::FontData::from_static(&NOTOSANSSC_BOLD))
     );
+    fonts.font_data.insert(
+        "NotoAR".to_owned(),
+        std::sync::Arc::new(egui::FontData::from_static(&NOTOSANSAR))
+    );
+    fonts.font_data.insert(
+        "NotoARBold".to_owned(),
+        std::sync::Arc::new(egui::FontData::from_static(&NOTOSANSAR_BOLD))
+    );
     if let Some(family) = fonts
         .families
         .get_mut(&egui::FontFamily::Proportional) {
-        ["NotoSC", "NotoKR", "NotoJP", "Noto", "System"].iter().for_each(|s| {
+        ["NotoAR", "NotoSC", "NotoKR", "NotoJP", "System"].iter().for_each(|s| {
             family.insert(0, s.to_string());
         });
     }
@@ -111,10 +111,10 @@ pub fn load_fonts(context: &egui::Context) {
             egui::FontFamily::Name("Bold".into()),
             vec![
                 "Bold".to_owned(),
-                "NotoBold".to_owned(),
                 "NotoJPBold".to_owned(),
                 "NotoKRBold".to_owned(),
                 "NotoSCBold".to_owned(),
+                "NotoARBold".to_owned(),
             ]
         );
     context.set_fonts(fonts);

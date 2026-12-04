@@ -45,9 +45,9 @@ unrar = { workspace = true }
 zip = { workspace = true, default-features = false, features = ["deflate"] }
 
 astrolabe = "0.5.4"
-egui_commonmark = { version = "0.22.0", features = ["svg"] }
-egui-notify = "0.21.0"
-egui_logger = "0.9.3"
+egui_commonmark = { version = "0.26.0", features = ["svg"] }
+egui-notify = "0.24.0"
+egui_logger = "0.13.1"
 http_req = { version = "0.14.6", default-features = false, features = ["native-tls"] }
 image = { version = "0.25.10", features = ["jpeg", "png"] }
 mimalloc = { version = "0.1.52", default-features = false }
@@ -63,6 +63,7 @@ uk-reader = { path = "crates/uk-reader" }
 uk-ui = { path = "crates/uk-ui" }
 uk-util = { path = "crates/uk-util" }
 xflags = "0.3.2"
+arboard = "3.7.0"
 
 [build-dependencies]
 astrolabe = "0.5.4"
@@ -94,7 +95,7 @@ anyhow = "1.0.103"
 anyhow_ext = "0.2.1"
 dashmap = "7.0.0-rc2"
 dirs2 = "3.0.1"
-eframe = { version = "0.33.3", default-features = false }
+eframe = { version = "0.37.0", default-features = false }
 flume = "0.12.0"
 fs-err = "3.3.1"
 glob = "0.3.3"

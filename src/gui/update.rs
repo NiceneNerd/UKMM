@@ -4,11 +4,7 @@ use uk_localization::string_ext::LocString;
 use super::*;
 
 impl App {
-    pub(super) fn handle_update(
-        &mut self,
-        ctx: &egui::Context,
-        _frame: &mut eframe::Frame,
-    ) {
+    pub(super) fn handle_update(&mut self, ctx: &egui::Context) {
         if let Ok(msg) = self.channel.1.try_recv() {
             match msg {
                 Message::Noop => self.busy.set(false),
@@ -23,7 +19,7 @@ impl App {
                     self.do_update(Message::RefreshModsDisplay);
                     self.do_update(Message::ReloadProfiles);
                     ctx.data_mut(|d| {
-                        d.remove::<Arc<Mutex<egui_commonmark::CommonMarkCache>>>(Id::new(
+                        d.remove::<Arc<Mutex<egui_commonmark::CommonMarkCache>>>(Id::unique(
                             "md_cache",
                         ))
                     });
@@ -253,7 +249,7 @@ impl App {
                 Message::SetTheme(theme) => {
                     theme.set_theme(ctx);
                     self.theme = theme;
-                    self.dock_style = visuals::style_dock(&ctx.style());
+                    self.dock_style = visuals::style_dock(&ctx.style_of(ctx.theme()));
                 }
                 Message::SetLanguage(lang) => {
                     LOCALIZATION.write().update_language(&lang);
