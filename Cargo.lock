@@ -1058,6 +1058,7 @@ dependencies = [
 [[package]]
 name = "botw-utils"
 version = "0.6.0"
+source = "git+https://github.com/NiceneNerd/botw-utils-rust.git?rev=8a136c0c1ce1cdd33ed137041f5a41fe5696e24b#8a136c0c1ce1cdd33ed137041f5a41fe5696e24b"
 dependencies = [
  "serde_json",
  "twox-hash",

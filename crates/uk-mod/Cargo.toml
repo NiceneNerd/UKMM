@@ -29,7 +29,7 @@ typetag = { workspace = true }
 zip = { workspace = true, default-features = false, features = ["deflate-flate2-zlib-rs"] }
 zstd = { workspace = true }
 
-botw-utils = { path = "/home/nn/git/botw-utils-rust" }
+botw-utils = { git = "https://github.com/NiceneNerd/botw-utils-rust.git", rev = "8a136c0c1ce1cdd33ed137041f5a41fe5696e24b" }
 configparser = "3.0.1"
 enum_dispatch = "0.3.8"
 mmap-rs = "0.7.0"
