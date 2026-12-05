@@ -1356,6 +1356,24 @@ fn the_settings_panel_renders_and_gates_its_actions(cx: &mut TestAppContext) {
         assert_eq!(window.find("settings-reset").disabled(), Some(true));
         assert!(window.try_find("settings-unsaved").is_none());
 
+        // Boolean settings are switches, not toggle buttons: clicking the
+        // control changes its checked value and the draft becomes dirty. The
+        // lower rows are below the default viewport, so scroll before clicking.
+        window.scroll(
+            "settings-content",
+            gpui_kit::ScrollDelta::Pixels(gpui_kit::point(gpui_kit::px(0.), gpui_kit::px(-400.))),
+            cx,
+        );
+        window.render_frame(cx);
+        let initial = window.find("settings-system-7z-toggle").checked();
+        window.click("settings-system-7z-toggle", cx);
+        window.render_frame(cx);
+        assert_eq!(
+            window.find("settings-system-7z-toggle").checked(),
+            initial.map(|checked| !checked)
+        );
+        assert!(window.try_find("settings-unsaved").is_some());
+
         // The Wii U page shows its config card, dump status, and dump rows.
         window.click("settings-nav-wiiu", cx);
         window.render_frame(cx);
@@ -1369,6 +1387,7 @@ fn the_settings_panel_renders_and_gates_its_actions(cx: &mut TestAppContext) {
         );
         assert!(window.try_find(("settings-dump-status", 0usize)).is_some());
         assert!(window.try_find("settings-deploy-rules").is_some());
+        assert!(window.try_find("settings-deploy-rules-toggle").is_some());
 
         // The Switch page replaces it.
         window.click("settings-nav-nx", cx);

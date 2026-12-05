@@ -19,6 +19,7 @@ use gpui_kit::{
         input::{Input, InputEvent, InputState},
         popover::Popover,
         slider::{Slider, SliderEvent, SliderState, SliderValue},
+        switch::Switch,
         theme::Theme,
     },
     div,
@@ -997,12 +998,12 @@ impl SettingsUi {
                             ui,
                             system_7z.clone(),
                             Some(system_7z_desc.clone()),
-                            Button::new("settings-system-7z-toggle")
-                                .label(system_7z)
-                                .selected(self.draft.system_7z)
+                            Switch::new("settings-system-7z-toggle")
+                                .checked(self.draft.system_7z)
                                 .tooltip(system_7z_desc)
-                                .on_click(settings_click(&panel, move |this, cx| {
-                                    this.draft.system_7z = !this.draft.system_7z;
+                                .accessibility_label(system_7z)
+                                .on_change(settings_change(&panel, |this, checked, cx| {
+                                    this.draft.system_7z = checked;
                                     cx.notify();
                                 })),
                         ),
@@ -1018,12 +1019,12 @@ impl SettingsUi {
                             ui,
                             changelog.clone(),
                             Some(changelog_desc.clone()),
-                            Button::new("settings-show-changelog-toggle")
-                                .label(changelog)
-                                .selected(self.draft.show_changelog)
+                            Switch::new("settings-show-changelog-toggle")
+                                .checked(self.draft.show_changelog)
                                 .tooltip(changelog_desc)
-                                .on_click(settings_click(&panel, move |this, cx| {
-                                    this.draft.show_changelog = !this.draft.show_changelog;
+                                .accessibility_label(changelog)
+                                .on_change(settings_change(&panel, |this, checked, cx| {
+                                    this.draft.show_changelog = checked;
                                     cx.notify();
                                 })),
                         ),
@@ -1532,14 +1533,17 @@ impl SettingsUi {
                                     ui,
                                     auto.clone(),
                                     Some(auto_desc.clone()),
-                                    Button::new(("settings-deploy-auto-toggle", platform_index))
-                                        .label(auto.clone())
-                                        .selected(config.deploy_config.auto)
+                                    Switch::new(("settings-deploy-auto-toggle", platform_index))
+                                        .checked(config.deploy_config.auto)
                                         .tooltip(auto_desc.clone())
-                                        .on_click(settings_click(&panel, move |this, cx| {
-                                            let config = this.draft.platform_draft_mut(platform);
-                                            config.deploy_config.auto = !config.deploy_config.auto;
-                                            cx.notify();
+                                        .accessibility_label(auto.clone())
+                                        .on_change(settings_change(&panel, {
+                                            move |this, checked, cx| {
+                                                let config =
+                                                    this.draft.platform_draft_mut(platform);
+                                                config.deploy_config.auto = checked;
+                                                cx.notify();
+                                            }
                                         })),
                                 ),
                             ),
@@ -1555,17 +1559,19 @@ impl SettingsUi {
                                         ui,
                                         rules.clone(),
                                         Some(rules_desc.clone()),
-                                        Button::new("settings-deploy-rules-toggle")
-                                            .label(rules.clone())
-                                            .selected(config.deploy_config.cemu_rules)
+                                        Switch::new("settings-deploy-rules-toggle")
+                                            .checked(config.deploy_config.cemu_rules)
                                             .tooltip(rules_desc.clone())
-                                            .on_click(settings_click(&panel, move |this, cx| {
-                                                let config =
-                                                    this.draft.platform_draft_mut(platform);
-                                                config.deploy_config.cemu_rules =
-                                                    !config.deploy_config.cemu_rules;
-                                                cx.notify();
-                                            })),
+                                            .accessibility_label(rules.clone())
+                                            .on_change(settings_change(
+                                                &panel,
+                                                move |this, checked, cx| {
+                                                    let config =
+                                                        this.draft.platform_draft_mut(platform);
+                                                    config.deploy_config.cemu_rules = checked;
+                                                    cx.notify();
+                                                },
+                                            )),
                                     ),
                                 ),
                         )
@@ -1767,6 +1773,23 @@ impl Render for SettingsUi {
                             })),
                     ),
             )
+    }
+}
+
+/// Builds a switch-change handler that updates the Settings entity.
+fn settings_change<F>(
+    panel: &Entity<SettingsUi>,
+    action: F,
+) -> impl Fn(&bool, &mut Window, &mut gpui_kit::App) + 'static
+where
+    F: Fn(&mut SettingsUi, bool, &mut Context<SettingsUi>) + 'static,
+{
+    let panel = panel.clone();
+    move |checked, window, cx| {
+        if window.has_active_dialog(cx) {
+            return;
+        }
+        panel.update(cx, |settings, cx| action(settings, *checked, cx))
     }
 }
 
