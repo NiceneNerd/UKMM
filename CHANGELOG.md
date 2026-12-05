@@ -70,6 +70,9 @@ Changes from the GUI refactor branch `gui2` (not yet released):
 
 **Fixed**
 
+- Converting a BNP now inflates every SARC in it with the base game's files,
+  not just the ones listed in `logs/packs.json`. BNPs that leave a SARC out of
+  the pack log kept a stripped pack, which could leave the game broken.
 - Disabling an option in a mod no longer leaves the option's files in the
   deploy output. The files are removed the next time the changes are applied,
   without needing a full re-merge.
