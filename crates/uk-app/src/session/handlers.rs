@@ -427,12 +427,24 @@ impl State {
     /// Sets the enabled options of a mod. Saved immediately.
     fn set_options(&mut self, id: ModId, picks: Vec<ModOption>) -> Result<()> {
         let core = Arc::clone(&self.core);
-        let manifest = core.with_mod_manager(|manager| -> Result<Arc<Manifest>> {
+        // Stage the old manifest too: files that leave the enabled-option set
+        // are orphans for the next limited merge. Without it, only the new
+        // files are copied and the disabled option's files stay deployed.
+        let (old_manifest, manifest) = core.with_mod_manager(|manager| -> Result<_> {
+            let old_manifest = manager
+                .get_mod(id.0)
+                .map(|m| m.manifest())
+                .transpose()
+                .context("Failed to read the mod's current option manifest")?
+                .unwrap_or_default();
             let manifest = manager.set_enabled_options(id.0, picks)?;
             manager.save()?;
-            Ok(manifest)
+            Ok((old_manifest, manifest))
         })?;
-        self.dirty_current_mut().extend(&manifest);
+        let mut dirty = Manifest::default();
+        dirty.extend(&old_manifest);
+        dirty.extend(&manifest);
+        self.dirty_current_mut().extend(&dirty);
         self.refresh_mods();
         self.emit_pending();
         Ok(())

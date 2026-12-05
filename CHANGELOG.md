@@ -70,6 +70,9 @@ Changes from the GUI refactor branch `gui2` (not yet released):
 
 **Fixed**
 
+- Disabling an option in a mod no longer leaves the option's files in the
+  deploy output. The files are removed the next time the changes are applied,
+  without needing a full re-merge.
 - Deploying no longer discards the pending staged files from the Pending
   Changes tracking (deploy only copies the merged output; it does not merge).
 - Interactive CLI `uninstall` no longer applied an empty change set (the mod

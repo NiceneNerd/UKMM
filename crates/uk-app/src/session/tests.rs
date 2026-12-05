@@ -9,9 +9,13 @@ use std::{
 };
 
 use uk_content::prelude::Endian;
-use uk_manager::{core::Manager, settings::Settings};
+use uk_manager::{
+    core::Manager,
+    settings::{DeployConfig, DeployLayout, DeployMethod, PlatformSettings, Settings},
+};
 use uk_mod::{
     ExclusiveOptionGroup, Manifest, Meta, ModOption, ModOptionGroup, ModPlatform, OptionGroup,
+    pack::ModPacker,
 };
 
 use crate::{
@@ -147,6 +151,84 @@ fn temp_session() -> (tempfile::TempDir, Session) {
 }
 
 // ----------------------------------------------------------------- helpers
+
+/// Creates a session with a tiny Wii U dump and a mod with two exclusive
+/// options, each providing a different vanilla resource.
+fn option_session(dir: &tempfile::TempDir) -> (PathBuf, PathBuf, Session) {
+    let content = crate::testkit::fake_dump(dir.path());
+    let dump = Arc::new(
+        uk_reader::ResourceReader::from_unpacked_dirs(
+            Some(&content),
+            None::<&Path>,
+            None::<&Path>,
+            Endian::Big,
+        )
+        .unwrap(),
+    );
+
+    let source = dir.path().join("option-mod-src");
+    let base = source.join("content/base.txt");
+    std::fs::create_dir_all(base.parent().unwrap()).unwrap();
+    std::fs::write(&base, b"base").unwrap();
+    for (name, byte) in [("a", 0xA0_u8), ("b", 0xB0_u8)] {
+        let file = source
+            .join("options")
+            .join(name)
+            .join("content/Map/MainField/A-1")
+            .join(if name == "a" {
+                "A-1.00_Clustering.blwp"
+            } else {
+                "A-1.01_Clustering.blwp"
+            });
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(file, [byte; 20]).unwrap();
+    }
+    let options = ["a", "b"].map(|name| {
+        ModOption {
+            name: name.to_uppercase().into(),
+            description: Default::default(),
+            path: name.into(),
+            requires: vec![],
+        }
+    });
+    let mut meta = Meta::blank(ModPlatform::Specific(Endian::Big));
+    meta.name = "Option Mod".into();
+    meta.options = vec![OptionGroup::Exclusive(ExclusiveOptionGroup {
+        name: "Choice".into(),
+        description: Default::default(),
+        required: true,
+        default: Some(options[0].path.clone()),
+        options: options.to_vec(),
+    })];
+    let mod_zip = dir.path().join("option-mod.zip");
+    ModPacker::new(&source, &mod_zip, Some(meta), vec![dump.clone()])
+        .unwrap()
+        .pack()
+        .unwrap();
+
+    let output = dir.path().join("deploy");
+    let settings = Settings::load_from(&dir.path().join("config").join("settings.yml"));
+    {
+        let mut settings = settings.write();
+        settings.wiiu_config = Some(PlatformSettings {
+            language: uk_content::constants::Language::USen,
+            profile: "Default".into(),
+            dump,
+            deploy_config: Some(DeployConfig {
+                output: output.clone(),
+                method: DeployMethod::Copy,
+                auto: true,
+                cemu_rules: false,
+                executable: None,
+                layout: DeployLayout::WithoutName,
+            }),
+        });
+        settings.save().unwrap();
+    }
+    let core = Manager::init_with(settings).unwrap();
+    let session = Session::open(Arc::new(core)).unwrap();
+    (mod_zip, output, session)
+}
 
 /// Dispatches a command and collects the events up to its `JobDone`.
 fn run(
@@ -477,6 +559,83 @@ fn options_prompt_gates_required_groups() {
     let (_, result) = run(&session, &rx, Command::Install(candidate));
     result.expect("install succeeds");
     assert_eq!(snapshot(&session).entries.len(), 1);
+}
+
+#[test]
+fn changing_options_deletes_the_previous_options_files() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mod_zip, output, session) = option_session(&dir);
+    let rx = session.subscribe();
+
+    let (events, result) = run(&session, &rx, Command::Open {
+        path: mod_zip,
+        meta: None,
+    });
+    result.expect("open succeeds");
+    let prompt = inspections(&events)
+        .iter()
+        .find_map(|inspection| {
+            match inspection {
+                Inspection::NeedsOptions(prompt) => Some(prompt.clone()),
+                _ => None,
+            }
+        })
+        .expect("NeedsOptions inspection");
+    let old_pick = prompt.groups()[0].options()[0].clone();
+    let new_pick = prompt.groups()[0].options()[1].clone();
+    let candidate = prompt
+        .resolve(vec![old_pick])
+        .expect("required group is met");
+    let (events, result) = run(&session, &rx, Command::Install(candidate));
+    result.expect("install succeeds");
+    let id = events
+        .iter()
+        .find_map(|event| {
+            match event {
+                Event::Installed { id } => Some(*id),
+                _ => None,
+            }
+        })
+        .expect("Installed event");
+
+    let (_, result) = run(&session, &rx, Command::Apply);
+    result.expect("apply succeeds");
+    let old_file = output.join("content/Map/MainField/A-1/A-1.00_Clustering.blwp");
+    let new_file = output.join("content/Map/MainField/A-1/A-1.01_Clustering.blwp");
+    assert!(
+        old_file.exists(),
+        "the first option's file was not deployed"
+    );
+
+    // The option change stages both manifests: the new files need copying, and
+    // files produced only by the old option need to become orphans. Without the
+    // old manifest, the limited merge never sees them.
+    let (_, result) = run(&session, &rx, Command::SetOptions {
+        id,
+        picks: vec![new_pick],
+    });
+    result.expect("set options succeeds");
+    let pending = &snapshot(&session).pending.manifest;
+    assert!(
+        pending
+            .content_files
+            .contains("Map/MainField/A-1/A-1.00_Clustering.blwp"),
+        "staged pending is missing the old option's file: {pending:?}"
+    );
+    assert!(
+        pending
+            .content_files
+            .contains("Map/MainField/A-1/A-1.01_Clustering.blwp"),
+        "staged pending is missing the new option's file: {pending:?}"
+    );
+
+    let (_, result) = run(&session, &rx, Command::Apply);
+    result.expect("apply succeeds");
+    assert!(
+        !old_file.exists(),
+        "the disabled option's file is still deployed"
+    );
+    assert!(new_file.exists(), "the new option's file was not deployed");
 }
 
 #[test]
