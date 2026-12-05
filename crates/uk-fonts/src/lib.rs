@@ -21,6 +21,8 @@ flate!(pub static NOTO_SANS_KR_REGULAR: [u8] from "fonts/NotoSansKR-Regular.ttf"
 flate!(pub static NOTO_SANS_KR_BOLD: [u8] from "fonts/NotoSansKR-Bold.ttf");
 flate!(pub static NOTO_SANS_SC_REGULAR: [u8] from "fonts/NotoSansSC-Regular.ttf");
 flate!(pub static NOTO_SANS_SC_BOLD: [u8] from "fonts/NotoSansSC-Bold.ttf");
+flate!(pub static NOTO_SANS_ARABIC_REGULAR: [u8] from "fonts/NotoSansArabic-Regular.ttf");
+flate!(pub static NOTO_SANS_ARABIC_BOLD: [u8] from "fonts/NotoSansArabic-Bold.ttf");
 
 /// Every bundled face, in the order the frontends register them.
 ///
@@ -35,6 +37,8 @@ pub fn faces() -> Vec<Cow<'static, [u8]>> {
         Cow::Borrowed(NOTO_SANS_KR_BOLD.as_slice()),
         Cow::Borrowed(NOTO_SANS_SC_REGULAR.as_slice()),
         Cow::Borrowed(NOTO_SANS_SC_BOLD.as_slice()),
+        Cow::Borrowed(NOTO_SANS_ARABIC_REGULAR.as_slice()),
+        Cow::Borrowed(NOTO_SANS_ARABIC_BOLD.as_slice()),
     ]
 }
 
@@ -42,7 +46,7 @@ pub fn faces() -> Vec<Cow<'static, [u8]>> {
 ///
 /// GPUI resolves a fallback *chain* per family, so the frontend needs the
 /// names to build one.
-pub const FAMILY_NAMES: [&str; 8] = [
+pub const FAMILY_NAMES: [&str; 10] = [
     "Noto Sans",
     "Noto Sans",
     "Noto Sans JP",
@@ -51,4 +55,6 @@ pub const FAMILY_NAMES: [&str; 8] = [
     "Noto Sans KR",
     "Noto Sans SC",
     "Noto Sans SC",
+    "Noto Sans Arabic",
+    "Noto Sans Arabic",
 ];

@@ -20,6 +20,7 @@ product-icon = "assets/ukmm.ico"
 [features]
 default = ["gui-egui"]
 gui-egui = [
+    "dep:arboard",
     "dep:astrolabe",
     "dep:eframe",
     "dep:egui-notify",
@@ -53,6 +54,7 @@ strfmt = { workspace = true, optional = true }
 tempfile = "3.3"
 zip = { workspace = true, default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
+arboard = { version = "3.7.0", optional = true }
 astrolabe = { version = "0.5.4", optional = true }
 egui_commonmark = { version = "0.22.0", features = ["svg"], optional = true }
 egui-notify = { version = "0.21.0", optional = true }
@@ -149,7 +151,7 @@ thiserror = "2.0.18"
 typetag = "0.2.22"
 rars = { version = "0.13.2", default-features = false, features = ["cjk-names"] }
 xflags = "0.3.2"
-zip = { version = "9.0.5", default-features = false }
+zip = { version = "9.9.0", default-features = false }
 zstd = { version = "0.14.5", features = ["experimental"] }
 
 # Config for 'cargo dist'

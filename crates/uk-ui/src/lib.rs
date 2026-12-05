@@ -95,8 +95,20 @@ pub fn load_fonts(context: &egui::Context) {
             uk_fonts::NOTO_SANS_SC_BOLD.as_slice(),
         )),
     );
+    fonts.font_data.insert(
+        "NotoAR".to_owned(),
+        std::sync::Arc::new(egui::FontData::from_static(
+            uk_fonts::NOTO_SANS_ARABIC_REGULAR.as_slice(),
+        )),
+    );
+    fonts.font_data.insert(
+        "NotoARBold".to_owned(),
+        std::sync::Arc::new(egui::FontData::from_static(
+            uk_fonts::NOTO_SANS_ARABIC_BOLD.as_slice(),
+        )),
+    );
     if let Some(family) = fonts.families.get_mut(&egui::FontFamily::Proportional) {
-        ["NotoSC", "NotoKR", "NotoJP", "Noto", "System"]
+        ["NotoAR", "NotoSC", "NotoKR", "NotoJP", "Noto", "System"]
             .iter()
             .for_each(|s| {
                 family.insert(0, s.to_string());
@@ -110,6 +122,7 @@ pub fn load_fonts(context: &egui::Context) {
             "NotoJPBold".to_owned(),
             "NotoKRBold".to_owned(),
             "NotoSCBold".to_owned(),
+            "NotoARBold".to_owned(),
         ]);
     context.set_fonts(fonts);
 }

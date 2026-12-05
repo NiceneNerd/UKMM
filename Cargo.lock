@@ -10396,6 +10396,7 @@ version = "0.18.0"
 dependencies = [
  "anyhow",
  "anyhow_ext",
+ "arboard",
  "astrolabe",
  "dirs2",
  "eframe",

@@ -2,7 +2,6 @@ use std::ops::DerefMut;
 
 use uk_app::model::{Meta, ModCategory, ModPlatform, Platform};
 use uk_localization::string_ext::LocString;
-use uk_ui::egui::OutputCommand;
 use util::SmartStringWrapper;
 
 use super::*;
@@ -173,17 +172,17 @@ impl App {
                                 if ui.button("Generic_OK".localize()).clicked() {
                                     self.do_update(Message::CloseError);
                                 }
-                                let response = ui.button("Generic_Copy".localize());
-                                egui::Tooltip::for_widget(&response)
-                                    .at_pointer()
-                                    .popup
-                                    .sense(egui::Sense::click())
-                                    .show(|ui| ui.label("Generic_Copied".localize()));
                                 if ui.button("Generic_Copy".localize()).clicked() {
-                                    ui.output_mut(|o| {
-                                        o.commands
-                                            .push(OutputCommand::CopyText(format!("{:?}", err)))
-                                    });
+                                    arboard::Clipboard::new()
+                                        .map(|mut clipboard| {
+                                            clipboard
+                                                .set_text(format!("{err:?}"))
+                                                .unwrap_or_default();
+                                        })
+                                        .unwrap_or_default();
+                                    self.do_update(Message::Toast(
+                                        "Generic_Copied".localize().into(),
+                                    ));
                                 }
                                 ui.shrink_width_to_current();
                             },
@@ -510,11 +509,13 @@ impl App {
                             .on_hover_text("Changelog_Bitcoin_Copy".localize())
                             .clicked()
                         {
-                            ui.output_mut(|o| {
-                                o.commands.push(OutputCommand::CopyText(
-                                    "392YEGQ8WybkRSg4oyeLf7Pj2gQNhPcWoa".into(),
-                                ))
-                            });
+                            arboard::Clipboard::new()
+                                .map(|mut clipboard| {
+                                    clipboard
+                                        .set_text("392YEGQ8WybkRSg4oyeLf7Pj2gQNhPcWoa")
+                                        .unwrap_or_default();
+                                })
+                                .unwrap_or_default();
                             self.do_update(Message::Toast(
                                 "Changelog_Bitcoin_Copied".localize().into(),
                             ));
