@@ -70,6 +70,8 @@ Changes from the GUI refactor branch `gui2` (not yet released):
 
 **Fixed**
 
+- Adding a mod to another profile now keeps the mod's options and whether it
+  is enabled. Adding a mod the profile already has is no longer an error.
 - Converting a BNP now inflates every SARC in it with the base game's files,
   not just the ones listed in `logs/packs.json`. BNPs that leave a SARC out of
   the pack log kept a stripped pack, which could leave the game broken.

@@ -567,14 +567,12 @@ impl State {
         let mut dirty = Manifest::default();
         core.with_mod_manager(|manager| -> Result<()> {
             for id in &ids {
-                let mod_ = self
-                    .mods
-                    .iter()
-                    .find(|m| m.hash() == id.0)
-                    .cloned()
-                    .with_context(|| format!("Mod {} is not installed", id.0))?;
-                let added = manager.add(&mod_.path, Some(&name.as_str().into()))?;
-                if let Ok(manifest) = added.manifest() {
+                // The mod is copied as it is: its options and whether it is
+                // enabled come along, and a mod the profile already has is
+                // left alone.
+                if let Some((_, manifest)) =
+                    manager.copy_to_profile(id.0, Some(&name.as_str().into()))?
+                {
                     dirty.extend(&manifest);
                 }
             }

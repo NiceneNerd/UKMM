@@ -581,6 +581,72 @@ impl Manager {
         }
     }
 
+    /// Copies a mod into another profile, keeping its options and whether it
+    /// is enabled. The mod file is shared, so nothing is copied on disk.
+    ///
+    /// Returns the copied mod and its manifest, or `None` when the profile
+    /// already has that exact mod.
+    pub fn copy_to_profile(
+        &self,
+        hash: usize,
+        profile: Option<&String>,
+    ) -> Result<Option<(Mod, Arc<Manifest>)>> {
+        let source = self
+            .profile()
+            .mods()
+            .get(&hash)
+            .cloned()
+            .context("The mod is not installed in this profile")?;
+        let profile_name = profile.unwrap_or(&self.current_profile);
+        let profile_data = self.get_profile(profile);
+        let mut mods = profile_data.mods_mut();
+        let mut load_order = profile_data.load_order_mut();
+        if mods.contains_key(&hash) {
+            log::info!(
+                "Mod {} is already in profile {}",
+                source.meta.name,
+                profile_name.as_str()
+            );
+            return Ok(None);
+        }
+        // Another mod with the same name is in the way. Installing the mod
+        // would replace it when this one is newer, so do the same here.
+        let old_hash = mods
+            .iter()
+            .find(|(_, mod_)| mod_.meta.name == source.meta.name)
+            .map(|(hash, _)| *hash);
+        if let Some(old_hash) = old_hash {
+            let old_version = mods
+                .get(&old_hash)
+                .map(|mod_| mod_.meta.version.as_str())
+                .unwrap_or_default();
+            let newer = Version::parse(source.meta.version.as_str())
+                .and_then(|new| Version::parse(old_version).map(|old| new > old))
+                .map_err(|e| anyhow_ext::anyhow!("{e}"))
+                .context("Bad version strings")?;
+            if !newer {
+                anyhow_ext::bail!("Mod \"{}\" already installed", source.meta.name);
+            }
+            log::info!(
+                "Replacing mod {} in profile {} with version {}",
+                source.meta.name,
+                profile_name.as_str(),
+                source.meta.version
+            );
+            mods.remove(&old_hash);
+            load_order.retain(|hash| *hash != old_hash);
+        }
+        let manifest = source.manifest()?;
+        mods.insert(hash, source.clone());
+        load_order.push(hash);
+        log::info!(
+            "Copied mod {} to profile {}",
+            source.meta.name,
+            profile_name.as_str()
+        );
+        Ok(Some((source, manifest)))
+    }
+
     pub fn replace(&self, mut mod_: Mod, old_hash: usize) -> Result<Mod> {
         let profile_data = self.profile();
         let old_mod = profile_data

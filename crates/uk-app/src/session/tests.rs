@@ -769,6 +769,114 @@ fn add_to_profile_saves_the_target_profile() {
 }
 
 #[test]
+fn adding_a_mod_to_another_profile_keeps_its_options() {
+    let (dir, session) = temp_session();
+    let rx = session.subscribe();
+    let other = ProfileName::parse("Other").unwrap();
+    let path = Fixture::new("Test Mod")
+        .with_required_option("group", "a")
+        .with_file("content/a.txt")
+        .write(dir.path(), "mod.zip");
+
+    let (events, result) = run(&session, &rx, Command::Open {
+        path: path.clone(),
+        meta: None,
+    });
+    result.expect("open succeeds");
+    let prompt = inspections(&events)
+        .iter()
+        .find_map(|inspection| {
+            match inspection {
+                Inspection::NeedsOptions(prompt) => Some(prompt.clone()),
+                _ => None,
+            }
+        })
+        .expect("NeedsOptions inspection");
+    let pick = prompt.groups()[0].options()[0].clone();
+    let candidate = prompt
+        .resolve(vec![pick.clone()])
+        .expect("required group is met");
+    let (events, result) = run(&session, &rx, Command::Install(candidate));
+    result.expect("install succeeds");
+    let id = events
+        .iter()
+        .find_map(|event| {
+            match event {
+                Event::Installed { id } => Some(*id),
+                _ => None,
+            }
+        })
+        .expect("Installed event");
+
+    let (_, result) = run(&session, &rx, Command::CreateProfile(other.clone()));
+    result.expect("create profile succeeds");
+    let (_, result) = run(
+        &session,
+        &rx,
+        Command::SwitchProfile(ProfileName::parse("Default").unwrap()),
+    );
+    result.expect("switch succeeds");
+    let (_, result) = run(&session, &rx, Command::AddToProfile {
+        ids:     vec![id],
+        profile: other.clone(),
+    });
+    result.expect("add to profile succeeds");
+
+    // The other profile has the mod with the same options picked.
+    let (_, result) = run(&session, &rx, Command::SwitchProfile(other.clone()));
+    result.expect("switch succeeds");
+    let entries = &snapshot(&session).entries;
+    assert_eq!(entries.len(), 1);
+    assert_eq!(entries[0].id, id);
+    assert_eq!(entries[0].options, vec![pick]);
+}
+
+#[test]
+fn adding_a_mod_to_another_profile_keeps_its_state() {
+    let (dir, session) = temp_session();
+    let rx = session.subscribe();
+    let other = ProfileName::parse("Other").unwrap();
+    let path = Fixture::new("Test Mod")
+        .with_file("content/a.txt")
+        .write(dir.path(), "mod.zip");
+    let id = install(&session, &rx, &path);
+
+    // The mod is disabled here, so it is disabled in the other profile too.
+    let (_, result) = run(&session, &rx, Command::SetEnabled {
+        ids:     vec![id],
+        enabled: false,
+    });
+    result.expect("disable succeeds");
+
+    let (_, result) = run(&session, &rx, Command::CreateProfile(other.clone()));
+    result.expect("create profile succeeds");
+    let (_, result) = run(
+        &session,
+        &rx,
+        Command::SwitchProfile(ProfileName::parse("Default").unwrap()),
+    );
+    result.expect("switch succeeds");
+    let (_, result) = run(&session, &rx, Command::AddToProfile {
+        ids:     vec![id],
+        profile: other.clone(),
+    });
+    result.expect("add to profile succeeds");
+    // Adding it again is not an error.
+    let (_, result) = run(&session, &rx, Command::AddToProfile {
+        ids:     vec![id],
+        profile: other.clone(),
+    });
+    result.expect("add to profile succeeds");
+
+    let (_, result) = run(&session, &rx, Command::SwitchProfile(other.clone()));
+    result.expect("switch succeeds");
+    let entries = &snapshot(&session).entries;
+    assert_eq!(entries.len(), 1);
+    assert_eq!(entries[0].id, id);
+    assert!(!entries[0].enabled, "the mod should still be disabled");
+}
+
+#[test]
 fn update_from_path_saves_the_profile() {
     let (dir, session) = temp_session();
     let rx = session.subscribe();
