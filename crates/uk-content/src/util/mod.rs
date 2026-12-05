@@ -276,12 +276,7 @@ impl ParameterExt for Parameter {
             Self::String64(s) => Ok(s.as_str().into()),
             Self::String256(s) => Ok(s.as_str().into()),
             Self::StringRef(s) => Ok(s.as_str().into()),
-            _ => {
-                Err(roead::Error::TypeError(
-                    format!("{self:#?}").into(),
-                    "a string",
-                ))
-            }
+            _ => Err(roead::Error::TypeError("non-string parameter", "a string")),
         }
     }
 }

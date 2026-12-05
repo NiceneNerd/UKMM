@@ -113,7 +113,8 @@ impl BnpConverter {
         let diff = Byml::from_text(fs::read_to_string(maps_path)?)
             .context("Could not parse maps log")?
             .into_map()?;
-        diff.into_par_iter()
+        diff.into_iter()
+            .par_bridge()
             .map(|(hash, _)| -> Result<()> {
                 let (section, load_type) = hash.split_once('_').ok_or(anyhow!("Bad map diff"))?;
                 let canon = format!("Map/MainField/{section}/{section}_{load_type}.smubin");
@@ -162,7 +163,8 @@ impl BnpConverter {
         Byml::from_text(fs::read_to_string(maps_path)?)
             .context("Could not parse maps log")?
             .into_map()?
-            .into_par_iter()
+            .into_iter()
+            .par_bridge()
             .map(|(section, diff)| -> Result<()> {
                 let square = section.split_once('_').ok_or(anyhow!("Bad map diff"))?.0;
                 let canon = format!("Map/MainField/{square}/{section}.smubin");

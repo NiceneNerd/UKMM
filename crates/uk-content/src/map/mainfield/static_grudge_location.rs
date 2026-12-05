@@ -72,10 +72,10 @@ impl From<StaticGrudgeLocation> for Byml {
                     .translate
                     .iter()
                     .map(|(k, v)| (k.to_string().into(), Byml::Float(*v)))
-                    .collect::<HashMap<String, Byml>>(),
+                    .collect(),
             ),
         );
-        Byml::Map(map)
+        Byml::Map(map.into_iter().collect())
     }
 }
 

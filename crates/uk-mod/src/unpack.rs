@@ -316,7 +316,7 @@ impl ModReader {
 
     fn open_unzipped(path: PathBuf, options: Vec<ModOption>) -> Result<Self> {
         let meta: Meta =
-            serde_yaml::from_str(&fs::read_to_string(path.join("meta.yml")).map_err(|e| {
+            uk_util::yaml::from_str(&fs::read_to_string(path.join("meta.yml")).map_err(|e| {
                 if e.kind() == std::io::ErrorKind::NotFound {
                     anyhow_ext::Error::from(OpenError::MissingMeta)
                 } else {
@@ -324,10 +324,10 @@ impl ModReader {
                 }
             })?)?;
         let mut manifest: Manifest =
-            serde_yaml::from_str(&fs::read_to_string(path.join("manifest.yml"))?)?;
+            uk_util::yaml::from_str(&fs::read_to_string(path.join("manifest.yml"))?)?;
         for option in &options {
             let opt_manifest: Manifest =
-                serde_yaml::from_str(&fs::read_to_string(path.join(option.manifest_path()))?)?;
+                uk_util::yaml::from_str(&fs::read_to_string(path.join(option.manifest_path()))?)?;
             manifest.content_files.extend(opt_manifest.content_files);
             manifest.aoc_files.extend(opt_manifest.aoc_files);
         }
@@ -360,7 +360,8 @@ impl ModReader {
             if read != size {
                 bail!("Failed to read meta file from mod {}", path.display());
             }
-            serde_yaml::from_slice(&buffer[..read]).context("Failed to parse meta file from mod")?
+            uk_util::yaml::from_slice(&buffer[..read])
+                .context("Failed to parse meta file from mod")?
         };
         let mut manifest = {
             let manifest = zip
@@ -373,7 +374,7 @@ impl ModReader {
             if read != size {
                 bail!("Failed to read manifest file from mod")
             }
-            serde_yaml::from_str::<Manifest>(std::str::from_utf8(&buffer[..read])?)
+            uk_util::yaml::from_str::<Manifest>(std::str::from_utf8(&buffer[..read])?)
                 .context("Failed to parse manifest file")?
         };
         for opt in &options {
@@ -388,7 +389,7 @@ impl ModReader {
                 bail!("Failed to read option manifest file from mod")
             }
             let opt_manifest =
-                serde_yaml::from_str::<Manifest>(std::str::from_utf8(&buffer[..read])?)
+                uk_util::yaml::from_str::<Manifest>(std::str::from_utf8(&buffer[..read])?)
                     .context("Failed to parse option manifest file")?;
             manifest.content_files.extend(opt_manifest.content_files);
             manifest.aoc_files.extend(opt_manifest.aoc_files);
@@ -496,7 +497,7 @@ impl ModUnpacker {
             lang,
             endian,
             rstb: DashMap::new(),
-            hashes: StockHashTable::new(&match endian {
+            hashes: StockHashTable::new(match endian {
                 Endian::Little => botw_utils::hashes::Platform::Switch,
                 Endian::Big => botw_utils::hashes::Platform::WiiU,
             }),
@@ -889,7 +890,7 @@ mod tests {
     #[test]
     fn unpack_mod() {
         let mod_reader = ModReader::open("test/wiiu.zip", vec![]).unwrap();
-        let dump = serde_yaml::from_str::<ResourceReader>(
+        let dump = uk_util::yaml::from_str::<ResourceReader>(
             &std::fs::read_to_string("../.vscode/dump.yml").unwrap(),
         )
         .unwrap();

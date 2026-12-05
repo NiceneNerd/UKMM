@@ -214,7 +214,7 @@ impl From<NonAutoPlacement> for Byml {
                     .scale
                     .iter()
                     .map(|(k, v)| (k.to_string().into(), Byml::Float(*v)))
-                    .collect::<HashMap<String, Byml>>(),
+                    .collect(),
             ),
         );
         map.insert(
@@ -228,10 +228,10 @@ impl From<NonAutoPlacement> for Byml {
                     .translate
                     .iter()
                     .map(|(k, v)| (k.to_string().into(), Byml::Float(*v)))
-                    .collect::<HashMap<String, Byml>>(),
+                    .collect(),
             ),
         );
-        Byml::Map(map)
+        Byml::Map(map.into_iter().collect())
     }
 }
 

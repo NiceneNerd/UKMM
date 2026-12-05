@@ -608,7 +608,7 @@ impl State {
         if !file.exists() {
             fs_err::write(
                 &file,
-                serde_yaml::to_string(&uk_manager::mods::Profile::default())?,
+                uk_util::yaml::to_string(&uk_manager::mods::Profile::default())?,
             )?;
         }
         core.with_mod_manager(|mm| mm.add_profile(profile.as_str().to_owned().into()));
@@ -641,7 +641,7 @@ impl State {
         if !profile_file.exists() {
             fs_err::write(
                 &profile_file,
-                serde_yaml::to_string(&uk_manager::mods::Profile::default())?,
+                uk_util::yaml::to_string(&uk_manager::mods::Profile::default())?,
             )?;
         }
         core.with_mod_manager(|mm| mm.add_profile(new_name.clone().into()));
@@ -838,7 +838,7 @@ impl State {
         let core = Arc::clone(&self.core);
         let yaml = core.with_mod_manager(|manager| -> Result<String> {
             let profile = manager.get_profile(Some(&name.into()));
-            serde_yaml::to_string(&*profile).context("Failed to serialize profile data")
+            uk_util::yaml::to_string(&*profile).context("Failed to serialize profile data")
         })?;
         let path = core
             .settings()

@@ -112,6 +112,6 @@ impl From<&Recipe> for Byml {
                     .into(),
             );
         }
-        hash.into()
+        Byml::Map(hash.into_iter().collect())
     }
 }

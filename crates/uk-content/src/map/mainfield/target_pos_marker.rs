@@ -81,7 +81,7 @@ impl From<TargetPosMarker> for Byml {
                 val.rotate
                     .iter()
                     .map(|(k, v)| (k.to_string().into(), Byml::Float(*v)))
-                    .collect::<HashMap<String, Byml>>(),
+                    .collect(),
             ),
         );
         map.insert(
@@ -90,14 +90,14 @@ impl From<TargetPosMarker> for Byml {
                 val.translate
                     .iter()
                     .map(|(k, v)| (k.to_string().into(), Byml::Float(*v)))
-                    .collect::<HashMap<String, Byml>>(),
+                    .collect(),
             ),
         );
         match &val.unique_name {
             Some(p) => map.insert("UniqueName".into(), p.into()),
             None => None,
         };
-        Byml::Map(map)
+        Byml::Map(map.into_iter().collect())
     }
 }
 

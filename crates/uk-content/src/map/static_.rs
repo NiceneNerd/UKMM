@@ -546,7 +546,7 @@ impl From<MainStatic> for Byml {
                     .collect::<Vec<_>>()
                     .into(),
             )])
-            .collect::<crate::util::HashMap<String, Byml>>()
+            .collect::<roead::byml::Map>()
             .into()
     }
 }

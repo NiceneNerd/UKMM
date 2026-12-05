@@ -230,7 +230,7 @@ impl From<LocationMarker> for Byml {
                     .translate
                     .iter()
                     .map(|(k, v)| (k.to_string().into(), Byml::Float(*v)))
-                    .collect::<HashMap<String, Byml>>(),
+                    .collect(),
             ),
         );
         match &value.warp_dest_map_name {
@@ -241,7 +241,7 @@ impl From<LocationMarker> for Byml {
             Some(i) => map.insert("WarpDestPosName".into(), i.into()),
             None => None,
         };
-        Byml::Map(map)
+        Byml::Map(map.into_iter().collect())
     }
 }
 

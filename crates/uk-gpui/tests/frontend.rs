@@ -308,7 +308,7 @@ fn write_test_mod(path: &std::path::Path, meta: &Meta, manifest: &Manifest) {
     zip.start_file("meta.yml", options)
         .expect("start metadata entry");
     zip.write_all(
-        serde_yaml::to_string(meta)
+        uk_util::yaml::to_string(meta)
             .expect("serialize metadata")
             .as_bytes(),
     )
@@ -316,7 +316,7 @@ fn write_test_mod(path: &std::path::Path, meta: &Meta, manifest: &Manifest) {
     zip.start_file("manifest.yml", options)
         .expect("start manifest entry");
     zip.write_all(
-        serde_yaml::to_string(manifest)
+        uk_util::yaml::to_string(manifest)
             .expect("serialize manifest")
             .as_bytes(),
     )
@@ -2106,7 +2106,7 @@ fn package_metadata_parsing_waits_for_the_modal_layer(cx: &mut TestAppContext) {
     meta.name = "Deferred Mod".into();
     std::fs::write(
         source.path().join("meta.yml"),
-        serde_yaml::to_string(&meta).expect("serialize metadata"),
+        uk_util::yaml::to_string(&meta).expect("serialize metadata"),
     )
     .expect("write metadata");
     let (window, package, _view) = open_package_window(cx, session);
@@ -2984,7 +2984,7 @@ fn stale_package_metadata_is_ignored(cx: &mut TestAppContext) {
         meta.name = name.into();
         std::fs::write(
             source.join("meta.yml"),
-            serde_yaml::to_string(&meta).expect("serialize metadata"),
+            uk_util::yaml::to_string(&meta).expect("serialize metadata"),
         )
         .expect("write metadata");
     }

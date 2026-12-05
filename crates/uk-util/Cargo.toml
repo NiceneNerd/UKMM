@@ -2,3 +2,10 @@
 name = "uk-util"
 edition = "2021"
 version.workspace = true
+
+[dependencies]
+serde = { workspace = true }
+serde-ryml = { workspace = true }
+
+[dev-dependencies]
+serde = { workspace = true, features = ["derive"] }

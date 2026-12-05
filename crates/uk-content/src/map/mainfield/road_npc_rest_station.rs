@@ -94,7 +94,7 @@ impl From<RoadNpcRestStation> for Byml {
             "Translate" => Byml::Map(val.translate
                 .iter()
                 .map(|(k, v)| (k.to_string().into(), Byml::Float(*v)))
-                .collect::<crate::util::HashMap<String, Byml>>()),
+                .collect()),
         }
     }
 }

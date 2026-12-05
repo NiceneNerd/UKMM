@@ -62,7 +62,7 @@ impl Manager {
             .map_err(anyhow_ext::Error::from)
         {
             Ok(text) => {
-                match serde_yaml::from_str::<PendingLog>(&text) {
+                match uk_util::yaml::from_str::<PendingLog>(&text) {
                     Ok(log) => {
                         if log.has_some() {
                             log::info!("Pending deployment data found");
@@ -73,7 +73,7 @@ impl Manager {
                         log
                     }
                     Err(_) => {
-                        let old_pending = match serde_yaml::from_str::<OldPendingLog>(&text) {
+                        let old_pending = match uk_util::yaml::from_str::<OldPendingLog>(&text) {
                             Ok(old_log) => {
                                 if !old_log.files.is_empty() || !old_log.delete.is_empty() {
                                     log::info!("Pending deployment data found");
@@ -148,7 +148,7 @@ impl Manager {
     pub fn save(&self) -> Result<()> {
         fs::write(
             Self::log_path(&self.settings.upgrade().unwrap().read()),
-            serde_yaml::to_string(&self.pending_log.read().clone())?,
+            uk_util::yaml::to_string(&self.pending_log.read().clone())?,
         )?;
         Ok(())
     }
@@ -367,13 +367,13 @@ impl Manager {
             .context("Failed to parse merged RSTB")?
         } else {
             log::debug!("Creating new RSTB");
-            ResourceSizeTable::new_from_stock(platform.into())
+            ResourceSizeTable::new_from_stock(platform.into())?
         };
         for (canon, size) in updates {
             match size {
                 Some(size) => {
                     if table.get(canon.as_str()).map(|s| s < size).unwrap_or(true) {
-                        table.set(canon.as_str(), size);
+                        table.set(canon.as_str(), size)?;
                     }
                 }
                 None => {
@@ -383,7 +383,7 @@ impl Manager {
         }
         log::info!("Updated RSTB");
         fs::create_dir_all(table_path.parent().unwrap())?;
-        fs::write(table_path, compress(table.to_binary(platform.into())))
+        fs::write(table_path, compress(table.to_binary(platform.into())?))
             .context("Failed to write merged RSTB")?;
         self.pending_log.write().add_rstb()?;
         Ok(())

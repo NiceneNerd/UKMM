@@ -1,3 +1,5 @@
+pub mod yaml;
+
 pub trait OptionResultExt {
     type T;
     fn contains<U>(&self, other: &U) -> bool

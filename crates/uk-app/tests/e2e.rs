@@ -195,7 +195,7 @@ fn session_install_reorder_apply_deploy() {
     // The profile on disk matches the session's state.
     let profile_path = core.settings().profile_dir().join("profile.yml");
     let profile: uk_manager::mods::Profile =
-        serde_yaml::from_str(&std::fs::read_to_string(&profile_path).unwrap()).unwrap();
+        uk_util::yaml::from_str(&std::fs::read_to_string(&profile_path).unwrap()).unwrap();
     assert_eq!(
         profile.load_order().clone(),
         vec![ids[1].0, ids[0].0],

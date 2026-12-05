@@ -380,7 +380,7 @@ impl Settings {
     }
 
     pub fn read(path: &Path) -> Result<Self> {
-        Ok(serde_yaml::from_str(&fs::read_to_string(path)?)?)
+        Ok(uk_util::yaml::from_str(&fs::read_to_string(path)?)?)
     }
 
     pub fn apply(&mut self, apply_fn: impl Fn(&mut Self)) -> Result<()> {
@@ -403,7 +403,7 @@ impl Settings {
         // Always write the current format version (v2 drops the legacy `lang`).
         let mut serialized = self.clone();
         serialized.format_version = FORMAT_VERSION;
-        fs::write(&self.file_path, serde_yaml::to_string(&serialized)?)?;
+        fs::write(&self.file_path, uk_util::yaml::to_string(&serialized)?)?;
         log::info!("Settings saved");
         Ok(())
     }

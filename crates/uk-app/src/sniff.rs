@@ -92,20 +92,16 @@ pub fn is_probably_a_mod_and_has_meta(path: &Path) -> (bool, bool) {
     if ext != "zip" && ext != "7z" && ext != "rar" {
         (false, false)
     } else if ext == "rar" {
-        match unrar::Archive::new(path).open_for_listing() {
-            Ok(mut rar) => {
+        match rars::ArchiveReader::read_path(path) {
+            Ok(archive) => {
                 let mut is_a_mod = false;
                 let mut has_meta = false;
-                while let Ok(Some(header)) = rar.read_header() {
-                    let filename = header.entry().filename.to_string_lossy().replace('\\', "/");
+                for member in archive.members() {
+                    let filename = member.meta.name_lossy().replace('\\', "/");
                     is_a_mod = is_a_mod || has_root_segment(&filename, MOD_ROOTS);
                     has_meta = has_meta || has_file_segment(&filename, "rules.txt");
                     if is_a_mod && has_meta {
                         break;
-                    }
-                    rar = match header.skip() {
-                        Ok(header) => header,
-                        Err(_) => break,
                     }
                 }
                 (is_a_mod, has_meta)
@@ -279,6 +275,19 @@ mod tests {
             (false, false)
         );
         assert!(!is_probably_a_bnp(Path::new("m.exe")));
+    }
+
+    #[test]
+    fn rar_archives_are_classified_by_entries() {
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/rars");
+        for name in ["mod-rar50.rar", "mod-rar30-solid.rar"] {
+            let path = fixtures.join(name);
+            assert_eq!(
+                is_probably_a_mod_and_has_meta(&path),
+                (true, true),
+                "failed to inspect {name}"
+            );
+        }
     }
 
     #[test]

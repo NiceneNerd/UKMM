@@ -278,7 +278,7 @@ fn parse_meta_and_open_report_inspection() {
     let meta_file = fix.config.parent().unwrap().join("meta.yml");
     let mut m = uk_app::model::Meta::blank(uk_app::model::ModPlatform::Universal);
     m.name = "Parsed Mod".into();
-    std::fs::write(&meta_file, serde_yaml::to_string(&m).unwrap()).unwrap();
+    std::fs::write(&meta_file, uk_util::yaml::to_string(&m).unwrap()).unwrap();
     let out = ukmm(&fix, &["--json", "parse-meta", meta_file.to_str().unwrap()]);
     assert!(
         out.status.success(),
@@ -320,7 +320,7 @@ fn json_package_emits_packaged_event() {
     let out_zip = fix.config.parent().unwrap().join("out.zip");
     let mut m = uk_app::model::Meta::blank(uk_app::model::ModPlatform::Universal);
     m.name = "Packed Mod".into();
-    std::fs::write(&meta, serde_yaml::to_string(&m).unwrap()).unwrap();
+    std::fs::write(&meta, uk_util::yaml::to_string(&m).unwrap()).unwrap();
     let out = ukmm(&fix, &[
         "--json",
         "package",
@@ -410,11 +410,11 @@ fn mod_zip_with_options(dir: &Path, file_name: &str) -> PathBuf {
     let mut zip = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
     let opts = zip::write::SimpleFileOptions::default();
     zip.start_file("meta.yml", opts).unwrap();
-    zip.write_all(serde_yaml::to_string(&meta).unwrap().as_bytes())
+    zip.write_all(uk_util::yaml::to_string(&meta).unwrap().as_bytes())
         .unwrap();
     zip.start_file("manifest.yml", opts).unwrap();
     zip.write_all(
-        serde_yaml::to_string(&Manifest::default())
+        uk_util::yaml::to_string(&Manifest::default())
             .unwrap()
             .as_bytes(),
     )
@@ -423,7 +423,7 @@ fn mod_zip_with_options(dir: &Path, file_name: &str) -> PathBuf {
         zip.start_file(format!("options/{opt}/manifest.yml"), opts)
             .unwrap();
         zip.write_all(
-            serde_yaml::to_string(&Manifest::default())
+            uk_util::yaml::to_string(&Manifest::default())
                 .unwrap()
                 .as_bytes(),
         )
@@ -510,7 +510,7 @@ fn update_from_legacy_mod_with_meta_replaces_in_place() {
     m.name = "Updated Mod Name".into();
     m.version = "2.0.0".into();
     let meta_file = dir.join("new-meta.yml");
-    std::fs::write(&meta_file, serde_yaml::to_string(&m).unwrap()).unwrap();
+    std::fs::write(&meta_file, uk_util::yaml::to_string(&m).unwrap()).unwrap();
     let meta_file = meta_file.to_str().unwrap().to_string();
 
     let out = ukmm(&fix, &[

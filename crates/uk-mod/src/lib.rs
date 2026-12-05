@@ -409,7 +409,7 @@ impl Meta {
         if read != meta.size() as usize {
             anyhow_ext::bail!("Failed to read meta file")
         } else {
-            Ok(serde_yaml::from_slice(&buffer).context("Failed to parse meta file")?)
+            Ok(uk_util::yaml::from_slice(&buffer).context("Failed to parse meta file")?)
         }
     }
 
@@ -417,7 +417,7 @@ impl Meta {
     pub fn parse(file: impl AsRef<Path>) -> anyhow_ext::Result<Self> {
         fs_err::read_to_string(file.as_ref())
             .context("Failed to read meta file")
-            .and_then(|s| serde_yaml::from_str(&s).context("Failed to parse meta file"))
+            .and_then(|s| uk_util::yaml::from_str(&s).context("Failed to parse meta file"))
     }
 }
 
@@ -439,8 +439,8 @@ mod tests {
         assert!(meta.masters.is_empty());
         assert_eq!(meta.platform, ModPlatform::Universal);
         // must round-trip through YAML (used for meta.yml in packages)
-        let text = serde_yaml::to_string(&meta).unwrap();
-        assert_eq!(serde_yaml::from_str::<Meta>(&text).unwrap(), meta);
+        let text = uk_util::yaml::to_string(&meta).unwrap();
+        assert_eq!(uk_util::yaml::from_str::<Meta>(&text).unwrap(), meta);
     }
 
     #[test]
@@ -452,7 +452,7 @@ mod tests {
     fn create_meta() {
         println!(
             "{}",
-            serde_yaml::to_string(&Meta {
+            uk_util::yaml::to_string(&Meta {
                 api: env!("CARGO_PKG_VERSION").into(),
                 name: "Test Mod".into(),
                 description: "A sample UKMM mod".into(),

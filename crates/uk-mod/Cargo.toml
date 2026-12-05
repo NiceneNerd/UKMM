@@ -23,14 +23,13 @@ sanitise-file-name = { workspace = true }
 serde = { workspace = true }
 serde_with = { workspace = true }
 serde_json = { workspace = true }
-serde_yaml = { workspace = true }
 smartstring = { workspace = true }
 thiserror = { workspace = true }
 typetag = { workspace = true }
-zip = { workspace = true, default-features = false, features = ["deflate"] }
+zip = { workspace = true, default-features = false, features = ["deflate-flate2-zlib-rs"] }
 zstd = { workspace = true }
 
-botw-utils = { git = "https://github.com/GingerAvalanche/botw-utils-rust.git" }
+botw-utils = { path = "/home/nn/git/botw-utils-rust" }
 configparser = "3.0.1"
 enum_dispatch = "0.3.8"
 mmap-rs = "0.7.0"

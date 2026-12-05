@@ -110,10 +110,10 @@ mod tests {
         let mut meta = Meta::blank(uk_mod::ModPlatform::Universal);
         meta.name = "Test Mod".into();
         zip_owned(dir, name, vec![
-            ("meta.yml".into(), serde_yaml::to_string(&meta).unwrap()),
+            ("meta.yml".into(), uk_util::yaml::to_string(&meta).unwrap()),
             (
                 "manifest.yml".into(),
-                serde_yaml::to_string(&uk_mod::Manifest::default()).unwrap(),
+                uk_util::yaml::to_string(&uk_mod::Manifest::default()).unwrap(),
             ),
         ])
     }

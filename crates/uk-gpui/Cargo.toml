@@ -28,5 +28,5 @@ uk-localization = { path = "../uk-localization" }
 # synthetic clicks.
 gpui-kit = { workspace = true, features = ["test-support"] }
 image = { version = "0.25.10", default-features = false, features = ["png"] }
-serde_yaml = { workspace = true }
+uk-util = { path = "../uk-util" }
 zip = { workspace = true }

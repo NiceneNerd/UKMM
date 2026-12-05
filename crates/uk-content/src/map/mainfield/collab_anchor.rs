@@ -120,7 +120,7 @@ impl From<CollabAnchor> for Byml {
             "Translate" => Byml::Map(val.translate
                 .iter()
                 .map(|(k, v)| (k.to_string().into(), Byml::Float(*v)))
-                .collect::<crate::util::HashMap<String, Byml>>()),
+                .collect()),
             "collaboSSFalloutFlagName" => val.collabo_ssfallout_flag_name
                 .expect("collaboSSFalloutFlagName should have been read on diff")
                 .into(),

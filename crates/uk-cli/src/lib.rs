@@ -959,7 +959,7 @@ impl Runner {
             UkmmCmd::SaveSettings(SaveSettings { path }) => {
                 let text = fs_err::read_to_string(path)
                     .with_context(|| format!("Failed to read {}", path.display()))?;
-                let draft: SettingsDraft = serde_yaml::from_str(&text).with_context(|| {
+                let draft: SettingsDraft = uk_util::yaml::from_str(&text).with_context(|| {
                     format!("Failed to parse {} as a settings draft", path.display())
                 })?;
                 self.exec(Command::SaveSettings(draft))

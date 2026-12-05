@@ -621,7 +621,11 @@ impl Writer {
         let demos = demos
             .into_iter()
             .map(|(k, entry)| (k, Parameter::I32(self.entry_to_list(entry) as i32)))
-            .sorted_by_cached_key(|(k, _)| name_table.get_name(k.hash(), 0, h!("DemoAIActionIdx")))
+            .sorted_by_cached_key(|(k, _)| {
+                name_table
+                    .get_name(k.hash(), 0, h!("DemoAIActionIdx"))
+                    .map(|name| name.to_string())
+            })
             .collect();
         let Self {
             ais,

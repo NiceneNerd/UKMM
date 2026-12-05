@@ -32,11 +32,11 @@ pub fn mod_zip_named(dir: &Path, file_name: &str, mod_name: &str) -> PathBuf {
         zip::ZipWriter::new(std::fs::File::create(&path).expect("failed to create mod zip"));
     let opts = zip::write::SimpleFileOptions::default();
     zip.start_file("meta.yml", opts).unwrap();
-    zip.write_all(serde_yaml::to_string(&meta).unwrap().as_bytes())
+    zip.write_all(uk_util::yaml::to_string(&meta).unwrap().as_bytes())
         .unwrap();
     zip.start_file("manifest.yml", opts).unwrap();
     zip.write_all(
-        serde_yaml::to_string(&Manifest::default())
+        uk_util::yaml::to_string(&Manifest::default())
             .unwrap()
             .as_bytes(),
     )

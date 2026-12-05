@@ -334,11 +334,11 @@ impl From<ScaleTranslate> for Byml {
             "Scale" => Byml::Map(val.scale
                 .iter()
                 .map(|(k, v)| (k.to_string().into(), Byml::Float(*v)))
-                .collect::<crate::util::HashMap<String, Byml>>()),
+                .collect()),
             "Translate" => Byml::Map(val.translate
                 .iter()
                 .map(|(k, v)| (k.to_string().into(), Byml::Float(*v)))
-                .collect::<crate::util::HashMap<String, Byml>>()),
+                .collect()),
         )
     }
 }

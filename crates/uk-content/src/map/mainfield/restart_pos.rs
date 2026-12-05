@@ -74,11 +74,11 @@ impl From<RestartPos> for Byml {
             "Scale" => Byml::Map(val.scale
                 .iter()
                 .map(|(k, v)| (k.to_string().into(), Byml::Float(*v)))
-                .collect::<crate::util::HashMap<String, Byml>>()),
+                .collect()),
             "Translate" => Byml::Map(val.translate
                 .iter()
                 .map(|(k, v)| (k.to_string().into(), Byml::Float(*v)))
-                .collect::<crate::util::HashMap<String, Byml>>()),
+                .collect()),
             "UniqueName" => val.unique_name.expect("UniqueName should have been read on diff").into(),
         }
     }

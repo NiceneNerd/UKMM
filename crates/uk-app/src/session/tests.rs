@@ -94,13 +94,13 @@ impl Fixture {
             manifest_yaml.push_str(&format!("  - {file}\n"));
         }
         manifest_yaml.push_str("aoc: []\n");
-        let manifest: Manifest = serde_yaml::from_str(&manifest_yaml).unwrap();
+        let manifest: Manifest = uk_util::yaml::from_str(&manifest_yaml).unwrap();
         let path = dir.join(file_name);
         let mut zip = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
         let opts = zip::write::SimpleFileOptions::default();
         for (entry, body) in [
-            ("meta.yml", serde_yaml::to_string(&self.meta).unwrap()),
-            ("manifest.yml", serde_yaml::to_string(&manifest).unwrap()),
+            ("meta.yml", uk_util::yaml::to_string(&self.meta).unwrap()),
+            ("manifest.yml", uk_util::yaml::to_string(&manifest).unwrap()),
         ] {
             zip.start_file(entry, opts).unwrap();
             zip.write_all(body.as_bytes()).unwrap();
@@ -113,7 +113,7 @@ impl Fixture {
             let entry = option.manifest_path();
             zip.start_file(entry.to_str().unwrap(), opts).unwrap();
             zip.write_all(
-                serde_yaml::to_string(&Manifest::default())
+                uk_util::yaml::to_string(&Manifest::default())
                     .unwrap()
                     .as_bytes(),
             )
@@ -305,7 +305,7 @@ fn move_to_changes_the_load_order_and_saves_it() {
     assert_eq!(snap.entries[0].id, second_id);
     assert_eq!(snap.entries[1].id, first_id);
     let saved = std::fs::read_to_string(profile_file(&session, "Default")).unwrap();
-    let profile: uk_manager::mods::Profile = serde_yaml::from_str(&saved).unwrap();
+    let profile: uk_manager::mods::Profile = uk_util::yaml::from_str(&saved).unwrap();
     assert_eq!(
         profile.load_order().clone(),
         vec![second_id.0, first_id.0],
@@ -925,7 +925,7 @@ fn switching_to_a_profile_created_outside_ukmm_works() {
     std::fs::create_dir_all(&outside).unwrap();
     std::fs::write(
         outside.join("profile.yml"),
-        serde_yaml::to_string(&uk_manager::mods::Profile::default()).unwrap(),
+        uk_util::yaml::to_string(&uk_manager::mods::Profile::default()).unwrap(),
     )
     .unwrap();
 

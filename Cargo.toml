@@ -48,17 +48,16 @@ rfd = { workspace = true, optional = true }
 rustc-hash = { workspace = true }
 serde = { workspace = true, features = ["derive", "rc"] }
 serde_json = { workspace = true }
-serde_yaml = { workspace = true }
 smartstring = { workspace = true, features = ["serde"] }
 strfmt = { workspace = true, optional = true }
 tempfile = "3.3"
-zip = { workspace = true, default-features = false, features = ["deflate"] }
+zip = { workspace = true, default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
 astrolabe = { version = "0.5.4", optional = true }
 egui_commonmark = { version = "0.22.0", features = ["svg"], optional = true }
 egui-notify = { version = "0.21.0", optional = true }
 egui_logger = { version = "0.9.3", optional = true }
-image = { version = "0.25.10", features = ["jpeg", "png"], optional = true }
+image = { version = "0.25.10", default-features = false, features = ["jpeg", "png"], optional = true }
 mimalloc = { version = "0.1.52", default-features = false }
 rustls = "0.23.46"
 uk-app = { path = "crates/uk-app" }
@@ -79,6 +78,7 @@ required-features = ["gui-egui"]
 [dev-dependencies]
 uk-content = { path = "crates/uk-content" }
 uk-reader = { path = "crates/uk-reader" }
+uk-util = { path = "crates/uk-util" }
 
 [build-dependencies]
 astrolabe = "0.5.4"
@@ -116,14 +116,14 @@ dirs2 = "3.0.1"
 eframe = { version = "0.33.3", default-features = false }
 env_logger = "0.11.11"
 flume = "0.12.0"
-fontdb = "0.16.0"
+fontdb = "0.24.0"
 fs-err = "3.3.1"
 glob = "0.3.3"
-gpui-kit = "=0.10.0"
-include-flate = "0.3.3"
+gpui-kit = "=0.12.0"
+include-flate = { version = "0.3.3", default-features = false, features = ["deflate"] }
 indexmap = { version = "2.14.0", features = ["serde"] }
 join_str = "0.1.0"
-jwalk = "0.8.1"
+jwalk = "0.9.0"
 lenient_semver = { version = "0.4.2", features = ["version_serde"] }
 log = "0.4.33"
 minicbor-ser = "0.2.0"
@@ -131,14 +131,15 @@ open = "5.2"
 parking_lot = "0.12.5"
 path-slash = "0.2.1"
 rayon = "1.12.0"
-rfd = "0.17.2"
-roead = { git = "https://github.com/GingerAvalanche/roead.git" }
-rstb = { git = "https://github.com/GingerAvalanche/rstb-rust.git", branch = "chemical", features = ["botw-data"] }
+rfd = "0.18.0"
+roead = "2.1.1"
+rstb = { version = "2.0.0", features = ["botw-data"] }
+ryml = "0.4.0"
 rustc-hash = "2.1.3"
 sanitise-file-name = "1.0.0"
 serde = "1.0.228"
 serde_json = "1.0.150"
-serde_yaml = "0.9.33"
+serde-ryml = "0.2.0"
 serde_with = "3.21.0"
 sevenz-rust = "0.6.1"
 shlex = "2.0.1"
@@ -146,10 +147,10 @@ smartstring = "1.0.1"
 strfmt = "0.2.5"
 thiserror = "2.0.18"
 typetag = "0.2.22"
-unrar = "0.5.8"
+rars = { version = "0.13.2", default-features = false, features = ["cjk-names"] }
 xflags = "0.3.2"
 zip = { version = "9.0.5", default-features = false }
-zstd = { version = "0.13.3", features = ["experimental"] }
+zstd = { version = "0.14.5", features = ["experimental"] }
 
 # Config for 'cargo dist'
 [workspace.metadata.dist]

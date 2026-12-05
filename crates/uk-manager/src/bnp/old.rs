@@ -9,7 +9,7 @@ use roead::{
     types::*,
 };
 use serde::Deserialize;
-use serde_yaml::Value;
+use serde_ryml::BorrowedValue as Value;
 use uk_content::{
     constants::Language,
     message::{Entry, Msyt},
@@ -17,6 +17,19 @@ use uk_content::{
 };
 
 use super::texts::TextsLog;
+
+/// Parses a YAML document and converts its borrowed value before the source
+/// tree is dropped. Scalars and tags borrow from the tree; only the final
+/// `roead` structures need to own their contents.
+fn with_borrowed_value<T>(
+    input: &str,
+    convert: impl for<'de> FnOnce(Value<'de>) -> Result<T>,
+) -> Result<T> {
+    let mut tree = ryml::parse::parse_tree(input.as_bytes())?;
+    tree.resolve_refs(ryml::ResolveOptions::default())?;
+    let value = serde_ryml::from_tree_with(&tree, serde_ryml::ReadOptions::serde_yaml())?;
+    convert(value)
+}
 
 fn value_to_byml(value: Value) -> Result<Byml> {
     let by = match value {
@@ -210,10 +223,10 @@ fn plist_from_value(value: Value) -> Result<ParameterList> {
     let Value::Mapping(mut map) = value.value else {
         bail!("Invalid parameter list: not a map")
     };
-    let Some(Value::Mapping(lists)) = map.remove("lists") else {
+    let Some(Value::Mapping(lists)) = map.shift_remove("lists") else {
         bail!("Invalid parameter list: missing lists")
     };
-    let Some(Value::Mapping(objects)) = map.remove("objects") else {
+    let Some(Value::Mapping(objects)) = map.shift_remove("objects") else {
         bail!("Invalid parameter list: missing objects")
     };
     Ok(ParameterList::new()
@@ -307,18 +320,20 @@ impl<'a> Bnp2xConverter<'a> {
         let aamp_path = self.path.join("logs/deepmerge.yml");
         if aamp_path.exists() {
             log::debug!("Converting old deepmerge log");
-            let merge_log: Value = serde_yaml::from_str(&fs::read_to_string(aamp_path)?)?;
-            let Value::Mapping(merge_log) = merge_log else {
-                bail!("Invalid deepmerge log")
-            };
-            let mut new_log = ParameterIO::new();
-            let file_table = new_log.param_root.objects.entry("FileTable").or_default();
-            for (index, (k, v)) in merge_log.into_iter().named_enumerate("File") {
-                let key = k.as_str().context("Invalid deepmerge log entry")?;
-                file_table.insert(index, Parameter::StringRef(key.into()));
-                new_log.param_root.lists.insert(key, plist_from_value(v)?);
-            }
-            fs::write(self.path.join("logs/deepmerge.aamp"), new_log.to_binary())?;
+            with_borrowed_value(&fs::read_to_string(aamp_path)?, |merge_log| {
+                let Value::Mapping(merge_log) = merge_log else {
+                    bail!("Invalid deepmerge log")
+                };
+                let mut new_log = ParameterIO::new();
+                let file_table = new_log.param_root.objects.entry("FileTable").or_default();
+                for (index, (k, v)) in merge_log.into_iter().named_enumerate("File") {
+                    let key = k.as_str().context("Invalid deepmerge log entry")?;
+                    file_table.insert(index, Parameter::StringRef(key.into()));
+                    new_log.param_root.lists.insert(key, plist_from_value(v)?);
+                }
+                fs::write(self.path.join("logs/deepmerge.aamp"), new_log.to_binary())?;
+                Ok(())
+            })?;
         }
         Ok(())
     }
@@ -348,7 +363,7 @@ impl<'a> Bnp2xConverter<'a> {
 
         #[derive(Debug, Deserialize)]
         struct MsbtEntries {
-            #[serde(with = "serde_yaml::with::singleton_map_recursive")]
+            #[serde(with = "serde_ryml::with::singleton_map_recursive")]
             entries: HashMap<String, Entry>,
         }
 
@@ -364,7 +379,7 @@ impl<'a> Bnp2xConverter<'a> {
                         .context("Bad file language")?,
                 )?;
                 let log: HashMap<String, MsbtEntries> =
-                    serde_yaml::from_str(&fs::read_to_string(yaml_log)?)?;
+                    uk_util::yaml::from_str(&fs::read_to_string(yaml_log)?)?;
                 diff.insert(lang, log.into_iter().map(|(k, v)| (k, v.entries)).collect());
             }
             for sarc_log in sarc_logs {
@@ -429,10 +444,11 @@ impl<'a> Bnp2xConverter<'a> {
         let map_log = self.path.join("logs/map.yml");
         if map_log.exists() {
             log::debug!("Converting old map log");
-            let Value::Mapping(log) = serde_yaml::from_str(&fs::read_to_string(&map_log)?)? else {
-                bail!("Invalid map log")
-            };
-            let new_log = log
+            with_borrowed_value(&fs::read_to_string(&map_log)?, |log| {
+                let Value::Mapping(log) = log else {
+                    bail!("Invalid map log")
+                };
+                let new_log = log
                 .into_iter()
                 .map(|(unit, diff)| -> Result<(String, Byml)> {
                     let unit: String = unit.as_str().context("Invalid map unit")?.into();
@@ -441,15 +457,15 @@ impl<'a> Bnp2xConverter<'a> {
                     };
                     let new_diff = map!(
                         "Objs" => map!(
-                            "add" => diff.remove("add")
+                            "add" => diff.shift_remove("add")
                                 .map(value_to_byml)
                                 .transpose()?
                                 .unwrap_or_default(),
-                            "del" => diff.remove("del")
+                            "del" => diff.shift_remove("del")
                                 .map(value_to_byml)
                                 .transpose()?
                                 .unwrap_or_default(),
-                            "mod" => diff.remove("mod")
+                            "mod" => diff.shift_remove("mod")
                                 .map(|mod_diff| -> Result<Byml> {
                                     let Value::Mapping(mod_diff) = mod_diff else {
                                         bail!("Invalid map diff entry")
@@ -471,9 +487,114 @@ impl<'a> Bnp2xConverter<'a> {
                     );
                     Ok((unit, new_diff))
                 })
-                .collect::<Result<Byml>>()?;
-            fs::write(map_log, new_log.to_text())?;
+                    .collect::<Result<Byml>>()?;
+                fs::write(map_log, new_log.to_text())?;
+                Ok(())
+            })?;
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn borrowed_values_preserve_aamp_tags() {
+        let input =
+            "File0: !list\n  lists: {}\n  objects:\n    Demo: !obj\n      Number: 1.5\n      Id: \
+             !u 7\n      Name: !str32 Test\n      Vec: !vec3 [1, 2, 3]\n";
+        let list = with_borrowed_value(input, |root| {
+            let Value::Mapping(mut root) = root else {
+                bail!("expected a document map")
+            };
+            let value = root.shift_remove("File0").context("missing File0")?;
+            plist_from_value(value)
+        })
+        .expect("parse the AAMP fixture");
+        let object = &list.objects().0[&Name::from_str("Demo")];
+        assert!(matches!(
+            object.0.get(&Name::from_str("Number")),
+            Some(Parameter::F32(value)) if *value == 1.5
+        ));
+        assert!(matches!(
+            object.0.get(&Name::from_str("Id")),
+            Some(Parameter::U32(7))
+        ));
+        assert!(matches!(
+            object.0.get(&Name::from_str("Name")),
+            Some(Parameter::String32(value)) if value.as_str() == "Test"
+        ));
+        assert!(matches!(
+            object.0.get(&Name::from_str("Vec")),
+            Some(Parameter::Vec3(Vector3f {
+                x: 1.0,
+                y: 2.0,
+                z: 3.0,
+            }))
+        ));
+    }
+
+    #[test]
+    fn deepmerge_log_converts_from_borrowed_yaml_to_aamp() {
+        let dir = tempfile::tempdir().expect("create a temporary directory");
+        let logs = dir.path().join("logs");
+        fs::create_dir_all(&logs).expect("create the log directory");
+        fs::write(
+            logs.join("deepmerge.yml"),
+            "File0: !list\n  lists: {}\n  objects:\n    Demo: !obj\n      Id: !u 7\n",
+        )
+        .expect("write the deepmerge fixture");
+
+        Bnp2xConverter::new(dir.path())
+            .convert_aamp_log()
+            .expect("convert the deepmerge fixture");
+
+        let log = ParameterIO::from_binary(
+            fs::read(logs.join("deepmerge.aamp")).expect("read the converted AAMP"),
+        )
+        .expect("parse the converted AAMP");
+        let list = &log.param_root.lists["File0"];
+        let object = &list.objects().0[&Name::from_str("Demo")];
+        assert!(matches!(
+            object.0.get(&Name::from_str("Id")),
+            Some(Parameter::U32(7))
+        ));
+    }
+
+    #[test]
+    fn map_log_converts_from_borrowed_yaml_to_byml() {
+        let dir = tempfile::tempdir().expect("create a temporary directory");
+        let logs = dir.path().join("logs");
+        fs::create_dir_all(&logs).expect("create the log directory");
+        fs::write(
+            logs.join("map.yml"),
+            "A-1:\n  add:\n    Foo: 1\n  mod:\n    123: !u 4\n",
+        )
+        .expect("write the map fixture");
+
+        Bnp2xConverter::new(dir.path())
+            .convert_map_log()
+            .expect("convert the map fixture");
+
+        let log = Byml::from_text(
+            fs::read_to_string(logs.join("map.yml")).expect("read the converted map log"),
+        )
+        .expect("parse the converted map log");
+        let unit = &log.as_map().expect("read the map root")["A-1"];
+        let objects = &unit.as_map().expect("read the object section")["Objs"];
+        assert_eq!(
+            objects.as_map().expect("read added objects")["add"]
+                .as_map()
+                .expect("read the added entry")["Foo"],
+            Byml::I32(1)
+        );
+        assert_eq!(
+            objects.as_map().expect("read modified objects")["mod"]
+                .as_map()
+                .expect("read the modified entry")["123"],
+            Byml::U32(4)
+        );
     }
 }

@@ -315,7 +315,7 @@ impl Manager {
     pub fn add_profile(&self, name: String) {
         self.profiles.insert(
             name.clone(),
-            serde_yaml::from_str(
+            uk_util::yaml::from_str(
                 &fs_err::read_to_string(
                     self.settings
                         .upgrade()
@@ -398,7 +398,7 @@ impl Manager {
                         )
                     })
                     .and_then(|t| {
-                        serde_yaml::from_str::<Profile>(&t).with_context(|| {
+                        uk_util::yaml::from_str::<Profile>(&t).with_context(|| {
                             format!(
                                 "Failed to parse profile data from {}",
                                 profile_path.to_string_lossy()
@@ -430,7 +430,7 @@ impl Manager {
     pub fn save(&self) -> Result<()> {
         fs::write(
             self.path().join("profile.yml"),
-            serde_yaml::to_string(self.profile().deref())?,
+            uk_util::yaml::to_string(self.profile().deref())?,
         )?;
         log::info!("Saved profile data");
         log::debug!("{:#?}", self.profile());
@@ -638,6 +638,18 @@ impl Manager {
     }
 }
 
+fn extract_rar(path: &Path, destination: &Path) -> Result<()> {
+    let archive =
+        rars::ArchiveReader::read_path(path).context("Failed to open RAR for extraction")?;
+    for member in archive.members().filter(|member| !member.meta.is_directory) {
+        log::info!("Extracting {}...", member.meta.name_lossy());
+    }
+    archive
+        .extract_to_dir(destination, &rars::ExtractDirOptions::default())
+        .context("Failed to extract RAR")?;
+    Ok(())
+}
+
 pub fn convert_gfx(
     core: &crate::core::Manager,
     path: &Path,
@@ -704,22 +716,7 @@ pub fn convert_gfx(
         } else if ext == "RAR" {
             log::info!("Extracting RAR file...");
             let tmpdir = util::get_temp_folder();
-            let mut archive = unrar::Archive::new(path)
-                .open_for_processing()
-                .context("Failed to open RAR for extraction")?;
-            while let Some(header) = archive.read_header().context("Failed to read header")? {
-                archive = if header.entry().is_file() {
-                    log::info!(
-                        "Extracting {}...",
-                        header.entry().filename.to_string_lossy()
-                    );
-                    header
-                        .extract_with_base::<&Path>(tmpdir.as_ref())
-                        .context("Failed to extract file")?
-                } else {
-                    header.skip().context("Failed to skip folder")?
-                };
-            }
+            extract_rar(path, tmpdir.as_path())?;
             if meta.is_none() {
                 find_rules(&tmpdir).context("Could not find rules.txt in extracted mod")?
             } else {
@@ -767,4 +764,30 @@ fn san_test() {
         &san_opts,
     );
     dbg!(sanitized);
+}
+
+#[cfg(test)]
+mod rar_tests {
+    use super::*;
+
+    #[test]
+    fn rar50_and_solid_rar30_mods_extract_correctly() {
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../uk-app/tests/fixtures/rars");
+        for name in ["mod-rar50.rar", "mod-rar30-solid.rar"] {
+            let destination = tempfile::tempdir().expect("create an extraction directory");
+            extract_rar(&fixtures.join(name), destination.path()).expect("extract the RAR fixture");
+            assert_eq!(
+                fs::read(
+                    destination
+                        .path()
+                        .join("content/Actor/Pack/Demo.sbactorpack")
+                )
+                .expect("read the extracted actor pack"),
+                b"demo",
+                "incorrect actor pack contents in {name}"
+            );
+            assert!(destination.path().join("rules.txt").is_file());
+            assert!(destination.path().join("content/ゼルダ.txt").is_file());
+        }
+    }
 }

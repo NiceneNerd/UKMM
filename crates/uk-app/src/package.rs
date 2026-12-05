@@ -144,7 +144,7 @@ mod tests {
         let mut meta = Meta::blank(ModPlatform::Universal);
         meta.name = "Round Trip".into();
         let path = dir.path().join("meta.yml");
-        std::fs::write(&path, serde_yaml::to_string(&meta).unwrap()).unwrap();
+        std::fs::write(&path, uk_util::yaml::to_string(&meta).unwrap()).unwrap();
         assert_eq!(parse_meta(&path).unwrap(), meta);
     }
 }

@@ -92,7 +92,7 @@ impl<'a> ProfileService<'a> {
             log::warn!("Failed to read profile data from {}", path.display());
             return Ok(None);
         };
-        match serde_yaml::from_str(&text) {
+        match uk_util::yaml::from_str(&text) {
             Ok(data) => Ok(Some(data)),
             Err(e) => {
                 log::warn!("Failed to parse profile data from {}: {e}", path.display());
@@ -116,7 +116,7 @@ impl<'a> ProfileService<'a> {
         let Ok(text) = fs_err::read_to_string(&path) else {
             return Ok(None);
         };
-        serde_yaml::from_str(&text).map(Some).map_err(Into::into)
+        uk_util::yaml::from_str(&text).map(Some).map_err(Into::into)
     }
 
     /// Every profile on disk paired with the number of mods it actually
@@ -195,7 +195,7 @@ mod tests {
         fs_err::create_dir_all(profiles_dir.join("Default")).unwrap();
         fs_err::write(
             profiles_dir.join("Default").join("profile.yml"),
-            serde_yaml::to_string(&Profile::default()).unwrap(),
+            uk_util::yaml::to_string(&Profile::default()).unwrap(),
         )
         .unwrap();
         // A profile dir without profile.yml: listed, but reads as None.

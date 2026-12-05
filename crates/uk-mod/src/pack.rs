@@ -39,9 +39,9 @@ use crate::{
 pub type ZipWriter = Arc<Mutex<ZipW<fs::File>>>;
 
 static NX_HASH_TABLE: LazyLock<StockHashTable> =
-    LazyLock::new(|| StockHashTable::new(&botw_utils::hashes::Platform::Switch));
+    LazyLock::new(|| StockHashTable::new(botw_utils::hashes::Platform::Switch));
 static WIIU_HASH_TABLE: LazyLock<StockHashTable> =
-    LazyLock::new(|| StockHashTable::new(&botw_utils::hashes::Platform::WiiU));
+    LazyLock::new(|| StockHashTable::new(botw_utils::hashes::Platform::WiiU));
 
 pub struct ModPacker {
     source_dir: PathBuf,
@@ -633,7 +633,7 @@ impl ModPacker {
                 )?;
                 manifest.aoc_files.insert("Pack/AocMainField.pack".into());
             }
-            let manifest = serde_yaml::to_string(&manifest)?;
+            let manifest = uk_util::yaml::to_string(&manifest)?;
             log::info!("Writing manifest");
             let mut zip = self_.zip.lock();
             zip.start_file(
@@ -705,7 +705,7 @@ impl ModPacker {
             Ok(mut zip) => {
                 log::info!("Writing meta");
                 zip.start_file("meta.yml", self._zip_opts)?;
-                zip.write_all(serde_yaml::to_string(&self.meta)?.as_bytes())?;
+                zip.write_all(uk_util::yaml::to_string(&self.meta)?.as_bytes())?;
                 zip.finish()?
             }
             Err(_) => {
@@ -729,7 +729,7 @@ mod tests {
         env_logger::init();
         let source = Path::new("test/wiiu");
         let dest = Path::new("test/wiiu.zip");
-        let rom_reader = serde_yaml::from_str::<ResourceReader>(
+        let rom_reader = uk_util::yaml::from_str::<ResourceReader>(
             &std::fs::read_to_string("../.vscode/dump.yml").unwrap(),
         )
         .unwrap();
