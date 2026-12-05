@@ -79,15 +79,25 @@ impl Mod {
 
     pub fn manifest_with_options(&self, options: impl AsRef<[ModOption]>) -> Result<Arc<Manifest>> {
         static MANIFEST_CACHE: ManifestCache = LazyLock::new(|| RwLock::new(HashMap::default()));
-        match MANIFEST_CACHE
-            .write()
-            .entry((
-                self.hash,
-                options.as_ref().iter().map(|o| o.path.clone()).collect(),
-            ))
-            .or_insert_with(|| {
-                ModReader::open(&self.path, options.as_ref()).map(|r| Arc::new(r.manifest))
-            }) {
+        let key = (
+            self.hash,
+            options.as_ref().iter().map(|o| o.path.clone()).collect(),
+        );
+        let cached = MANIFEST_CACHE.read().get(&key).map(|result| {
+            match result {
+                Ok(manifest) => Ok(manifest.clone()),
+                Err(e) => Err(anyhow::format_err!("{:?}", e)),
+            }
+        });
+        if let Some(result) = cached {
+            return result;
+        }
+
+        // Archive I/O and YAML parsing must not serialize unrelated manifest
+        // loads behind the cache's write lock. A racing duplicate load is
+        // cheaper than blocking every reader for the duration of a slow archive.
+        let loaded = ModReader::open(&self.path, options.as_ref()).map(|r| Arc::new(r.manifest));
+        match MANIFEST_CACHE.write().entry(key).or_insert(loaded) {
             Ok(manifest) => Ok(manifest.clone()),
             Err(e) => Err(anyhow::format_err!("{:?}", e)),
         }

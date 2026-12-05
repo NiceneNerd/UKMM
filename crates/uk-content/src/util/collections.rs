@@ -611,15 +611,16 @@ macro_rules! impl_delete_map {
             }
 
             fn merge(&self, other: &Self) -> Self {
-                Self(
-                    self.0
-                        .iter()
-                        .chain(other.0.iter())
-                        .collect::<IndexMap<_, _>>()
-                        .into_iter()
-                        .filter_map(|(k, (v, del))| (!*del).then(|| (k.clone(), (v.clone(), false))))
-                        .collect(),
-                )
+                let mut merged = self.0.clone();
+                merged.retain(|key, (_, del)| {
+                    !*del && !matches!(other.0.get(key), Some((_, true)))
+                });
+                for (key, (value, del)) in &other.0 {
+                    if !*del {
+                        merged.insert(key.clone(), (value.clone(), false));
+                    }
+                }
+                Self(merged)
             }
         }
 

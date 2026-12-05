@@ -818,7 +818,7 @@ impl ResourceData {
             } else if is_mergeable_sarc(name, &data) {
                 Ok(ResourceData::Sarc(SarcMap::from_binary(data)?))
             } else {
-                Ok(ResourceData::Binary(data.to_vec()))
+                Ok(ResourceData::Binary(data.into_owned()))
             }
         }
         inner(name.as_ref(), data.into())
@@ -870,5 +870,22 @@ impl ResourceData {
             ResourceData::Sarc(sarc) => Some(sarc),
             _ => None,
         }
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod allocation_tests {
+    use super::*;
+
+    #[test]
+    fn unmergeable_owned_binary_keeps_its_allocation() {
+        let data = vec![7_u8; 32];
+        let pointer = data.as_ptr();
+        let resource = ResourceData::from_binary("unrecognized.bin", data).unwrap();
+        let ResourceData::Binary(data) = resource else {
+            panic!("expected an unmergeable binary resource");
+        };
+        assert_eq!(data.as_ptr(), pointer);
     }
 }

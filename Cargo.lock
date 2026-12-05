@@ -10330,6 +10330,7 @@ dependencies = [
  "serde_json",
  "serde_with",
  "smartstring",
+ "tempfile",
  "thiserror 2.0.21",
  "typetag",
  "uk-content",

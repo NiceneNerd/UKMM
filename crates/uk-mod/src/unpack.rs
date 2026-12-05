@@ -607,6 +607,9 @@ impl ModUnpacker {
             });
             for mod_ in self.mods.iter() {
                 for lang in langs.iter() {
+                    if !mod_.file_exists(lang.message_path().as_str().as_ref()) {
+                        continue;
+                    }
                     if let Ok(packs) = mod_.get_versions(lang.message_path().as_str().as_ref()) {
                         for pack in packs {
                             let Some(MergeableResource::MessagePack(version)) =
@@ -700,6 +703,10 @@ impl ModUnpacker {
         for (data, mod_) in self
             .mods
             .iter()
+            // The manifest is the union of the base and enabled options, so an
+            // absent path cannot be supplied by this reader. Avoid probing every
+            // installed archive for every output file.
+            .filter(|mod_| mod_.file_exists(file.as_ref()))
             .filter_map(|mod_| {
                 mod_.get_versions(filepath.as_ref())
                     .ok()
@@ -827,10 +834,13 @@ impl ModUnpacker {
 /// Frontends turn the bytes into their own image type.
 pub fn read_thumbnail(path: impl AsRef<Path>) -> Result<Option<Vec<u8>>> {
     let path = path.as_ref();
+    let zip = path
+        .is_file()
+        .then(|| ParallelZipReader::open(path, true))
+        .transpose()?;
     for ext in ["jpg", "jpeg", "png", "svg"] {
         let name = format!("thumb.{ext}");
-        if path.is_file() {
-            let zip = ParallelZipReader::open(path, true)?;
+        if let Some(zip) = &zip {
             if let Ok(data) = zip.get_file(&name) {
                 return Ok(Some(data));
             }
@@ -881,6 +891,50 @@ pub fn unzip_mod(mod_path: &Path, out_path: &Path) -> Result<()> {
 mod tests {
 
     use super::*;
+
+    #[test]
+    fn archive_manifest_paths_and_svg_thumbnail_are_preserved() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("mod.zip");
+        let options = zip::write::SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Stored);
+        let mut zip = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
+        let meta = Meta::blank(crate::ModPlatform::Universal);
+        zip.start_file("meta.yml", options).unwrap();
+        std::io::Write::write_all(
+            &mut zip,
+            uk_util::yaml::to_string(&meta).unwrap().as_bytes(),
+        )
+        .unwrap();
+        let manifest = Manifest {
+            content_files: ["Actor/Info/Test.product.byml".into()]
+                .into_iter()
+                .collect(),
+            aoc_files:     ["Map/MainField/A-1/A-1_Dynamic.smubin".into()]
+                .into_iter()
+                .collect(),
+        };
+        zip.start_file("manifest.yml", options).unwrap();
+        std::io::Write::write_all(
+            &mut zip,
+            uk_util::yaml::to_string(&manifest).unwrap().as_bytes(),
+        )
+        .unwrap();
+        let thumbnail = b"<svg xmlns=\"http://www.w3.org/2000/svg\"/>";
+        zip.start_file("thumb.svg", options).unwrap();
+        std::io::Write::write_all(&mut zip, thumbnail).unwrap();
+        zip.finish().unwrap();
+
+        let reader = ModReader::open(&path, vec![]).unwrap();
+        assert!(reader.file_exists(Path::new("Actor/Info/Test.product.byml")));
+        assert!(reader.file_exists(Path::new("Map/MainField/A-1/A-1_Dynamic.smubin")));
+        assert!(!reader.file_exists(Path::new("Actor/Info/Missing.product.byml")));
+        assert_eq!(
+            read_thumbnail(&path).unwrap().as_deref(),
+            Some(thumbnail.as_slice())
+        );
+    }
+
     #[test]
     fn read_mod() {
         let mod_reader = ModReader::open("test/wiiu.zip", vec![]).unwrap();
