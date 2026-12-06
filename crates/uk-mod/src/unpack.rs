@@ -153,6 +153,11 @@ impl ParallelZipReader {
         self.borrow_files().keys()
     }
 
+    /// Whether the archive contains `file`, without reading it.
+    pub fn has_file(&self, file: impl AsRef<Path>) -> bool {
+        self.borrow_files().contains_key(file.as_ref())
+    }
+
     pub fn get_file(&self, file: impl AsRef<Path>) -> Result<Vec<u8>> {
         fn inner(self_: &ParallelZipReader, file: &Path) -> Result<Vec<u8>> {
             self_
@@ -422,6 +427,40 @@ impl ModReader {
     /// one. See [`read_thumbnail`].
     pub fn thumbnail(&self) -> Result<Option<Vec<u8>>> {
         read_thumbnail(&self.path)
+    }
+
+    /// Whether this mod stores `name`, without reading or decompressing it.
+    ///
+    /// Unlike [`ResourceLoader::file_exists`], this checks the archive itself.
+    /// The manifest lists root files, but a resource nested in a SARC is
+    /// stored at its canonical path without its own manifest entry.
+    fn has_file_data(&self, name: impl AsRef<Path>) -> bool {
+        let canon = canonicalize(name);
+        if let Some(zip) = self.zip.as_ref() {
+            if zip.has_file(canon.as_str()) {
+                return true;
+            }
+        } else if self.path.join(canon.as_str()).is_file() {
+            return true;
+        }
+        for opt in &self.options {
+            let path = Path::new("options").join(&opt.path).join(canon.as_str());
+            if let Some(zip) = self.zip.as_ref() {
+                if zip.has_file(&path) {
+                    return true;
+                }
+            } else if self.path.join(path).is_file() {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// Whether [`Self::get_versions`] can supply `name`, including its AOC
+    /// fallback, without reading the resource.
+    fn has_version(&self, name: &Path) -> bool {
+        self.has_file_data(name)
+            || self.has_file_data(format!("Aoc/0010/{}", name.to_string_lossy()))
     }
 
     pub fn get_versions(&self, name: &Path) -> Result<Vec<Vec<u8>>> {
@@ -703,10 +742,10 @@ impl ModUnpacker {
         for (data, mod_) in self
             .mods
             .iter()
-            // The manifest is the union of the base and enabled options, so an
-            // absent path cannot be supplied by this reader. Avoid probing every
+            // Check the archive, not just the manifest: resources nested in a
+            // SARC have no root-file manifest entry. This avoids probing every
             // installed archive for every output file.
-            .filter(|mod_| mod_.file_exists(file.as_ref()))
+            .filter(|mod_| mod_.has_version(filepath.as_ref()))
             .filter_map(|mod_| {
                 mod_.get_versions(filepath.as_ref())
                     .ok()
@@ -932,6 +971,84 @@ mod tests {
         assert_eq!(
             read_thumbnail(&path).unwrap().as_deref(),
             Some(thumbnail.as_slice())
+        );
+    }
+
+    /// A mod can supply a resource nested in a SARC even though the manifest
+    /// lists only the SARC itself.
+    #[test]
+    fn nested_sarc_resources_are_found_in_the_mod() {
+        let directory = tempfile::tempdir().unwrap();
+        let mod_path = directory.path().join("mod.zip");
+        let pack = "Actor/Pack/Item_Test_999.sbactorpack";
+        let inner = "Actor/AIProgram/Item_Test_999.baiprog";
+        let options = zip::write::SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Stored);
+        let mut zip = zip::ZipWriter::new(std::fs::File::create(&mod_path).unwrap());
+        zip.start_file("meta.yml", options).unwrap();
+        std::io::Write::write_all(
+            &mut zip,
+            uk_util::yaml::to_string(&Meta::blank(crate::ModPlatform::Universal))
+                .unwrap()
+                .as_bytes(),
+        )
+        .unwrap();
+        let manifest = Manifest {
+            content_files: [pack.into()].into_iter().collect(),
+            aoc_files:     Default::default(),
+        };
+        zip.start_file("manifest.yml", options).unwrap();
+        std::io::Write::write_all(
+            &mut zip,
+            uk_util::yaml::to_string(&manifest).unwrap().as_bytes(),
+        )
+        .unwrap();
+        for (name, resource) in [
+            (
+                "Actor/Pack/Item_Test_999.bactorpack",
+                ResourceData::Sarc(SarcMap {
+                    alignment: 0x1000,
+                    files:     [String::from(inner)].into_iter().collect(),
+                }),
+            ),
+            (inner, ResourceData::Binary(b"nested resource".to_vec())),
+        ] {
+            zip.start_file(name, options).unwrap();
+            let data = minicbor_ser::to_vec(&resource).unwrap();
+            std::io::Write::write_all(&mut zip, &zstd::bulk::compress(&data, 0).unwrap()).unwrap();
+        }
+        zip.finish().unwrap();
+
+        // The dump only needs the folder that proves it is a base-game dump;
+        // the new actor does not exist in it.
+        let content = directory.path().join("content");
+        let test_file = content.join("Map/MainField/A-1/A-1.00_Clustering.sblwp");
+        std::fs::create_dir_all(test_file.parent().unwrap()).unwrap();
+        std::fs::write(&test_file, b"").unwrap();
+        let dump = ResourceReader::from_unpacked_dirs(
+            Some(&content),
+            None::<&Path>,
+            None::<&Path>,
+            Endian::Big,
+        )
+        .unwrap();
+        let out_dir = directory.path().join("out");
+        ModUnpacker::new(
+            Arc::new(dump),
+            Endian::Big,
+            Language::USen,
+            vec![ModReader::open(&mod_path, vec![]).unwrap()],
+            out_dir.clone(),
+        )
+        .unpack()
+        .unwrap();
+
+        let data = std::fs::read(out_dir.join("content").join(pack)).unwrap();
+        let sarc = roead::sarc::Sarc::new(data).unwrap();
+        let data = sarc.get_data(inner).unwrap();
+        assert_eq!(
+            roead::yaz0::decompress_if(data).as_ref(),
+            b"nested resource"
         );
     }
 
