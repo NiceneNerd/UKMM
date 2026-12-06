@@ -70,6 +70,8 @@ Changes from the GUI refactor branch `gui2` (not yet released):
 
 **Fixed**
 
+- A resource missing from the update dump now falls back to the base-game copy
+  instead of failing the merge. UKMM logs a warning when this happens.
 - Adding a mod to another profile now keeps the mod's options and whether it
   is enabled. Adding a mod the profile already has is no longer an error.
 - Converting a BNP now inflates every SARC in it with the base game's files,
