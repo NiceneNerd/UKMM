@@ -70,6 +70,9 @@ Changes from the GUI refactor branch `gui2` (not yet released):
 
 **Fixed**
 
+- Deleted entries in merge collections no longer truncate owned iteration or count as
+  live values during lookup. Map lookups that restore a deleted entry now make it live
+  again.
 - Merging now finds mod resources nested inside SARCs even though the mod's
   manifest lists only the SARC itself. Mods that add new actor packs, such as
   Crafting Project, no longer fail with "No copy ... found in game dump or any

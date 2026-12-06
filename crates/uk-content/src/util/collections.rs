@@ -24,9 +24,7 @@ where
     type Item = T;
 
     fn next(&mut self) -> Option<Self::Item> {
-        self.inner
-            .next()
-            .and_then(|(item, del)| (!del).then_some(item))
+        self.inner.find_map(|(item, del)| (!del).then_some(item))
     }
 }
 
@@ -83,15 +81,11 @@ impl<T: Clone + PartialEq> DeleteVec<T> {
     }
 
     pub fn is_empty(&self) -> bool {
-        self.0.len() == 0
+        self.iter().next().is_none()
     }
 
     pub fn get(&self, index: usize) -> Option<&T> {
-        if let Some((val, false)) = self.0.get(index) {
-            Some(val)
-        } else {
-            None
-        }
+        self.iter().nth(index)
     }
 
     #[inline]
@@ -107,7 +101,7 @@ impl<T: Clone + PartialEq> DeleteVec<T> {
     pub fn deleted(&self) -> Vec<&T> {
         self.0
             .iter()
-            .filter_map(|(k, del)| (!*del).then_some(k))
+            .filter_map(|(item, del)| (*del).then_some(item))
             .collect()
     }
 
@@ -170,7 +164,7 @@ impl<T: Clone + PartialEq> Mergeable for DeleteVec<T> {
                 all_items.insert(idx, (item.clone(), false));
             }
         }
-        Self(all_items).and_delete()
+        Self(all_items)
     }
 }
 
@@ -220,7 +214,7 @@ impl<T: DeleteKey> DeleteSet<T> {
     pub fn deleted(&self) -> Vec<&T> {
         self.0
             .iter()
-            .filter_map(|(k, del)| (!*del).then_some(k))
+            .filter_map(|(item, del)| (*del).then_some(item))
             .collect()
     }
 
@@ -242,40 +236,15 @@ impl<T: DeleteKey> DeleteSet<T> {
 
     #[inline]
     pub fn contains(&self, item: impl Borrow<T>) -> bool {
-        self.0.contains_key(item.borrow())
+        matches!(self.0.get(item.borrow()), Some(false))
     }
-
-    /*
-    pub fn diff(&self, other: &Self) -> Self {
-        other
-            .iter()
-            .filter(|it| !self.contains(*it))
-            .map(|it| (it.clone(), false))
-            .chain(
-                self.iter()
-                    .filter(|&it| (!other.contains(it)))
-                    .map(|it| (it.clone(), true)),
-            )
-            .collect()
-    }
-
-    pub fn merge(&self, other: &Self) -> Self {
-        Self(
-            self.0
-                .keys()
-                .chain(other.0.keys())
-                .map(|k| (k.clone(), other.0.get(k).copied().unwrap_or(false)))
-                .collect(),
-        )
-    }
-    */
 
     pub fn len(&self) -> usize {
         self.iter().count()
     }
 
     pub fn is_empty(&self) -> bool {
-        self.0.is_empty()
+        self.iter().next().is_none()
     }
 }
 
@@ -295,11 +264,10 @@ impl<T: DeleteKey> Mergeable for DeleteSet<T> {
 
     fn merge(&self, diff: &Self) -> Self {
         self.iter()
-            .filter(|it| !diff.contains(*it))
+            .filter(|item| !diff.0.contains_key(*item))
             .chain(diff.iter())
             .cloned()
-            .collect::<Self>()
-            .and_delete()
+            .collect()
     }
 }
 
@@ -349,7 +317,7 @@ impl<T: DeleteKey + Ord> SortedDeleteSet<T> {
     pub fn deleted(&self) -> Vec<&T> {
         self.0
             .iter()
-            .filter_map(|(k, del)| (!*del).then_some(k))
+            .filter_map(|(item, del)| (*del).then_some(item))
             .collect()
     }
 
@@ -366,7 +334,7 @@ impl<T: DeleteKey + Ord> SortedDeleteSet<T> {
 
     #[inline]
     pub fn is_empty(&self) -> bool {
-        self.0.is_empty()
+        self.iter().next().is_none()
     }
 
     #[inline]
@@ -391,7 +359,7 @@ impl<T: DeleteKey + Ord> SortedDeleteSet<T> {
 
     #[inline]
     pub fn contains(&self, item: impl Borrow<T>) -> bool {
-        self.0.contains_key(item.borrow())
+        matches!(self.0.get(item.borrow()), Some(false))
     }
 
     #[inline]
@@ -441,8 +409,7 @@ where
 
     fn next(&mut self) -> Option<Self::Item> {
         self.inner
-            .next()
-            .and_then(|(key, (val, del))| (!del).then_some((key, val)))
+            .find_map(|(key, (val, del))| (!del).then_some((key, val)))
     }
 }
 
@@ -473,7 +440,7 @@ macro_rules! impl_delete_map {
 
         impl<T: $($key)*, U: PartialEq + Clone> PartialEq for $type<T, U> {
             fn eq(&self, other: &Self) -> bool {
-                self.0.len() == other.0.len() && self.iter().all(|(k, v)| other.get(k) == Some(v))
+                self.0 == other.0
             }
         }
 
@@ -490,7 +457,7 @@ macro_rules! impl_delete_map {
 
             #[inline]
             pub fn is_empty(&self) -> bool {
-                self.0.is_empty()
+                self.iter().next().is_none()
             }
 
             #[inline]
@@ -503,13 +470,6 @@ macro_rules! impl_delete_map {
             pub fn delete(&mut self) {
                 self.0.retain(|_, (_, del)| !*del);
             }
-
-            // pub fn deleted(&self) -> IndexMap<T, U> {
-            //     self.0
-            //         .iter()
-            //         .filter_map(|(k, v)| (!self.1[k]).then(|| (k.clone(), v.clone())))
-            //         .collect()
-            // }
 
             #[inline]
             pub fn set_delete(&mut self, key: impl Borrow<T>) {
@@ -557,7 +517,7 @@ macro_rules! impl_delete_map {
 
             #[inline]
             pub fn contains_key(&self, key: impl Borrow<T>) -> bool {
-                self.0.contains_key(key.borrow())
+                matches!(self.0.get(key.borrow()), Some((_, false)))
             }
 
             #[inline]
@@ -571,13 +531,25 @@ macro_rules! impl_delete_map {
             }
 
             #[inline]
-            pub fn get_or_insert_default(&mut self, key: impl Into<T>) -> &mut U where U: Default {
-                &mut self.0.entry(key.into()).or_insert_with(|| (Default::default(), false)).0
+            pub fn get_or_insert_default(&mut self, key: impl Into<T>) -> &mut U
+            where
+                U: Default,
+            {
+                self.get_or_insert_with(key, U::default)
             }
 
             #[inline]
-            pub fn get_or_insert_with(&mut self, key: impl Into<T>, with: impl Fn() -> U) -> &mut U {
-                &mut self.0.entry(key.into()).or_insert_with(|| (with(), false)).0
+            pub fn get_or_insert_with(
+                &mut self,
+                key: impl Into<T>,
+                with: impl FnOnce() -> U,
+            ) -> &mut U {
+                let (value, deleted) = self
+                    .0
+                    .entry(key.into())
+                    .or_insert_with(|| (with(), false));
+                *deleted = false;
+                value
             }
 
             #[inline]
@@ -592,9 +564,8 @@ macro_rules! impl_delete_map {
 
             #[inline]
             pub fn extend(&mut self, other: impl IntoIterator<Item = (T, U)>) {
-                for (k, v) in other {
-                    self.0.insert(k.clone(), (v, false));
-                }
+                self.0
+                    .extend(other.into_iter().map(|(key, value)| (key, (value, false))));
             }
         }
 
@@ -627,7 +598,6 @@ macro_rules! impl_delete_map {
         impl<T: $($key)*, U: crate::prelude::Mergeable + Clone + PartialEq + Default> $type<T, U> {
             pub fn deep_diff(&self, other: &Self) -> Self {
                 other
-                    // .0
                     .iter()
                     .filter_map(|(k, other_map)| {
                         if let Some(self_map) = self.get(k) {
@@ -649,21 +619,13 @@ macro_rules! impl_delete_map {
             pub fn deep_merge(&self, diff: &Self) -> Self {
                 let keys: IndexSet<_> = self.keys().chain(diff.keys()).cloned().collect();
                 keys.into_iter()
-                    .map(|key| {
-                        let (self_map, diff_map) = (self.get(&key), diff.get(&key));
-                        if let (Some(self_map), Some(diff_map)) = (self_map, diff_map) {
-                            (key.clone(), self_map.merge(diff_map), unsafe {
-                                // We know this is sound because we just checked that `key`
-                                // is in `diff`.
-                                diff.is_delete(&key).unwrap_unchecked()
-                            })
-                        } else {
-                            (key.clone(), unsafe {
-                                // We know this is sound because the key had to come from
-                                // one of these two maps.
-                                diff_map.or(self_map).cloned().unwrap_unchecked()
-                            }, diff.is_delete(&key).unwrap_or_default())
-                        }
+                    .filter_map(|key| {
+                        let value = match (self.get(&key), diff.get(&key)) {
+                            (Some(base), Some(change)) => base.merge(change),
+                            (base, change) => base.or(change).cloned()?,
+                        };
+                        let deleted = diff.is_delete(&key).unwrap_or_default();
+                        Some((key, value, deleted))
                     })
                     .collect::<$type<_, _>>()
                     .and_delete()
@@ -689,3 +651,121 @@ impl<T: DeleteKey, U: PartialEq + Clone> DeleteMap<T, U> {
 pub struct SortedDeleteMap<T: DeleteKey + Ord, U: PartialEq + Clone>(BTreeMap<T, (U, bool)>);
 
 impl_delete_map!(SortedDeleteMap, BTreeMap<T, (U, bool)>, DeleteKey + Ord);
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::prelude::Mergeable;
+
+    #[test]
+    fn owned_iteration_skips_every_tombstone() {
+        let vec = DeleteVec::<i32>::from_iter([(1, false), (2, true), (3, false)]);
+        assert_eq!(vec.into_iter().collect::<Vec<_>>(), [1, 3]);
+
+        let set = DeleteSet::<i32>::from_iter([(1, false), (2, true), (3, false)]);
+        assert_eq!(set.into_iter().collect::<Vec<_>>(), [1, 3]);
+
+        let sorted_set = SortedDeleteSet::<i32>::from_iter([(1, false), (2, true), (3, false)]);
+        assert_eq!(sorted_set.into_iter().collect::<Vec<_>>(), [1, 3]);
+
+        let map = DeleteMap::from_iter([(1, 'a', false), (2, 'b', true), (3, 'c', false)]);
+        assert_eq!(map.into_iter().collect::<Vec<_>>(), [(1, 'a'), (3, 'c')]);
+
+        let sorted_map =
+            SortedDeleteMap::from_iter([(1, 'a', false), (2, 'b', true), (3, 'c', false)]);
+        assert_eq!(sorted_map.into_iter().collect::<Vec<_>>(), [
+            (1, 'a'),
+            (3, 'c')
+        ]);
+    }
+
+    #[test]
+    fn live_views_ignore_tombstones() {
+        let vec = DeleteVec::from_iter([(1, true), (2, false)]);
+        assert_eq!(vec.len(), 1);
+        assert_eq!(vec.get(0), Some(&2));
+        assert_eq!(vec.deleted(), [&1]);
+        assert!(!vec.contains(1));
+        assert!(DeleteVec::<i32>::from_iter([(1, true)]).is_empty());
+
+        let set = DeleteSet::from_iter([(1, true), (2, false)]);
+        assert_eq!(set.len(), 1);
+        assert_eq!(set.deleted(), [&1]);
+        assert!(!set.contains(1));
+        assert!(DeleteSet::<i32>::from_iter([(1, true)]).is_empty());
+
+        let sorted_set = SortedDeleteSet::from_iter([(1, true), (2, false)]);
+        assert_eq!(sorted_set.len(), 1);
+        assert_eq!(sorted_set.deleted(), [&1]);
+        assert!(!sorted_set.contains(1));
+        assert!(SortedDeleteSet::<i32>::from_iter([(1, true)]).is_empty());
+
+        let map = DeleteMap::from_iter([(1, 'a', true), (2, 'b', false)]);
+        assert_eq!(map.len(), 1);
+        assert!(!map.contains_key(1));
+        assert_eq!(map.get(1), None);
+        assert!(DeleteMap::<i32, char>::from_iter([(1, 'a', true)]).is_empty());
+
+        let sorted_map = SortedDeleteMap::from_iter([(1, 'a', true), (2, 'b', false)]);
+        assert_eq!(sorted_map.len(), 1);
+        assert!(!sorted_map.contains_key(1));
+        assert_eq!(sorted_map.get(1), None);
+        assert!(SortedDeleteMap::<i32, char>::from_iter([(1, 'a', true)]).is_empty());
+    }
+
+    #[test]
+    fn map_equality_includes_tombstones() {
+        let deleted = DeleteMap::from_iter([(1, 'a', true)]);
+        assert_ne!(deleted, DeleteMap::from_iter([(1, 'a', false)]));
+        assert_ne!(deleted, DeleteMap::from_iter([(1, 'b', true)]));
+        assert_ne!(deleted, DeleteMap::from_iter([(2, 'a', true)]));
+
+        let sorted_deleted = SortedDeleteMap::from_iter([(1, 'a', true)]);
+        assert_ne!(
+            sorted_deleted,
+            SortedDeleteMap::from_iter([(1, 'a', false)])
+        );
+        assert_ne!(sorted_deleted, SortedDeleteMap::from_iter([(1, 'b', true)]));
+        assert_ne!(sorted_deleted, SortedDeleteMap::from_iter([(2, 'a', true)]));
+    }
+
+    #[test]
+    fn map_accessors_restore_deleted_entries() {
+        let mut map = DeleteMap::from_iter([(1, 'a', true)]);
+        assert_eq!(map.get_or_insert_default(1), &'a');
+        assert_eq!(map.get(1), Some(&'a'));
+
+        map.set_delete(1);
+        assert_eq!(map.get_or_insert_with(1, || 'b'), &'a');
+        assert_eq!(map.get(1), Some(&'a'));
+    }
+
+    #[test]
+    fn diff_merge_roundtrips_apply_tombstones() {
+        let base_vec = DeleteVec::from_iter([1, 2, 3]);
+        let other_vec = DeleteVec::from_iter([4, 2, 3]);
+        assert_eq!(base_vec.merge(&base_vec.diff(&other_vec)), other_vec);
+
+        let base_set = DeleteSet::from_iter([1, 2, 3]);
+        let other_set = DeleteSet::from_iter([2, 3, 4]);
+        assert_eq!(base_set.merge(&base_set.diff(&other_set)), other_set);
+
+        let base_sorted_set = SortedDeleteSet::from_iter([1, 2, 3]);
+        let other_sorted_set = SortedDeleteSet::from_iter([2, 3, 4]);
+        assert_eq!(
+            base_sorted_set.merge(&base_sorted_set.diff(&other_sorted_set)),
+            other_sorted_set
+        );
+
+        let base_map = DeleteMap::from_iter([(1, 'a'), (2, 'b')]);
+        let other_map = DeleteMap::from_iter([(2, 'c'), (3, 'd')]);
+        assert_eq!(base_map.merge(&base_map.diff(&other_map)), other_map);
+
+        let base_sorted_map = SortedDeleteMap::from_iter([(1, 'a'), (2, 'b')]);
+        let other_sorted_map = SortedDeleteMap::from_iter([(2, 'c'), (3, 'd')]);
+        assert_eq!(
+            base_sorted_map.merge(&base_sorted_map.diff(&other_sorted_map)),
+            other_sorted_map
+        );
+    }
+}
