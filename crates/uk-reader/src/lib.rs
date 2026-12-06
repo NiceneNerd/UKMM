@@ -261,10 +261,11 @@ impl ResourceReader {
             .map_err(|e| Arc::try_unwrap(e).unwrap_or_else(|e| anyhow::format_err!("{e}").into()))
     }
 
+    /// Returns the first available dump copy of `path`, preferring DLC, update,
+    /// then base-game files.
     pub fn get_bytes_uncached(&self, path: impl AsRef<Path>) -> Result<Vec<u8>> {
         let canon = canonicalize(path.as_ref());
-        // Copy the paths out of the map and drop the guard: looking a file up
-        // can recurse back into the map.
+        // Drop the map guard before nested SARC lookups recurse into the map.
         let paths = *self
             .file_map
             .get(&canon)
@@ -274,34 +275,28 @@ impl ResourceReader {
             if file_path.is_empty() {
                 continue;
             }
-            let result = match file_path.contains("//") {
-                false => {
-                    match dump {
-                        0 => {
-                            self.source
-                                .get_aoc_file_data(&PathBuf::from(file_path.to_string()))
-                        }
-                        1 => {
-                            self.source
-                                .get_update_file_data(&PathBuf::from(file_path.to_string()))
-                        }
-                        2 => {
-                            self.source
-                                .get_base_file_data(&PathBuf::from(file_path.to_string()))
-                        }
-                        _ => {
-                            unreachable!("An [Arc<&str>;3] cannot be longer than length 3")
-                        }
+            let result = if file_path.contains("//") {
+                self.get_bytes_from_sarc(file_path, dump == 0)
+            } else {
+                match dump {
+                    0 => {
+                        self.source
+                            .get_aoc_file_data(&PathBuf::from(file_path.to_string()))
                     }
+                    1 => {
+                        self.source
+                            .get_update_file_data(&PathBuf::from(file_path.to_string()))
+                    }
+                    2 => {
+                        self.source
+                            .get_base_file_data(&PathBuf::from(file_path.to_string()))
+                    }
+                    _ => unreachable!("An [Arc<&str>;3] cannot be longer than length 3"),
                 }
-                true => self.get_bytes_from_sarc(file_path, dump == 0),
             };
             match result {
                 Ok(data) => {
                     if let Some(error) = last_error {
-                        // The file is not in the dump folder the map says it
-                        // should be in. Rather than failing the whole merge,
-                        // fall back to the next copy of the file.
                         log::warn!(
                             "Using a fallback copy of {canon}: the preferred copy was unavailable \
                              ({error})"
@@ -411,15 +406,15 @@ impl ResourceReader {
 
 #[cfg(test)]
 mod tests {
-    use std::path::Path;
+    use std::path::{Path, PathBuf};
 
     use roead::{Endian as RoeadEndian, sarc::SarcWriter};
 
     use super::ResourceReader;
     use crate::ROMError;
 
-    /// The files a dump folder needs for the reader to accept it.
-    fn make_content_dump(root: &Path) -> std::path::PathBuf {
+    // `Unpacked::new` validates dumps by looking for these marker files.
+    fn make_content_dump(root: &Path) -> PathBuf {
         let content = root.join("content");
         let clustering = content.join("Map/MainField/A-1/A-1.00_Clustering.sblwp");
         std::fs::create_dir_all(
@@ -432,8 +427,7 @@ mod tests {
         content
     }
 
-    /// The files an update dump folder needs for the reader to accept it.
-    fn make_update_dump(root: &Path) -> std::path::PathBuf {
+    fn make_update_dump(root: &Path) -> PathBuf {
         let update = root.join("update");
         let test = update.join("Actor/Pack/Enemy_Lynel_Dark.sbactorpack");
         std::fs::create_dir_all(test.parent().expect("the dump file has a parent folder"))
@@ -442,20 +436,13 @@ mod tests {
         update
     }
 
-    /// A file that is in the update dump but not the base dump is still found
-    /// when the update dump does not have it.
-    ///
-    /// The file map says `Actor/AIProgram/ArrowRoot.baiprog` lives in the
-    /// update dump's `Actor/Pack/Weapon_Arrow_020.sbactorpack`, and in the
-    /// base dump's `Pack/TitleBG.pack`. A dump that is missing the update
-    /// copy still has the base one, so the base one is used.
     #[test]
     fn a_missing_update_copy_falls_back_to_the_base_dump() {
         let dir = tempfile::tempdir().expect("create a temporary directory");
         let content = make_content_dump(dir.path());
         let update = make_update_dump(dir.path());
 
-        // The base dump has the file, nested in a pack inside another pack.
+        // ArrowRoot has both update and base locations in the shipped file map.
         let mut inner = SarcWriter::new(RoeadEndian::Big);
         inner.files.insert(
             "Actor/AIProgram/ArrowRoot.baiprog".into(),
@@ -478,14 +465,12 @@ mod tests {
         )
         .expect("create the dump reader");
 
-        // The update copy is missing, so the base one is used.
         let data = reader
             .get_bytes_uncached("Actor/AIProgram/ArrowRoot.baiprog")
             .expect("the file should be found in the base dump");
         assert_eq!(data, b"the arrow's AI program");
     }
 
-    /// A file that is nowhere in the dump is still an error.
     #[test]
     fn a_file_that_is_nowhere_is_an_error() {
         let dir = tempfile::tempdir().expect("create a temporary directory");
@@ -499,8 +484,7 @@ mod tests {
         )
         .expect("create the dump reader");
 
-        // The file map puts this one only in the update dump, and the update
-        // dump does not have it, so there is nowhere to fall back to.
+        // This resource has only an update-dump location.
         let error = reader
             .get_bytes_uncached("Model/Weapon_Sword_050.bfres")
             .expect_err("the file is not in the dump");

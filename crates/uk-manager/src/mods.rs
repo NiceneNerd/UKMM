@@ -93,9 +93,8 @@ impl Mod {
             return result;
         }
 
-        // Archive I/O and YAML parsing must not serialize unrelated manifest
-        // loads behind the cache's write lock. A racing duplicate load is
-        // cheaper than blocking every reader for the duration of a slow archive.
+        // Do not hold the write lock during archive I/O; a racing duplicate load
+        // is cheaper than blocking every reader.
         let loaded = ModReader::open(&self.path, options.as_ref()).map(|r| Arc::new(r.manifest));
         match MANIFEST_CACHE.write().entry(key).or_insert(loaded) {
             Ok(manifest) => Ok(manifest.clone()),
@@ -581,11 +580,10 @@ impl Manager {
         }
     }
 
-    /// Copies a mod into another profile, keeping its options and whether it
-    /// is enabled. The mod file is shared, so nothing is copied on disk.
+    /// Copies a mod into another profile, preserving its options and enabled
+    /// state. The profiles share the same mod archive.
     ///
-    /// Returns the copied mod and its manifest, or `None` when the profile
-    /// already has that exact mod.
+    /// Returns the mod and its manifest, or `None` if it is already present.
     pub fn copy_to_profile(
         &self,
         hash: usize,
@@ -609,8 +607,7 @@ impl Manager {
             );
             return Ok(None);
         }
-        // Another mod with the same name is in the way. Installing the mod
-        // would replace it when this one is newer, so do the same here.
+        // Match installation semantics: replace a same-named mod only when newer.
         let old_hash = mods
             .iter()
             .find(|(_, mod_)| mod_.meta.name == source.meta.name)

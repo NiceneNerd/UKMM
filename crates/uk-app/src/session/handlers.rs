@@ -427,9 +427,8 @@ impl State {
     /// Sets the enabled options of a mod. Saved immediately.
     fn set_options(&mut self, id: ModId, picks: Vec<ModOption>) -> Result<()> {
         let core = Arc::clone(&self.core);
-        // Stage the old manifest too: files that leave the enabled-option set
-        // are orphans for the next limited merge. Without it, only the new
-        // files are copied and the disabled option's files stay deployed.
+        // Stage the old manifest too so removed option files become orphans in
+        // the limited merge.
         let (old_manifest, manifest) = core.with_mod_manager(|manager| -> Result<_> {
             let old_manifest = manager
                 .get_mod(id.0)
@@ -567,9 +566,6 @@ impl State {
         let mut dirty = Manifest::default();
         core.with_mod_manager(|manager| -> Result<()> {
             for id in &ids {
-                // The mod is copied as it is: its options and whether it is
-                // enabled come along, and a mod the profile already has is
-                // left alone.
                 if let Some((_, manifest)) =
                     manager.copy_to_profile(id.0, Some(&name.as_str().into()))?
                 {

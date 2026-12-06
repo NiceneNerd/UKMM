@@ -398,11 +398,8 @@ impl BnpConverter {
             }
         };
 
-        // BCML had no concept of deleting files from a SARC — it only ever
-        // added and modified them — so every SARC in a BNP is inflated with
-        // the base game's files. BNPs that leave a SARC out of
-        // `logs/packs.json` used to have it skipped, which left the mod's
-        // pack missing files it was supposed to keep.
+        // BCML could not delete SARC members, so inflate every SARC, even when
+        // `logs/packs.json` omits it.
         for sarc in find_sarcs(&self.current_root, self.content, self.aoc) {
             log::debug!("Found SARC to inflate: {}", sarc.display());
             if is_root {
@@ -514,7 +511,6 @@ impl BnpConverter {
     }
 }
 
-/// Finds every SARC archive in the mod's content and DLC folders.
 fn find_sarcs(root: &Path, content: &str, aoc: &str) -> Vec<PathBuf> {
     [content, aoc]
         .into_iter()
@@ -529,10 +525,8 @@ fn find_sarcs(root: &Path, content: &str, aoc: &str) -> Vec<PathBuf> {
         .collect()
 }
 
-/// Whether the file at the given path is a SARC archive, plain or
-/// Yaz0-compressed.
 fn is_sarc_file(path: &Path) -> bool {
-    /// The Yaz0 header is 16 bytes, followed by the first chunk's flag byte.
+    // The Yaz0 header is 16 bytes, followed by the first chunk's flag byte.
     const YAZ0_LEN: usize = 0x11;
     let Ok(mut file) = fs::File::open(path) else {
         return false;
@@ -620,7 +614,7 @@ pub fn convert_bnp(core: &crate::core::Manager, path: &Path) -> Result<PathBuf> 
 fn test_convert() {
     let path = dirs2::download_dir()
         .unwrap()
-        .join("clearcameraui_nodetection.bnp"); // join("rebalance.bnp"); //("SecondWindv1.9.13.bnp");
+        .join("clearcameraui_nodetection.bnp");
     unpack_bnp(&super::core::Manager::init().unwrap(), path.as_ref()).unwrap();
 }
 
@@ -635,7 +629,6 @@ mod tests {
     use super::{BnpConverter, find_sarcs, is_sarc_file};
     use crate::settings::Platform;
 
-    /// Writes a SARC with the given files to the given path.
     fn write_sarc(path: &Path, files: &[(&str, &[u8])]) {
         let mut writer = SarcWriter::new(RoeadEndian::Big);
         for (name, data) in files {
@@ -672,13 +665,10 @@ mod tests {
         assert_eq!(found, expected);
     }
 
-    /// A BNP's pack that isn't in the pack log still gets the base game's
-    /// files, just like BCML did.
     #[test]
     fn a_sarc_missing_from_the_pack_log_is_still_inflated() {
         let dir = tempfile::tempdir().expect("create a temporary directory");
 
-        // The dump's pack has two files.
         let content = dir.path().join("dump/content");
         let clustering = content.join("Map/MainField/A-1/A-1.00_Clustering.sblwp");
         std::fs::create_dir_all(
@@ -702,7 +692,6 @@ mod tests {
             .expect("create the dump reader"),
         );
 
-        // The BNP's pack only has one of them, and it isn't in a pack log.
         let root = dir.path().join("bnp");
         let pack = root.join("content/Pack/Dungeon000.pack");
         write_sarc(&pack, &[("a.txt", b"mod a")]);

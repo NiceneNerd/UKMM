@@ -1776,7 +1776,6 @@ impl Render for SettingsUi {
     }
 }
 
-/// Builds a switch-change handler that updates the Settings entity.
 fn settings_change<F>(
     panel: &Entity<SettingsUi>,
     action: F,

@@ -6,17 +6,14 @@
 
 use serde::{Serialize, de::DeserializeOwned};
 
-/// Deserializes one value from a YAML string.
 pub fn from_str<T: DeserializeOwned>(input: &str) -> Result<T, serde_ryml::Error> {
     serde_ryml::from_str_with(input, serde_ryml::ReadOptions::serde_yaml())
 }
 
-/// Deserializes one value from YAML bytes.
 pub fn from_slice<T: DeserializeOwned>(input: &[u8]) -> Result<T, serde_ryml::Error> {
     serde_ryml::from_slice_with(input, serde_ryml::ReadOptions::serde_yaml())
 }
 
-/// Serializes a value as a YAML string.
 pub fn to_string<T: ?Sized + Serialize>(value: &T) -> Result<String, serde_ryml::Error> {
     serde_ryml::to_string_with(value, serde_ryml::WriteOptions::serde_yaml())
 }

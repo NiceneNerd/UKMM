@@ -18,9 +18,8 @@ use uk_content::{
 
 use super::texts::TextsLog;
 
-/// Parses a YAML document and converts its borrowed value before the source
-/// tree is dropped. Scalars and tags borrow from the tree; only the final
-/// `roead` structures need to own their contents.
+/// Converts a borrowed YAML value before its source tree is dropped. Only the
+/// resulting `roead` structures need to own data.
 fn with_borrowed_value<T>(
     input: &str,
     convert: impl for<'de> FnOnce(Value<'de>) -> Result<T>,

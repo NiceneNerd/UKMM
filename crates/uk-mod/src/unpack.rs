@@ -153,7 +153,6 @@ impl ParallelZipReader {
         self.borrow_files().keys()
     }
 
-    /// Whether the archive contains `file`, without reading it.
     pub fn has_file(&self, file: impl AsRef<Path>) -> bool {
         self.borrow_files().contains_key(file.as_ref())
     }
@@ -429,11 +428,7 @@ impl ModReader {
         read_thumbnail(&self.path)
     }
 
-    /// Whether this mod stores `name`, without reading or decompressing it.
-    ///
-    /// Unlike [`ResourceLoader::file_exists`], this checks the archive itself.
-    /// The manifest lists root files, but a resource nested in a SARC is
-    /// stored at its canonical path without its own manifest entry.
+    /// Checks stored resources directly because the manifest omits SARC members.
     fn has_file_data(&self, name: impl AsRef<Path>) -> bool {
         let canon = canonicalize(name);
         if let Some(zip) = self.zip.as_ref() {
@@ -456,8 +451,6 @@ impl ModReader {
         false
     }
 
-    /// Whether [`Self::get_versions`] can supply `name`, including its AOC
-    /// fallback, without reading the resource.
     fn has_version(&self, name: &Path) -> bool {
         self.has_file_data(name)
             || self.has_file_data(format!("Aoc/0010/{}", name.to_string_lossy()))
@@ -742,9 +735,6 @@ impl ModUnpacker {
         for (data, mod_) in self
             .mods
             .iter()
-            // Check the archive, not just the manifest: resources nested in a
-            // SARC have no root-file manifest entry. This avoids probing every
-            // installed archive for every output file.
             .filter(|mod_| mod_.has_version(filepath.as_ref()))
             .filter_map(|mod_| {
                 mod_.get_versions(filepath.as_ref())
@@ -974,8 +964,6 @@ mod tests {
         );
     }
 
-    /// A mod can supply a resource nested in a SARC even though the manifest
-    /// lists only the SARC itself.
     #[test]
     fn nested_sarc_resources_are_found_in_the_mod() {
         let directory = tempfile::tempdir().unwrap();
@@ -1019,8 +1007,7 @@ mod tests {
         }
         zip.finish().unwrap();
 
-        // The dump only needs the folder that proves it is a base-game dump;
-        // the new actor does not exist in it.
+        // `from_unpacked_dirs` requires this marker file.
         let content = directory.path().join("content");
         let test_file = content.join("Map/MainField/A-1/A-1.00_Clustering.sblwp");
         std::fs::create_dir_all(test_file.parent().unwrap()).unwrap();

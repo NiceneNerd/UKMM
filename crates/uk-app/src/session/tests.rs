@@ -152,8 +152,6 @@ fn temp_session() -> (tempfile::TempDir, Session) {
 
 // ----------------------------------------------------------------- helpers
 
-/// Creates a session with a tiny Wii U dump and a mod with two exclusive
-/// options, each providing a different vanilla resource.
 fn option_session(dir: &tempfile::TempDir) -> (PathBuf, PathBuf, Session) {
     let content = crate::testkit::fake_dump(dir.path());
     let dump = Arc::new(
@@ -607,9 +605,6 @@ fn changing_options_deletes_the_previous_options_files() {
         "the first option's file was not deployed"
     );
 
-    // The option change stages both manifests: the new files need copying, and
-    // files produced only by the old option need to become orphans. Without the
-    // old manifest, the limited merge never sees them.
     let (_, result) = run(&session, &rx, Command::SetOptions {
         id,
         picks: vec![new_pick],
@@ -822,7 +817,6 @@ fn adding_a_mod_to_another_profile_keeps_its_options() {
     });
     result.expect("add to profile succeeds");
 
-    // The other profile has the mod with the same options picked.
     let (_, result) = run(&session, &rx, Command::SwitchProfile(other.clone()));
     result.expect("switch succeeds");
     let entries = &snapshot(&session).entries;
@@ -841,7 +835,6 @@ fn adding_a_mod_to_another_profile_keeps_its_state() {
         .write(dir.path(), "mod.zip");
     let id = install(&session, &rx, &path);
 
-    // The mod is disabled here, so it is disabled in the other profile too.
     let (_, result) = run(&session, &rx, Command::SetEnabled {
         ids:     vec![id],
         enabled: false,
