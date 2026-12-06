@@ -157,9 +157,12 @@ fn session_install_reorder_apply_deploy() {
         ids:     vec![ids[1]],
         enabled: false,
     });
-    run_job(&session, &rx, uk_app::Command::Apply);
+    run_job(&session, &rx, uk_app::Command::Remerge);
     run_job(&session, &rx, uk_app::Command::Deploy);
-    assert!(!actor_info.exists());
+    assert!(
+        !actor_info.exists(),
+        "a full remerge must stage the disabled mod's deployed file for deletion"
+    );
     assert!(out.join("content/Model/Test.bfres").exists());
 }
 

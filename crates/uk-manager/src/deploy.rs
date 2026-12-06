@@ -38,6 +38,21 @@ struct OldPendingLog {
     delete: Manifest,
 }
 
+fn pending_from_merged(settings: &Settings, source: &Path) -> Result<PendingLog> {
+    let (content, aoc) = platform_prefixes(settings.current_mode.into());
+    let config = settings
+        .platform_config()
+        .and_then(|config| config.deploy_config.as_ref())
+        .context("No deployment config for current platform")?;
+    let (dest_content, dest_aoc) = config.final_output_paths(settings.current_mode.into());
+    PendingLog::try_from((
+        source.join(content),
+        source.join(aoc),
+        dest_content,
+        dest_aoc,
+    ))
+}
+
 #[derive(Debug)]
 pub struct Manager {
     settings:    Weak<RwLock<Settings>>,
@@ -127,20 +142,7 @@ impl Manager {
             .upgrade()
             .expect("YIKES the settings manager is gone");
         let settings = settings.read();
-        let source = settings.merged_dir();
-        let (content, aoc) = platform_prefixes(settings.current_mode.into());
-        let config = settings
-            .platform_config()
-            .and_then(|c| c.deploy_config.as_ref())
-            .context("No deployment config for current platform")?;
-        let (dest_content, dest_aoc) = config.final_output_paths(settings.current_mode.into());
-
-        *self.pending_log.write() = PendingLog::try_from((
-            source.join(content),
-            source.join(aoc),
-            dest_content,
-            dest_aoc,
-        ))?;
+        *self.pending_log.write() = pending_from_merged(&settings, &settings.merged_dir())?;
 
         Ok(())
     }
@@ -404,6 +406,7 @@ impl Manager {
             .context("No dump available for current platform")?;
         let endian = settings.current_mode.into();
         let out_dir = settings.merged_dir();
+        let full_remerge = manifest.is_none();
         let unpacker = if let Some(mut manifest) = manifest {
             log::info!("Manifest provided, applying limited changes");
             let mut total_manifest = Manifest::default();
@@ -465,6 +468,13 @@ impl Manager {
         log::info!("Applying changes");
         let rstb_updates = unpacker.unpack()?;
         self.apply_rstb(&out_dir, settings.current_mode, rstb_updates)?;
+        if full_remerge
+            && settings
+                .platform_config()
+                .is_some_and(|config| config.deploy_config.is_some())
+        {
+            *self.pending_log.write() = pending_from_merged(&settings, &out_dir)?;
+        }
         self.save()?;
         log::info!("All changed applied successfully");
         Ok(())
