@@ -9,12 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Changes from the GUI refactor branch `gui2` (not yet released):
 
-- New optional GPUI frontend, selected with `ukmm --frontend gpui`: a dock-based
-  workbench with a standalone Settings window, a theme picker (Fluent Dark by
-  default, Sheikah Slate opt-in), a window opacity setting (shown as 100% and
-  disabled where the compositor cannot provide a frosted backdrop), and
-  hover-fade scrollbars. The EGUI frontend stays the default, and
-  `ukmm-legacy` remains as the OpenGL fallback.
+- The default `ukmm` binary now uses the GPUI frontend: a dock-based workbench
+  with a standalone Settings window, a theme picker (Fluent Dark by default,
+  Sheikah Slate opt-in), a window opacity setting (shown as 100% and disabled
+  where the compositor cannot provide a frosted backdrop), and hover-fade
+  scrollbars. The separate `ukmm-legacy` binary provides the EGUI/OpenGL
+  frontend as a fallback for systems without a usable Vulkan driver.
 
 **Added**
 
@@ -70,6 +70,10 @@ Changes from the GUI refactor branch `gui2` (not yet released):
 
 **Fixed**
 
+- A full remerge now stages deleted files for removal from Copy/HardLink deploy
+  output, so disabling a mod and remerging no longer leaves its old files deployed.
+- Older BNPs that use `rules.txt` and contain only conversion logs are recognized
+  and converted instead of being rejected as invalid ZIP files.
 - Extracting a packed UKMM mod now decompresses resources with UKMM's Zstandard
   dictionary, matching the packer and normal mod reader.
 - Applying or remerging a fresh profile no longer fails when its merged folder has

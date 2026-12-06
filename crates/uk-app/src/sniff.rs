@@ -37,7 +37,7 @@ pub fn is_probably_a_bnp(path: &Path) -> bool {
     {
         "" => {
             let is_a_mod = BNP_ROOTS.iter().any(|&root| path.join(root).exists());
-            let has_meta = path.join("info.json").exists();
+            let has_meta = path.join("info.json").exists() || path.join("rules.txt").exists();
             is_a_mod && has_meta
         }
         "bnp" => {
@@ -47,7 +47,9 @@ pub fn is_probably_a_bnp(path: &Path) -> bool {
                     let mut has_meta = false;
                     for entry in sz.files.iter() {
                         is_a_mod = is_a_mod || has_root_segment(&entry.name, BNP_ROOTS);
-                        has_meta = has_meta || has_file_segment(&entry.name, "info.json");
+                        has_meta = has_meta
+                            || has_file_segment(&entry.name, "info.json")
+                            || has_file_segment(&entry.name, "rules.txt");
                         if is_a_mod && has_meta {
                             break;
                         }
@@ -247,6 +249,21 @@ mod tests {
         ]);
         assert!(is_probably_a_bnp(&path));
         assert_eq!(is_probably_a_mod_and_has_meta(&path), (false, false));
+    }
+
+    #[test]
+    fn older_bnps_with_rules_and_only_logs_are_detected() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = sz_with_entries(dir.path(), "mod.bnp", &[
+            ("logs/texts_USen.yml", "x"),
+            ("rules.txt", "x"),
+        ]);
+        assert!(is_probably_a_bnp(&path));
+
+        let directory = dir.path().join("directory");
+        touch(&directory.join("logs/texts_USen.yml"));
+        touch(&directory.join("rules.txt"));
+        assert!(is_probably_a_bnp(&directory));
     }
 
     #[test]

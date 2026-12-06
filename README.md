@@ -55,13 +55,12 @@ Requirements:
 Generate a release build by running `cargo build --release` in the root repo
 folder. It may take a while. The frontend behavior is:
 
-- `ukmm` uses the GPUI frontend when the `gui-gpui` feature is enabled and
-  prefers it when both frontends are present.
-- `ukmm-legacy` is always the EGUI/OpenGL frontend and is the fallback on
+- `ukmm` uses the GPUI frontend when the `gui-gpui` feature is enabled.
+- `ukmm-legacy` always uses the EGUI/OpenGL frontend and is the fallback on
   systems without a usable Vulkan driver.
 
-Distribution release builds enable both frontends. Until the GPUI frontend
-becomes the default, a local dual-frontend build can be produced with
+Distribution builds package GPUI in `ukmm` and EGUI in `ukmm-legacy`. A local
+build with both binaries can be produced with
 `cargo build --release --features gui-gpui`.
 
 ## Contributing 
