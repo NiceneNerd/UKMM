@@ -13,22 +13,16 @@ use uk_app::{host::oneclick::IpcMessage, model::Platform};
 
 use crate::{assets, backdrop, session::Bridge, shell, state, theme};
 
-/// The window's title.
 const TITLE: &str = "U-King Mod Manager";
 
-/// The window's initial size.
 const WIDTH: f32 = 1360.;
 const HEIGHT: f32 = 860.;
 
-/// The smallest the window may be.
 const MIN_WIDTH: f32 = 960.;
 const MIN_HEIGHT: f32 = 600.;
 
-/// Opens the application and its window.
-///
-/// The mode override selects the active platform for this session only.
-///
-/// The call blocks until the window closes.
+/// Opens the application and blocks until its window closes. `mode` overrides
+/// the active platform for this session only.
 pub fn run(ipc: Receiver<IpcMessage>, mode: Option<Platform>) -> Result<()> {
     // `Application::run` has no way to report an error, so the failure is
     // carried out of the callback and returned here.
@@ -74,7 +68,6 @@ pub fn run(ipc: Receiver<IpcMessage>, mode: Option<Platform>) -> Result<()> {
 /// window with its desktop entry (icon, name) instead of a generic one.
 pub const APP_ID: &str = "ukmm";
 
-/// The window's options.
 fn window_options() -> WindowOptions {
     WindowOptions {
         app_id: Some(APP_ID.to_string()),

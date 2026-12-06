@@ -39,76 +39,40 @@ use crate::{
     localization::{Localizer, format_message},
 };
 
-/// The outcome of an editing session.
 #[derive(Debug, Clone)]
 pub struct PackageEditorResult {
-    /// The edited option groups.
     pub options: Vec<OptionGroup>,
-    /// The edited dependencies as `(mod id, name, version)`.
     pub masters: Vec<(usize, String, String)>,
 }
 
-/// Events emitted by a package editor.
 #[derive(Debug, Clone)]
 pub enum PackageEditorEvent {
-    /// The user confirmed the draft.
     Applied(Box<PackageEditorResult>),
-    /// The user cancelled the draft.
     Cancelled,
 }
 
-/// A package option definition that cannot be applied.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PackageValidationError {
     /// A required group contains no options.
-    RequiredGroupEmpty {
-        /// The group's name.
-        group: String,
-    },
+    RequiredGroupEmpty { group: String },
     /// An option has no folder assignment.
-    MissingFolder {
-        /// The group's name.
-        group:  String,
-        /// The option's display name.
-        option: String,
-    },
+    MissingFolder { group: String, option: String },
     /// An option folder escapes the package's options directory.
-    UnsafeFolder {
-        /// The group's name.
-        group: String,
-        /// The invalid relative path.
-        path:  PathBuf,
-    },
+    UnsafeFolder { group: String, path: PathBuf },
     /// An option folder does not exist in the package source.
-    MissingFolderPath {
-        /// The group's name.
-        group: String,
-        /// The missing relative path.
-        path:  PathBuf,
-    },
+    MissingFolderPath { group: String, path: PathBuf },
     /// More than one option claims the same folder.
-    DuplicateFolder {
-        /// The duplicated relative path.
-        path: PathBuf,
-    },
+    DuplicateFolder { path: PathBuf },
     /// A default option is not a member of its group.
-    InvalidDefault {
-        /// The group's name.
-        group: String,
-        /// The invalid default path.
-        path:  PathBuf,
-    },
+    InvalidDefault { group: String, path: PathBuf },
     /// An option requires a folder that no option defines.
     UnknownRequirement {
-        /// The requiring option's folder.
         option:   PathBuf,
-        /// The unknown required folder.
         required: PathBuf,
     },
 }
 
 impl PackageValidationError {
-    /// Formats this error for display in the package editor.
     pub fn message(&self, localizer: &Localizer) -> String {
         match self {
             Self::RequiredGroupEmpty { group } => {
@@ -247,91 +211,58 @@ pub fn validate_option_groups(
     Ok(())
 }
 
-/// Which editor a [`PackageEditor`] represents.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum EditorMode {
     Options,
     Dependencies,
 }
 
-/// Frontend-only state for one option.
 #[derive(Clone)]
 struct OptionData {
-    /// The option name.
     name: String,
-    /// The input backing [`Self::name`].
     name_input: Entity<InputState>,
-    /// The option description.
     description: String,
-    /// The input backing [`Self::description`].
     description_input: Entity<TextareaState>,
     /// The option folder path below `options/`.
     path: PathBuf,
-    /// The option paths this option depends on.
     requires: Vec<PathBuf>,
-    /// Whether this option is enabled by default in a multiple group.
     default_enabled: bool,
 }
 
-/// Frontend-only state for one option group.
 #[derive(Clone)]
 struct GroupData {
-    /// The group name.
     name: String,
-    /// The input backing [`Self::name`].
     name_input: Entity<InputState>,
-    /// The group description.
     description: String,
-    /// The input backing [`Self::description`].
     description_input: Entity<TextareaState>,
-    /// Whether the group is exclusive.
     exclusive: bool,
-    /// Whether the group is required.
     required: bool,
-    /// The default option path for an exclusive group.
     default: Option<PathBuf>,
-    /// The contained options.
     options: Vec<Rc<RefCell<OptionData>>>,
 }
 
-/// The independent draft entity used by both package editors.
 pub struct PackageEditor {
-    /// Which editor this is.
     mode: EditorMode,
-    /// The localized strings.
     localizer: Entity<Localizer>,
-    /// The option groups in the draft.
     groups: Vec<Rc<RefCell<GroupData>>>,
-    /// The available option folders, in stable path order.
     available: Vec<PathBuf>,
-    /// All scanned source folders, keyed by their path below `options/`.
     folder_paths: FxHashMap<PathBuf, PathBuf>,
-    /// The package source containing the option folders.
     source: PathBuf,
-    /// The dependency selection in the draft.
     selected_deps: FxHashSet<usize>,
-    /// The installed mods captured for the dependency editor.
     entries: Vec<ModEntry>,
-    /// Masters that were selected when the editor opened but are not in the
-    /// current snapshot. They remain visible so the user can explicitly
-    /// remove them instead of silently losing them on Apply.
+    /// Selected masters absent from the current snapshot stay visible so the
+    /// user can remove them explicitly rather than losing them on Apply.
     missing_masters: Vec<(usize, String, String)>,
-    /// The option groups captured when the editor opened.
     initial_options: Vec<OptionGroup>,
-    /// The dependencies captured when the editor opened.
     initial_masters: Vec<(usize, String, String)>,
-    /// Whether an apply result has already been emitted.
     applied: bool,
-    /// Whether cancellation has already been emitted.
     cancelled: bool,
-    /// Keeps subscriptions alive.
     _observers: Vec<Subscription>,
 }
 
 impl EventEmitter<PackageEditorEvent> for PackageEditor {}
 
 impl PackageEditor {
-    /// Builds an options editor.
     fn new_options(
         localizer: Entity<Localizer>,
         folders: Vec<PathBuf>,
@@ -394,7 +325,6 @@ impl PackageEditor {
         }
     }
 
-    /// Builds a dependency editor.
     fn new_dependencies(
         localizer: Entity<Localizer>,
         meta: Meta,
@@ -449,7 +379,6 @@ impl PackageEditor {
         cx.emit(PackageEditorEvent::Cancelled);
     }
 
-    /// Returns the current draft as a result without applying it.
     pub fn result(&self) -> PackageEditorResult {
         let (options, masters_vec) = match self.mode {
             EditorMode::Options => {
@@ -522,10 +451,7 @@ impl PackageEditor {
         }
     }
 
-    /// Returns the reason the current option draft cannot be applied.
-    ///
-    /// Dependency-only drafts do not alter option definitions and therefore
-    /// are not subject to option-source validation.
+    /// Dependency-only drafts skip option-source validation.
     pub fn validation_error(&self) -> Option<PackageValidationError> {
         match self.mode {
             EditorMode::Options => {
@@ -535,7 +461,6 @@ impl PackageEditor {
         }
     }
 
-    /// Adds an empty option group to the draft.
     pub fn add_group(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let mut observers = Vec::new();
         let group = make_group(
@@ -549,7 +474,6 @@ impl PackageEditor {
         cx.notify();
     }
 
-    /// Deletes an option group from the draft.
     pub fn delete_group(&mut self, index: usize, cx: &mut Context<Self>) {
         if index >= self.groups.len() {
             return;
@@ -567,7 +491,6 @@ impl PackageEditor {
         cx.notify();
     }
 
-    /// Adds an empty option to a group.
     pub fn add_option(&mut self, group_index: usize, window: &mut Window, cx: &mut Context<Self>) {
         let Some(group) = self.groups.get(group_index).cloned() else {
             return;
@@ -589,7 +512,6 @@ impl PackageEditor {
         cx.notify();
     }
 
-    /// Deletes an option from a group.
     pub fn delete_option(
         &mut self,
         group_index: usize,
@@ -625,7 +547,6 @@ impl PackageEditor {
         }
     }
 
-    /// Sets whether a group is exclusive.
     pub fn set_group_exclusive(
         &mut self,
         group_index: usize,
@@ -649,7 +570,6 @@ impl PackageEditor {
         }
     }
 
-    /// Sets a group's required flag.
     pub fn set_group_required(
         &mut self,
         group_index: usize,
@@ -662,7 +582,6 @@ impl PackageEditor {
         }
     }
 
-    /// Sets an exclusive group's default option.
     pub fn set_group_default(
         &mut self,
         group_index: usize,
@@ -675,7 +594,6 @@ impl PackageEditor {
         }
     }
 
-    /// Toggles an option's default-enabled flag in a multiple group.
     pub fn set_option_default_enabled(
         &mut self,
         group_index: usize,
@@ -692,7 +610,6 @@ impl PackageEditor {
         }
     }
 
-    /// Whether any option in the draft still uses `path`.
     fn path_in_use(&self, path: &Path) -> bool {
         self.groups.iter().any(|group| {
             group
@@ -703,7 +620,6 @@ impl PackageEditor {
         })
     }
 
-    /// Whether an option other than the edited one uses `path`.
     fn path_used_by_other(&self, group_index: usize, option_index: usize, path: &Path) -> bool {
         self.groups
             .iter()
@@ -721,7 +637,6 @@ impl PackageEditor {
             })
     }
 
-    /// Makes a source folder available again when no option uses it.
     fn release_folder_if_unused(&mut self, path: &Path) {
         if path.as_os_str().is_empty() || self.path_in_use(path) {
             return;
@@ -1385,7 +1300,6 @@ impl Render for PackageEditor {
     }
 }
 
-/// Creates a group editor from a domain option group.
 fn make_group(
     group: OptionGroup,
     window: &mut Window,
@@ -1532,7 +1446,6 @@ fn dependency_masters(
     masters
 }
 
-/// Creates an option editor from a domain option.
 fn make_option(
     option: ModOption,
     window: &mut Window,
@@ -1622,7 +1535,6 @@ fn scan_option_folders(source: &Path) -> Vec<PathBuf> {
     folders
 }
 
-/// Applies a valid options draft.
 fn apply_options(editor: &Entity<PackageEditor>, cx: &mut App) -> bool {
     if editor.read(cx).validation_error().is_some() {
         return false;
@@ -1631,13 +1543,11 @@ fn apply_options(editor: &Entity<PackageEditor>, cx: &mut App) -> bool {
     editor.update(cx, |editor, cx| editor.emit_applied(result, cx))
 }
 
-/// Applies the dependency draft.
 fn apply_dependencies(editor: &Entity<PackageEditor>, cx: &mut App) -> bool {
     let result = editor.read(cx).result();
     editor.update(cx, |editor, cx| editor.emit_applied(result, cx))
 }
 
-/// Opens the options editor dialog.
 pub fn show_options(
     source: PathBuf,
     meta: Meta,
@@ -1712,7 +1622,6 @@ pub fn show_options(
     editor
 }
 
-/// Opens the dependency editor dialog.
 pub fn show_dependencies(
     meta: Meta,
     entries: Vec<ModEntry>,

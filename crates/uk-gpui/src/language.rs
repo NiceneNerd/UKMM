@@ -12,22 +12,17 @@ use gpui_kit::{
 };
 use uk_localization::LocLang;
 
-/// The language picker.
 pub struct LanguagePicker {
-    /// The language in effect.
     lang: LocLang,
-    /// Whether the menu is open.
     open: bool,
 }
 
 impl LanguagePicker {
-    /// Builds a picker for `lang`.
     pub fn new(lang: LocLang, cx: &mut Context<Self>) -> Self {
         cx.notify();
         Self { lang, open: false }
     }
 
-    /// The language in effect.
     pub fn lang(&self) -> LocLang {
         self.lang
     }

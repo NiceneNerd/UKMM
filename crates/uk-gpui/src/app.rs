@@ -59,21 +59,13 @@ use crate::{
     theme,
 };
 
-/// The height of the toolbar.
 const TOOLBAR_HEIGHT: f32 = 40.;
 
-/// The height of the status bar.
 const STATUS_HEIGHT: f32 = 28.;
 
 impl App {
-    /// Renders one root of the menu bar.
-    ///
-    /// All roots share the app's single `open_menu` slot, mirroring
-    /// gpui-component's `AppMenuBar`: clicking a root toggles its menu, and —
-    /// like a native menubar — hovering another root while a menu is open
-    /// switches to it. The open root renders its `PopupMenu` inline in a
-    /// deferred anchored layer, cached while open and rebuilt after a dismiss
-    /// so check marks and labels stay fresh.
+    /// Roots share one open-menu slot. Hover switches menus while one is open;
+    /// the popup is cached until dismissed and rebuilt on the next open.
     fn render_menu_root(
         &mut self,
         root: MenuRoot,
@@ -91,7 +83,6 @@ impl App {
         let action_focus = self.focus.clone();
         let this = cx.entity();
 
-        // The cached menu for the open root; built once per open.
         let menu = if is_open {
             let entry = self.menus.entry(id);
             let menu = match entry {
@@ -103,9 +94,7 @@ impl App {
                             build(menu.action_context(action_focus.clone()), window, cx)
                         }
                     });
-                    // Picking an item or pressing Escape dismisses the menu;
-                    // drop the cache so the next open rebuilds fresh items and
-                    // clear the menubar slot.
+                    // Dismissal drops the cached menu and clears the open root.
                     cx.subscribe_in(
                         &menu,
                         window,
@@ -178,7 +167,6 @@ impl App {
             .into_any_element()
     }
 
-    /// Toggles a menu-bar root's menu open or closed.
     fn toggle_menu(
         &mut self,
         id: &'static str,
@@ -197,7 +185,6 @@ impl App {
         cx.notify();
     }
 
-    /// Closes the open menu-bar menu, if any, dropping its cached menu.
     fn close_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(id) = self.open_menu.take() {
             self.menus.remove(&id);
@@ -208,33 +195,26 @@ impl App {
         cx.notify();
     }
 
-    /// Handles the Escape key while a menu-bar root has focus.
     fn handle_close_menu(&mut self, _: &CloseMenu, window: &mut Window, cx: &mut Context<Self>) {
         self.close_menu(window, cx);
     }
 }
 
-/// A modal requested by a session event but not yet opened in the window.
 #[derive(Clone)]
 enum PendingModal {
-    /// A domain error.
     Error(AppError),
-    /// Metadata required before opening a legacy mod.
     Meta {
         path: PathBuf,
         suggested_name: String,
         replace: Option<ModId>,
     },
-    /// Install options that must be resolved first.
     Options(Box<OptionsPrompt>),
-    /// A release changelog or an available update.
     Changelog {
         markdown: String,
         update:   Option<uk_app::host::updates::VersionResponse>,
     },
 }
 
-/// Whether two domain errors are the same failure.
 fn same_error(left: &AppError, right: &AppError) -> bool {
     match (left, right) {
         (
@@ -370,42 +350,28 @@ fn drain_outcome(started: &std::result::Result<Option<JobId>, AppError>) -> Drai
     }
 }
 
-/// Whether release checks and update offers are enabled.
 fn updates_enabled(preference: &UpdatePreference) -> bool {
     !matches!(preference, UpdatePreference::None)
 }
 
-/// Whether a standalone release changelog should be shown.
 fn changelog_enabled(show_changelog: bool, preference: &UpdatePreference) -> bool {
     show_changelog && updates_enabled(preference)
 }
 
-/// The shared entities and persisted state used to build the root view.
 pub struct AppParts {
-    /// The shared, renderable view of the latest snapshot.
     pub view: Entity<SessionView>,
-    /// The observable cache of localized strings.
     pub localizer: Entity<Localizer>,
-    /// Which dock panels are open.
     pub visibility: Entity<PanelVisibility>,
-    /// The workbench dock.
     pub dock: Entity<DockArea>,
-    /// The interface-language picker.
     pub language: Entity<LanguagePicker>,
-    /// The shared Package panel state.
     pub package: Entity<PackageUi>,
-    /// The persisted state.
     pub ui: UiState,
-    /// The file the persisted state lives in.
     pub state_path: PathBuf,
 }
 
-/// The root view.
-/// Builds a menubar root's cached popup menu.
 type MenuBuilder =
     std::rc::Rc<dyn Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu>;
 
-/// One menubar root: its id, label, and cached-menu builder.
 struct MenuRoot {
     id: &'static str,
     label: SharedString,
@@ -415,83 +381,43 @@ struct MenuRoot {
 }
 
 pub struct App {
-    /// The session: the only way to change mod state.
     session: Arc<Session>,
-    /// The shared, renderable view of the latest snapshot.
     view: Entity<SessionView>,
-    /// The workbench dock.
     dock: Entity<DockArea>,
-    /// The observable cache of localized strings.
     localizer: Entity<Localizer>,
-    /// Which dock panels are open.
     visibility: Entity<PanelVisibility>,
-    /// The persisted state.
     ui: UiState,
-    /// The file the persisted state lives in.
     state_path: PathBuf,
-    /// The durable restart handoff state.
     restart: RestartLifecycle,
-    /// The last status line, shown under the toolbar.
     status: String,
-    /// The version of an available UKMM update, if the release check found one.
     update_available: Option<String>,
-    /// Modals requested by session events, waiting for the next safe frame.
     pending_modals: VecDeque<PendingModal>,
-    /// The error currently displayed in a modal, if any.
     error_modal: Option<AppError>,
-    /// The session job whose events are currently being handled.
     current_job: Option<JobId>,
-    /// The language picker.
     language: Entity<LanguagePicker>,
-    /// The shared Package panel state.
     package: Entity<PackageUi>,
-    /// The root focus handle, used to dispatch menu and keyboard actions.
     focus: FocusHandle,
-    /// Stable focus target for the File menu button.
     file_menu_focus: FocusHandle,
-    /// Stable focus target for the Tools menu button.
     tools_menu_focus: FocusHandle,
-    /// Stable focus target for the Window menu button.
     window_menu_focus: FocusHandle,
-    /// Stable focus target for the Help menu button.
     help_menu_focus: FocusHandle,
-    /// Which menu-bar root's menu is open, if any. Shared by all roots so
-    /// hovering switches menus while one is open, like a native menubar.
     open_menu: Option<&'static str>,
-    /// The popup menus of the currently open menu-bar root, cached while
-    /// open and dropped on dismiss so the next open rebuilds them.
     menus: rustc_hash::FxHashMap<&'static str, Entity<PopupMenu>>,
-    /// The focus to restore when the open menu closes.
     menu_action_context: Option<FocusHandle>,
-    /// The standalone Settings window, while it is open.
     settings_window: Option<gpui_kit::AnyWindowHandle>,
-    /// The open Settings window's root view, for forwarding session events.
     settings_window_view: Option<gpui_kit::WeakEntity<settings_window::SettingsWindow>>,
-    /// Keeps the open Settings window's frontend-setting events flowing. One
-    /// subscription at a time: it is dropped when the window closes, so
-    /// reopening never stacks another one.
+    /// One subscription at a time: dropped on close so reopening cannot stack another.
     settings_window_event: Option<gpui_kit::Subscription>,
-    /// The guided setup flow, when it owns the main window.
     setup: Option<Entity<SetupWizard>>,
-    /// One-click requests held while the user is configuring UKMM.
     deferred_ipc: VecDeque<IpcMessage>,
-    /// The foreground tasks that drain the session and IPC channels.
     _tasks: Vec<Task<()>>,
-    /// Keeps the quit handler alive.
     _quit: Subscription,
-    /// Keeps the language observer alive.
     _language: Subscription,
-    /// Keeps the shared-view observer alive.
     _view: Subscription,
-    /// Keeps the shared-view event subscription alive.
     _view_events: Subscription,
 }
 
 impl App {
-    /// Builds the app around an open session.
-    ///
-    /// The state file is passed in rather than derived, so a test can keep
-    /// its state out of the user's config directory.
     pub fn new(
         bridge: Bridge,
         parts: AppParts,
@@ -688,7 +614,6 @@ impl App {
         self._tasks.push(task);
     }
 
-    /// Presents the result of a background release check.
     fn on_release_check(&mut self, result: ReleaseCheck, cx: &mut Context<Self>) {
         let settings = self.session.core().settings();
         match result {
@@ -713,7 +638,6 @@ impl App {
         cx.notify();
     }
 
-    /// Drains the session's event stream.
     fn spawn_event_loop(&mut self, events: Receiver<Event>, cx: &mut Context<Self>) {
         let task = cx.spawn(async move |weak, cx| {
             while let Ok(event) = events.recv_async().await {
@@ -725,7 +649,6 @@ impl App {
         self._tasks.push(task);
     }
 
-    /// Wakes the root view when the log buffer or fallback progress changes.
     fn spawn_log_listener(&mut self, cx: &mut Context<Self>) {
         let records = logging::LOG_BUFFER.subscribe();
         let task = cx.spawn(async move |weak, cx| {
@@ -738,7 +661,6 @@ impl App {
         self._tasks.push(task);
     }
 
-    /// Drains the one-click IPC listener.
     fn spawn_ipc_loop(&mut self, ipc: Receiver<IpcMessage>, cx: &mut Context<Self>) {
         let task = cx.spawn(async move |weak, cx| {
             while let Ok(message) = ipc.recv_async().await {
@@ -750,7 +672,6 @@ impl App {
         self._tasks.push(task);
     }
 
-    /// Reacts to a session event.
     fn on_event(&mut self, event: Event, cx: &mut Context<Self>) {
         match &event {
             Event::Error(error) => {
@@ -976,7 +897,6 @@ impl App {
         cx.notify();
     }
 
-    /// Queues an error dialog while retaining distinct failures in FIFO order.
     fn queue_error(&mut self, error: AppError) {
         queue_error_modal(&mut self.pending_modals, self.error_modal.as_ref(), error);
     }
@@ -1059,7 +979,6 @@ impl App {
         }
     }
 
-    /// Whether a queued modal still matches the current user preferences.
     fn modal_allowed(&self, modal: &PendingModal) -> bool {
         let settings = self.session.core().settings();
         match modal {
@@ -1074,14 +993,12 @@ impl App {
         }
     }
 
-    /// Reconciles the shared view with the session's latest snapshot.
     fn sync_snapshot(&mut self, cx: &mut Context<Self>) {
         let snapshot = self.session.snapshot();
         let view = self.view.clone();
         view.update(cx, |view, cx| view.set_snapshot(snapshot, cx));
     }
 
-    /// Reacts to a one-click IPC message.
     fn on_ipc(&mut self, message: IpcMessage, cx: &mut Context<Self>) {
         if self.setup.is_some() && !matches!(message, IpcMessage::Error(_)) {
             if self.deferred_ipc.len() < 64 {
@@ -1126,12 +1043,10 @@ impl App {
         }
     }
 
-    /// Which menu-bar root's menu is open, if any.
     pub fn open_menu(&self) -> Option<&'static str> {
         self.open_menu
     }
 
-    /// Opens the guided setup flow in the main window.
     pub fn open_setup(&mut self, required: bool, window: &mut Window, cx: &mut Context<Self>) {
         if self.setup.is_some() {
             return;
@@ -1175,8 +1090,6 @@ impl App {
         }
     }
 
-    /// Opens the standalone Settings window, or brings the existing one to
-    /// the front.
     pub fn open_settings(&mut self, cx: &mut Context<Self>) {
         // Drop the handle if the window was closed.
         let windows = cx.windows();
@@ -1238,18 +1151,15 @@ impl App {
         }
     }
 
-    /// Whether the standalone Settings window is open.
     pub fn settings_window_open(&self, cx: &gpui_kit::App) -> bool {
         self.settings_window
             .is_some_and(|handle| cx.windows().contains(&handle))
     }
 
-    /// The standalone Settings window's handle, if it is open.
     pub fn settings_window_handle(&self) -> Option<gpui_kit::AnyWindowHandle> {
         self.settings_window
     }
 
-    /// Runs `action` on the open Settings window's panel, if there is one.
     fn forward_to_settings_window(
         &self,
         cx: &mut Context<Self>,
@@ -1269,7 +1179,6 @@ impl App {
         });
     }
 
-    /// Opens or closes a dock panel.
     fn toggle_panel(&mut self, kind: PanelKind, cx: &mut Context<Self>) {
         let open = !self.visibility.read(cx).is_open(kind);
         self.visibility.update(cx, |visibility, cx| {
@@ -1299,7 +1208,6 @@ impl App {
         cx.notify();
     }
 
-    /// Switches the interface language.
     fn set_lang(&mut self, lang: uk_localization::LocLang, cx: &mut Context<Self>) {
         if self.ui.lang == lang {
             return;
@@ -1314,14 +1222,12 @@ impl App {
         cx.notify();
     }
 
-    /// Writes the frontend's persisted state, including the current dock.
     fn save_ui_state(&mut self, cx: &mut Context<Self>) {
         if let Err(error) = self.try_save_ui_state(cx) {
             log::error!("Failed to save the frontend state: {error:#}");
         }
     }
 
-    /// Writes the frontend's persisted state and reports failures.
     fn try_save_ui_state(&mut self, cx: &mut Context<Self>) -> Result<()> {
         let dock = self.dock.read(cx).dump(cx);
         {
@@ -1339,7 +1245,6 @@ impl App {
         state::save_to(&self.state_path, &self.ui)
     }
 
-    /// Writes the frontend's state and the core's version stamp.
     fn save_state(&mut self, cx: &mut Context<Self>) -> Result<()> {
         self.try_save_ui_state(cx)?;
         {
@@ -1379,7 +1284,6 @@ impl App {
         self._tasks.push(task);
     }
 
-    /// Sends the paths chosen in the native picker to the session.
     fn open_selected_paths(&mut self, paths: Vec<PathBuf>, cx: &mut Context<Self>) {
         if let Some(command) = command_for_paths(paths)
             && matches!(self.submit_or_queue(command, cx), DispatchOutcome::Rejected)
@@ -1389,21 +1293,18 @@ impl App {
         cx.notify();
     }
 
-    /// Handles the Open File action.
     fn handle_open_file(&mut self, _: &OpenFile, window: &mut Window, cx: &mut Context<Self>) {
         if self.actions_admitted(window, cx) {
             self.pick_mod_files(cx);
         }
     }
 
-    /// Handles the Exit action.
     fn handle_exit(&mut self, _: &Exit, window: &mut Window, cx: &mut Context<Self>) {
         if self.actions_admitted(window, cx) {
             cx.quit();
         }
     }
 
-    /// Handles the Refresh Merge action.
     fn handle_refresh_merge(
         &mut self,
         _: &RefreshMerge,
@@ -1415,7 +1316,6 @@ impl App {
         }
     }
 
-    /// Handles the Reset Pending action.
     fn handle_reset_pending(
         &mut self,
         _: &ResetPending,
@@ -1427,7 +1327,6 @@ impl App {
         }
     }
 
-    /// Handles the Open Config Folder action.
     fn handle_open_config_folder(
         &mut self,
         _: &OpenConfigFolder,
@@ -1439,7 +1338,6 @@ impl App {
         }
     }
 
-    /// Handles the Open Storage Folder action.
     fn handle_open_storage_folder(
         &mut self,
         _: &OpenStorageFolder,
@@ -1451,7 +1349,6 @@ impl App {
         }
     }
 
-    /// Handles the Open Deployment Folder action.
     fn handle_open_deploy_folder(
         &mut self,
         _: &OpenDeployFolder,
@@ -1463,7 +1360,6 @@ impl App {
         }
     }
 
-    /// Handles the Reset Window action.
     fn handle_reset_window(
         &mut self,
         _: &ResetWindow,
@@ -1475,14 +1371,12 @@ impl App {
         }
     }
 
-    /// Handles the Mods panel toggle action.
     fn handle_toggle_mods(&mut self, _: &ToggleMods, window: &mut Window, cx: &mut Context<Self>) {
         if self.actions_admitted(window, cx) {
             self.toggle_panel(PanelKind::Mods, cx);
         }
     }
 
-    /// Handles the Package panel toggle action.
     fn handle_toggle_package(
         &mut self,
         _: &TogglePackage,
@@ -1494,7 +1388,6 @@ impl App {
         }
     }
 
-    /// Handles the Settings action: opens the standalone Settings window.
     fn handle_toggle_settings(
         &mut self,
         _: &ToggleSettings,
@@ -1506,14 +1399,12 @@ impl App {
         }
     }
 
-    /// Handles the Info panel toggle action.
     fn handle_toggle_info(&mut self, _: &ToggleInfo, window: &mut Window, cx: &mut Context<Self>) {
         if self.actions_admitted(window, cx) {
             self.toggle_panel(PanelKind::Info, cx);
         }
     }
 
-    /// Handles the Install panel toggle action.
     fn handle_toggle_install(
         &mut self,
         _: &ToggleInstall,
@@ -1525,7 +1416,6 @@ impl App {
         }
     }
 
-    /// Handles the Deploy panel toggle action.
     fn handle_toggle_deploy(
         &mut self,
         _: &ToggleDeploy,
@@ -1537,14 +1427,12 @@ impl App {
         }
     }
 
-    /// Handles the Log panel toggle action.
     fn handle_toggle_log(&mut self, _: &ToggleLog, window: &mut Window, cx: &mut Context<Self>) {
         if self.actions_admitted(window, cx) {
             self.toggle_panel(PanelKind::Log, cx);
         }
     }
 
-    /// Handles the Documentation action.
     fn handle_open_documentation(
         &mut self,
         _: &OpenDocumentation,
@@ -1556,7 +1444,6 @@ impl App {
         }
     }
 
-    /// Handles the guided setup action.
     fn handle_run_setup_wizard(
         &mut self,
         _: &RunSetupWizard,
@@ -1568,7 +1455,6 @@ impl App {
         }
     }
 
-    /// Handles the About action.
     fn handle_show_about(&mut self, _: &ShowAbout, window: &mut Window, cx: &mut Context<Self>) {
         if self.actions_admitted(window, cx) {
             self.help_menu_focus.focus(window, cx);
@@ -1576,7 +1462,6 @@ impl App {
         }
     }
 
-    /// Starts a foreground session command when the frontend is idle.
     fn dispatch(&mut self, command: Command, cx: &mut Context<Self>) -> Option<JobId> {
         let view = self.view.clone();
         let session = self.session.clone();
@@ -1585,37 +1470,30 @@ impl App {
             .flatten()
     }
 
-    /// Rebuilds the merged mod output.
     fn refresh_merge(&mut self, cx: &mut Context<Self>) {
         self.dispatch(Command::Remerge, cx);
     }
 
-    /// Clears the deployment pending log.
     fn reset_pending(&mut self, cx: &mut Context<Self>) {
         self.dispatch(Command::ResetPending, cx);
     }
 
-    /// Opens one of the application's folders in the desktop shell.
     fn open_folder(&mut self, kind: FolderKind, cx: &mut Context<Self>) {
         self.dispatch(Command::OpenFolder(kind), cx);
     }
 
-    /// The platform currently being managed.
     pub fn platform(&self) -> Platform {
         self.session.core().settings().current_mode
     }
 
-    /// Whether a dock panel is open.
     pub fn panel_is_open(&self, kind: PanelKind, cx: &gpui_kit::App) -> bool {
         self.visibility.read(cx).is_open(kind)
     }
 
-    /// The shared session view, used by panels and frontend tests.
     pub fn session_view(&self) -> Entity<SessionView> {
         self.view.clone()
     }
 
-    /// Whether a command may be submitted right now.
     fn command_admitted(&self, cx: &mut Context<Self>) -> bool {
         let entity_id = cx.entity_id();
         cx.with_window(entity_id, |window, cx| self.actions_admitted(window, cx))
@@ -1630,7 +1508,6 @@ impl App {
         submit_deferred_command(&view, &session, command, defer, cx)
     }
 
-    /// Reports a deferred command that could not be admitted.
     fn report_queue_rejection(&mut self, cx: &mut Context<Self>) {
         let message = self
             .localizer
@@ -1688,37 +1565,30 @@ impl App {
         !self.view.read(cx).is_busy() && !window.has_active_dialog(cx)
     }
 
-    /// Whether foreground work is running or waiting to be admitted.
     pub fn busy(&self, cx: &gpui_kit::App) -> bool {
         self.view.read(cx).is_busy()
     }
 
-    /// The interface language.
     pub fn language(&self) -> uk_localization::LocLang {
         self.ui.lang
     }
 
-    /// Whether the log panel is open.
     pub fn show_log(&self) -> bool {
         self.ui.show_log
     }
 
-    /// The revision of the snapshot the app last read.
     pub fn revision(&self, cx: &gpui_kit::App) -> u64 {
         self.view.read(cx).snapshot().revision
     }
 
-    /// The status line.
     pub fn status(&self) -> &str {
         &self.status
     }
 
-    /// The persisted state.
     pub fn state(&self) -> &UiState {
         &self.ui
     }
 
-    /// Renders the File, Tools, Window, and Help menus.
     fn render_menu_bar(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let localizer = self.localizer.read(cx);
         let file_label = localizer.get("Menu_File");
@@ -1848,7 +1718,6 @@ impl App {
                         Box::new(TogglePackage),
                         !enabled,
                     )
-                    // Settings is a standalone window now, not a dock panel.
                     .menu_with_disabled(settings_label.clone(), Box::new(ToggleSettings), !enabled)
                     .menu_with_check_and_disabled(
                         log_label.clone(),
@@ -2031,9 +1900,6 @@ impl Render for App {
             // would stack the washes and hide the backdrop.
             .bg(theme::ground_wash(cx))
             .text_color(foreground)
-            // The Sheikah Slate's ground carries a faint grid. It sits under
-            // every surface that washes it, so no text ever shares a line
-            // with it.
             .when_some(theme::current(cx).grid(), |this, color| {
                 this.child(
                     div()
@@ -2043,7 +1909,6 @@ impl Render for App {
                         .child(design::grid(color).w_full().h_full()),
                 )
             })
-            // Toolbar.
             .child(
                 div()
                     .h(px(TOOLBAR_HEIGHT))
@@ -2067,10 +1932,6 @@ impl Render for App {
                         )
                     })
                     .child(div().flex_1())
-                    // The profile pill sits on the right side of the bar,
-                    // apart from the menu items: the window manager's title
-                    // bar already carries the app's name, so the left side is
-                    // just the menus.
                     .child(
                         design::pill(profile_pill, accent)
                             .id("toolbar-profile-pill")
@@ -2087,8 +1948,6 @@ impl Render for App {
                                 window.dispatch_action(Box::new(ToggleLog), cx);
                             }),
                     )
-                    // Settings lives in its own window; the toolbar button
-                    // opens or focuses it.
                     .child(
                         Button::new("toolbar-settings")
                             .icon(Icon::from(gpui_kit::assets::IconName::Settings))
@@ -2106,8 +1965,6 @@ impl Render for App {
                     ))
                     .px_2(),
             )
-            // The workbench dock. The Mods panel owns the live list, and the
-            // Log panel lives in the dock's bottom split.
             .child(
                 div()
                     .id("workbench-dock")
@@ -2115,7 +1972,6 @@ impl Render for App {
                     .min_h_0()
                     .child(self.dock.clone()),
             )
-            // Status line: profile + pending on the left, update/dump/version on the right.
             .child(
                 div()
                     .id("status-bar")
@@ -2130,7 +1986,6 @@ impl Render for App {
                         .status_bar)
                     .border_t_1()
                     .border_color(border)
-                    // Left: current profile and pending change count.
                     .child(
                         div()
                             .id("status-left")
@@ -2146,7 +2001,6 @@ impl Render for App {
                             }),
                     )
                     .child(div().flex_1())
-                    // Right: update available, dump validity, version.
                     .child(
                         div()
                             .id("status-right")
@@ -2164,7 +2018,6 @@ impl Render for App {
                             })
                             .child(version_label),
                     )
-                    // The transient status message overlays the left side when set.
                     .when(!status.is_empty(), |this| {
                         this.child(
                             div()
@@ -2261,20 +2114,16 @@ mod tests {
 
     #[test]
     fn only_temporary_contention_requeues_a_deferred_command() {
-        // A started command is done: nothing to requeue.
         assert_eq!(
             drain_outcome(&Ok(Some(JobId(1)))),
             DrainAction::Started,
             "a started command must not be requeued"
         );
-        // A busy worker is temporary contention: the command waits.
         assert_eq!(
             drain_outcome(&Ok(None)),
             DrainAction::Requeue,
             "a busy worker is temporary: the command has to be requeued"
         );
-        // A permanent failure (the worker is gone) must be dropped, or the
-        // queue would stay busy forever and block quitting.
         assert_eq!(
             drain_outcome(&Err(AppError::WorkerUnavailable)),
             DrainAction::Drop,

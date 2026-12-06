@@ -43,13 +43,11 @@ use crate::{
     session::{SessionView, submit_command},
 };
 
-/// Which flow the dialog is resolving.
 enum Mode {
     Install(Box<OptionsPrompt>),
     Edit(ModId),
 }
 
-/// Persistent state for one options dialog.
 pub struct OptionsDialog {
     groups: Vec<OptionGroup>,
     picks: Vec<ModOption>,
@@ -60,18 +58,13 @@ pub struct OptionsDialog {
     submitted: bool,
 }
 
-/// The result of attempting to complete an options dialog.
 enum Completion {
-    /// The current draft does not satisfy the options.
     Invalid,
-    /// The dialog has already completed.
     AlreadySubmitted,
-    /// The command accepted by the dialog.
     Accepted(Box<uk_app::Command>),
 }
 
 impl OptionsDialog {
-    /// Creates the state for an install flow.
     pub fn new_install(
         prompt: OptionsPrompt,
         view: Entity<SessionView>,
@@ -91,7 +84,6 @@ impl OptionsDialog {
         }
     }
 
-    /// Creates the state for an edit flow.
     pub fn new_edit(
         id: ModId,
         groups: Vec<OptionGroup>,
@@ -111,7 +103,6 @@ impl OptionsDialog {
         }
     }
 
-    /// Builds the command accepted by the dialog, if it has not completed yet.
     fn completion(&self) -> Completion {
         if self.submitted {
             return Completion::AlreadySubmitted;
@@ -154,7 +145,6 @@ impl Render for OptionsDialog {
         let danger = Theme::global(cx).danger;
         let muted = Theme::global(cx).muted_foreground;
 
-        // Pre-compute a flat option index so each control gets a unique id.
         let mut option_index: usize = 0;
 
         let mut content = div()
@@ -193,7 +183,6 @@ impl Render for OptionsDialog {
             }
 
             if is_exclusive {
-                // Optional "None" radio for non-required exclusive groups.
                 if !required {
                     let none_checked = !group_options.iter().any(|opt| picks.contains(opt));
                     let entity = this.clone();
@@ -290,7 +279,6 @@ impl Render for OptionsDialog {
             content = content.child(group_div);
         }
 
-        // Required message.
         if !satisfied {
             content = content.child(
                 div()
@@ -301,7 +289,6 @@ impl Render for OptionsDialog {
             );
         }
 
-        // Footer with cancel + ok.
         let entity_for_ok = this.clone();
         let cancel_button = Button::new("options-cancel")
             .label(cancel_label.clone())
@@ -338,7 +325,6 @@ fn submit_dialog(dialog: &Entity<OptionsDialog>, cx: &mut App) -> bool {
     true
 }
 
-/// Opens the install-time option picker.
 pub fn show_install(
     prompt: OptionsPrompt,
     view: Entity<SessionView>,
@@ -369,7 +355,6 @@ pub fn show_install(
     });
 }
 
-/// Opens the edit-time option picker.
 #[allow(clippy::too_many_arguments)]
 pub fn show_edit(
     id: ModId,

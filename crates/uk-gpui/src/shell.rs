@@ -18,7 +18,6 @@ use crate::{
     state,
 };
 
-/// Builds the dock, shared session view, and root application entity.
 pub fn open(
     bridge: Bridge,
     state_path: PathBuf,

@@ -36,7 +36,6 @@ use uk_app::error::AppError;
 
 use crate::{design, localization::Localizer};
 
-/// Persistent state for one error dialog.
 pub struct ErrorDialog {
     error: AppError,
     localizer: Entity<Localizer>,
@@ -49,12 +48,10 @@ pub struct ErrorDialog {
 }
 
 impl ErrorDialog {
-    /// Creates a new persistent error dialog state.
     pub fn new(error: AppError, localizer: Entity<Localizer>) -> Self {
         Self::new_with_close(error, localizer, |_| {})
     }
 
-    /// Creates a new persistent error dialog state with a close callback.
     pub fn new_with_close(
         error: AppError,
         localizer: Entity<Localizer>,
@@ -70,7 +67,6 @@ impl ErrorDialog {
         }
     }
 
-    /// The error chain rendered as individual messages.
     fn chain(&self) -> Vec<String> {
         match &self.error {
             AppError::Other(text) | AppError::WithContext { message: text, .. } => {
@@ -216,12 +212,10 @@ impl Render for ErrorDialog {
     }
 }
 
-/// Opens the error dialog.
 pub fn show(error: AppError, localizer: Entity<Localizer>, window: &mut Window, cx: &mut App) {
     show_with_close(error, localizer, |_| {}, window, cx);
 }
 
-/// Opens the error dialog and reports when it closes.
 pub fn show_with_close(
     error: AppError,
     localizer: Entity<Localizer>,

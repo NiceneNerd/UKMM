@@ -30,7 +30,6 @@ use crate::{
     session::{SessionView, submit_command},
 };
 
-/// Opens the changelog / update dialog.
 pub fn show(
     markdown: String,
     update: Option<VersionResponse>,

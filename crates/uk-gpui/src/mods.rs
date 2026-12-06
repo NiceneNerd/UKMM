@@ -42,10 +42,8 @@ use crate::{
     },
 };
 
-/// The number of columns in the Mods table.
 const COLUMN_COUNT: usize = 5;
 
-/// The default column widths, in pixels.
 const DEFAULT_COLUMN_WIDTHS: [f32; COLUMN_COUNT] = [40., 280., 120., 100., 90.];
 
 /// The legacy destination used by the "Move to End" context action.
@@ -54,10 +52,8 @@ const DEFAULT_COLUMN_WIDTHS: [f32; COLUMN_COUNT] = [40., 280., 120., 100., 90.];
 /// legacy value keeps the frontend command equivalent as well.
 const MOVE_END_INDEX: usize = 9999;
 
-/// The drag payload for a mod row.
 #[derive(Clone)]
 struct DragItem {
-    /// The dragged mod.
     id: ModId,
     /// Whether this gesture is allowed to reorder the load order.
     ///
@@ -67,7 +63,6 @@ struct DragItem {
     reorder: Rc<Cell<bool>>,
 }
 
-/// The preview shown while a mod row is being dragged.
 struct DragPreview {
     name: SharedString,
 }
@@ -103,32 +98,20 @@ fn start_mod_drag(view: &Entity<SessionView>, drag: &DragItem, window: &mut Wind
     }
 }
 
-/// The Mods panel's shared frontend state.
 pub struct ModsUi {
-    /// The session and snapshot shared with the rest of the workbench.
     view: Entity<SessionView>,
-    /// The localized strings shared with the rest of the workbench.
     localizer: Entity<Localizer>,
-    /// The domain session.
     session: Arc<Session>,
-    /// The virtualized mod table.
     table: Entity<TableState<ModsDelegate>>,
-    /// The name filter.
     filter: Entity<InputState>,
-    /// The keyboard focus used by the table's custom navigation.
     focus: FocusHandle,
-    /// The focus restored after the profile selector menu closes.
     profile_selector_focus: FocusHandle,
-    /// The focus restored after the New Profile dialog closes.
     new_profile_focus: FocusHandle,
-    /// The focus restored after the Profile Manager sheet closes.
     manage_profiles_focus: FocusHandle,
-    /// Keeps the shared-state observers alive.
     _observers: Vec<Subscription>,
 }
 
 impl ModsUi {
-    /// Builds the Mods panel state.
     pub fn new(
         view: Entity<SessionView>,
         localizer: Entity<Localizer>,
@@ -203,7 +186,6 @@ impl ModsUi {
         }
     }
 
-    /// Handles a platform file drop on the Mods panel.
     fn handle_external_drop(
         &mut self,
         paths: &gpui_kit::ExternalPaths,
@@ -217,7 +199,6 @@ impl ModsUi {
         dispatch_paths(&self.view, &self.session, paths, cx);
     }
 
-    /// Handles arrow-key navigation in the table.
     fn handle_key_down(
         &mut self,
         event: &gpui_kit::KeyDownEvent,
@@ -259,7 +240,6 @@ impl ModsUi {
         cx.stop_propagation();
     }
 
-    /// Renders the profile bar above the table.
     fn render_profile_bar(&self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let ui = Theme::global(cx).clone();
         let snapshot = self.view.read(cx).snapshot().clone();
@@ -388,7 +368,6 @@ impl ModsUi {
             )
     }
 
-    /// Renders the pending-changes panel.
     fn render_pending(&self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let ui = Theme::global(cx).clone();
         let snapshot = self.view.read(cx).snapshot().clone();
@@ -516,20 +495,14 @@ impl Render for ModsUi {
     }
 }
 
-/// Supplies rows, cells, sorting, selection, and commands to the Mods table.
 struct ModsDelegate {
-    /// The shared session view.
     view: Entity<SessionView>,
-    /// The shared localizer.
     localizer: Entity<Localizer>,
-    /// The domain session.
     session: Arc<Session>,
-    /// The keyboard focus used by the table's custom navigation.
     focus: FocusHandle,
 }
 
 impl ModsDelegate {
-    /// Builds a delegate around the shared frontend state.
     fn new(
         view: Entity<SessionView>,
         localizer: Entity<Localizer>,
@@ -544,12 +517,10 @@ impl ModsDelegate {
         }
     }
 
-    /// The mod id at a visible row index.
     fn id_at(&self, row_ix: usize, cx: &App) -> Option<ModId> {
         self.view.read(cx).visible().get(row_ix).copied()
     }
 
-    /// The entry for a visible row index.
     fn entry_at(&self, row_ix: usize, cx: &App) -> Option<ModEntry> {
         let id = self.id_at(row_ix, cx)?;
         self.view
@@ -561,7 +532,6 @@ impl ModsDelegate {
             .cloned()
     }
 
-    /// The domain sort represented by a table column.
     fn sort_for_column(column: usize) -> Sort {
         match column {
             0 => Sort::Enabled,
@@ -591,7 +561,6 @@ impl ModsDelegate {
         view.update(cx, |view, cx| view.set_sort(sort, descending, cx));
     }
 
-    /// The ids affected by a context-menu action.
     fn context_target(&self, id: ModId, cx: &App) -> Vec<ModId> {
         context_target(self.view.read(cx).selected(), id)
     }
@@ -1191,7 +1160,6 @@ fn command_for_paths(paths: &[PathBuf]) -> Option<Command> {
     }
 }
 
-/// Sends one or more dropped or picked paths to the session.
 pub fn dispatch_paths(
     view: &Entity<SessionView>,
     session: &Session,
@@ -1203,7 +1171,6 @@ pub fn dispatch_paths(
     }
 }
 
-/// Opens the native picker for an updated mod file.
 fn pick_update_file(
     view: &Entity<SessionView>,
     session: &Arc<Session>,
@@ -1243,7 +1210,6 @@ fn pick_update_file(
     task.detach();
 }
 
-/// Opens one native folder picker per mod for a developer update.
 fn pick_dev_update_folders(
     view: &Entity<SessionView>,
     session: &Arc<Session>,
@@ -1278,7 +1244,6 @@ fn pick_dev_update_folders(
     task.detach();
 }
 
-/// Opens the native destination picker for extracting mods.
 fn pick_extract_folder(
     view: &Entity<SessionView>,
     session: &Arc<Session>,
@@ -1402,7 +1367,6 @@ fn submit_confirmation(
     true
 }
 
-/// Opens the New Profile dialog.
 fn show_new_profile(
     view: &Entity<SessionView>,
     session: &Arc<Session>,
@@ -1519,73 +1483,39 @@ fn submit_new_profile(
 /// the action bar survives the selection changing in the rail.
 #[derive(Clone)]
 struct ProfileFocus {
-    /// The "New Profile" button in the rail footer.
     new_profile: FocusHandle,
-    /// The "Switch to this profile" button in the detail header.
     switch_profile: FocusHandle,
-    /// The "Rename" button.
     rename: FocusHandle,
-    /// The "Duplicate" button.
     duplicate: FocusHandle,
-    /// The "Delete" button.
     delete: FocusHandle,
 }
 
-/// The live contents of the profile manager sheet.
-///
-/// Two panes: a left rail listing every profile with its mod count, and a
-/// right pane previewing the selected profile's mods and actions. Clicking a
-/// row previews the profile in the detail pane; the session profile only
-/// changes when the user explicitly switches to it.
+/// Previews profiles without switching the session profile until the user
+/// explicitly requests it.
 struct ProfileManager {
-    /// The shared view containing the current profile list.
     view: Entity<SessionView>,
-    /// The domain session.
     session: Arc<Session>,
-    /// The localized strings shared with the workbench.
     localizer: Entity<Localizer>,
-    /// The profile whose contents are shown in the detail pane.
     selected: ProfileName,
-    /// The selected profile's saved mods and load order.
     selected_profile: Option<Profile>,
-    /// Every profile's mod count, keyed by profile name. Computed when the
-    /// manager reloads and shown beside each profile in the rail.
     profile_counts: FxHashMap<ProfileName, usize>,
-    /// The profile list the counts were computed from, and the session
-    /// revision they were computed at.
-    ///
-    /// Counting reads every profile file, so the counts are refreshed only
-    /// when the list or the revision changes while the session is idle — a
-    /// running job publishes a snapshot per progress step, and those steps
-    /// must not re-read the whole profile store.
+    /// The profile list and revision used for the cached counts.
     counted_profiles: Vec<ProfileName>,
-    /// The revision the counts were computed at.
     counts_revision: u64,
-    /// The profile the detail pane's contents were read from, and the
-    /// revision they were read at.
+    /// The selected profile and revision used for the cached detail.
     counted_selected: ProfileName,
-    /// The revision the selected profile was read at.
     selected_revision: u64,
-    /// Stable focus targets for the profile selection buttons, keyed by name.
     row_focus: FxHashMap<String, FocusHandle>,
-    /// Stable focus targets for the sheet's action buttons.
     focus: ProfileFocus,
-    /// Keeps the manager synchronized with profile changes.
     _view: Subscription,
 }
 
 impl ProfileManager {
-    /// Selects a profile and reloads its saved contents.
-    ///
-    /// This only previews the profile in the detail pane: the session's
-    /// current profile is not changed unless the user explicitly switches to
-    /// it.
     fn select_profile(&mut self, profile: ProfileName, cx: &mut Context<Self>) {
         self.selected = profile;
         self.reload_selected(cx);
     }
 
-    /// Creates stable focus targets for newly visible profile rows.
     fn ensure_row_focus(&mut self, profiles: &[ProfileName], cx: &mut Context<Self>) {
         self.row_focus.retain(|name, _| {
             profiles
@@ -1600,14 +1530,9 @@ impl ProfileManager {
         }
     }
 
-    /// Reloads the selected profile through the app-layer profile service,
-    /// and refreshes the mod counts shown for every profile in the rail.
-    ///
-    /// Both reads hit the profile store on disk, so they are cached on the
-    /// profile list, the selected profile, and the session revision: selection,
-    /// filtering, and sorting notify the view without bumping the revision and
-    /// must not re-read anything, and a running job's per-step snapshots are
-    /// coalesced into the single refresh when the job finishes.
+    /// Disk reads are cached by profile list, selection, and session revision.
+    /// Selection/filter/sort changes do not invalidate them; progress snapshots
+    /// refresh only once the job is idle.
     fn reload_selected(&mut self, cx: &mut Context<Self>) {
         let (profiles, revision, busy) = {
             let view = self.view.read(cx);
@@ -1705,12 +1630,8 @@ impl Render for ProfileManager {
         let session = self.session.clone();
         let localizer_entity = self.localizer.clone();
         let manager = cx.entity();
-        // A fresh handle stands in for a row whose focus target is missing;
-        // the row map falls back to it instead of panicking.
         let fallback_row_focus = cx.focus_handle().tab_index(0).tab_stop(true);
 
-        // The rail's rows share two color treatments: a plain row that lifts
-        // on hover, and the selected row, which keeps the selection color.
         let row_variant = ButtonCustomVariant::new(cx)
             .foreground(theme.muted_foreground)
             .hover(theme.secondary_hover)
@@ -1726,8 +1647,6 @@ impl Render for ProfileManager {
             .size_full()
             .flex()
             .child(
-                // Left rail: the profile list, with its section header above
-                // and the "New Profile" button in the footer.
                 div()
                     .w(px(240.))
                     .flex_shrink_0()
@@ -1751,8 +1670,6 @@ impl Render for ProfileManager {
                             let in_use = current == *profile;
                             let profile_name = profile.as_str().to_string();
                             let count = counts.get(profile).copied().unwrap_or(0);
-                            // `ensure_row_focus` ran above, so the map normally
-                            // hits; a fresh handle is the fallback, not a panic.
                             let select_focus = row_focus
                                 .get(profile.as_str())
                                 .cloned()
@@ -1770,9 +1687,6 @@ impl Render for ProfileManager {
                                 .items_center()
                                 .gap_2()
                                 .child(
-                                    // The name wraps instead of truncating: a
-                                    // profile called "Breath of the Wild"
-                                    // must stay readable in full.
                                     div()
                                         .flex_1()
                                         .min_w_0()
@@ -1860,8 +1774,6 @@ impl Render for ProfileManager {
                                         let localizer = localizer_entity.clone();
                                         let new_focus = focus.new_profile.clone();
                                         move |_, window, cx| {
-                                            // The dialog restores the focus
-                                            // to the button that opened it.
                                             new_focus.focus(window, cx);
                                             show_new_profile(
                                                 &view, &session, &localizer, window, cx,
@@ -1872,8 +1784,6 @@ impl Render for ProfileManager {
                     ),
             )
             .child(
-                // Right pane: the selected profile's header, its mods, and the
-                // pane-level action bar.
                 div()
                     .flex_1()
                     .min_w_0()
@@ -1896,9 +1806,6 @@ impl Render for ProfileManager {
                                     .flex_col()
                                     .gap_1()
                                     .child(
-                                        // The name wraps rather than
-                                        // ellipsizes, so the header always
-                                        // shows the profile in full.
                                         div()
                                             .text_size(px(20.))
                                             .font_weight(gpui_kit::FontWeight::BOLD)
@@ -1938,11 +1845,8 @@ impl Render for ProfileManager {
                                                     let selected = selected.clone();
                                                     let switch_focus = focus.switch_profile.clone();
                                                     move |_, window, cx| {
-                                                        // The button keeps the
-                                                        // focus, so the sheet
-                                                        // gives it back when
-                                                        // the profile switch
-                                                        // finishes.
+                                                        // Return focus here after
+                                                        // the profile switch.
                                                         switch_focus.focus(window, cx);
                                                         let _ = dispatch_command(
                                                             &view,
@@ -1970,8 +1874,6 @@ impl Render for ProfileManager {
                                     .flex_col()
                                     .gap_2()
                                     .when(selected_mods.is_empty(), |this| {
-                                        // An empty profile gets a quiet, framed
-                                        // note rather than an empty card.
                                         this.child(
                                             div()
                                                 .id("profile-manager-no-mods")
@@ -2055,8 +1957,6 @@ impl Render for ProfileManager {
                                         let profile = profile.clone();
                                         let rename_focus = focus.rename.clone();
                                         move |_, window, cx| {
-                                            // The dialog restores the focus
-                                            // to the button that opened it.
                                             rename_focus.focus(window, cx);
                                             show_rename_profile(
                                                 &view,
@@ -2147,7 +2047,6 @@ impl Render for ProfileManager {
     }
 }
 
-/// Opens the profile manager as a non-modal side sheet.
 fn show_profile_manager(
     view: &Entity<SessionView>,
     session: &Arc<Session>,
@@ -2214,7 +2113,6 @@ fn show_profile_manager(
     });
 }
 
-/// Opens the Rename Profile dialog.
 fn show_rename_profile(
     view: &Entity<SessionView>,
     session: &Arc<Session>,

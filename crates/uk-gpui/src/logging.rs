@@ -25,7 +25,6 @@ use tracing_subscriber::{
 };
 use uk_app::model::Settings;
 
-/// How many records the in-memory buffer keeps.
 const BUFFER_CAPACITY: usize = 1024;
 
 /// The targets the in-app log panel shows.
@@ -39,26 +38,19 @@ const PANEL_TARGET_PREFIX: &str = "uk";
 /// The original target travels in the `log.target` field instead.
 const LOG_TARGET: &str = "log";
 
-/// One record in the log buffer.
 #[derive(Debug, Clone)]
 pub struct LogLine {
-    /// The level, as a short name (`INFO`, `WARN`, …).
     pub level:   String,
-    /// The formatted message.
     pub message: String,
-    /// The time the record was logged.
     pub time:    String,
-    /// The original target that produced the record.
     pub target:  String,
 }
 
-/// The in-memory log buffer the Log panel renders.
 #[derive(Default)]
 pub struct LogBuffer {
     lines: Mutex<Vec<LogLine>>,
     /// The latest legacy `PROGRESS` message.
     progress: Mutex<Option<String>>,
-    /// Wakes every frontend observer when the buffer changes.
     subscribers: Mutex<Vec<Sender<()>>>,
 }
 
@@ -74,23 +66,19 @@ impl LogBuffer {
         self.wake();
     }
 
-    /// The buffered records, oldest first.
     pub fn lines(&self) -> Vec<LogLine> {
         self.lines.lock().clone()
     }
 
-    /// The latest legacy `PROGRESS` message, if one is active.
     pub fn progress(&self) -> Option<String> {
         self.progress.lock().clone()
     }
 
-    /// Sets the latest legacy `PROGRESS` message and wakes every observer.
     pub fn set_progress(&self, progress: Option<String>) {
         *self.progress.lock() = progress;
         self.wake();
     }
 
-    /// Wakes every observer of this buffer.
     fn wake(&self) {
         // The channels are unbounded, so this never blocks the thread that
         // logged. Every subscriber has its own channel and therefore sees
@@ -100,16 +88,12 @@ impl LogBuffer {
         }
     }
 
-    /// Removes every buffered record.
-    ///
-    /// Clearing also wakes subscribers so the Log panel can remove the old
-    /// records immediately.
+    /// Clears records and wakes panel observers.
     pub fn clear(&self) {
         self.lines.lock().clear();
         self.wake();
     }
 
-    /// A receiver that gets a message whenever the buffer changes.
     pub fn subscribe(&self) -> Receiver<()> {
         let (sender, receiver) = unbounded();
         self.subscribers.lock().push(sender);
@@ -117,21 +101,14 @@ impl LogBuffer {
     }
 }
 
-/// The process-wide log buffer.
 pub static LOG_BUFFER: LazyLock<LogBuffer> = LazyLock::new(LogBuffer::default);
 
-/// The file the records are written to.
 static LOG_PATH: LazyLock<PathBuf> = LazyLock::new(|| Settings::config_dir().join("log.txt"));
 
-/// Installs the subscriber, the `log` bridge, and the file sink.
 pub fn init() {
     init_at_with_debug(LOG_PATH.clone(), debug_requested());
 }
 
-/// Installs the subscriber, the `log` bridge, and a file sink at `path`.
-///
-/// The path is a parameter so a test can keep its log out of the user's
-/// config directory.
 pub fn init_at(path: PathBuf) {
     init_at_with_debug(path, false);
 }
@@ -167,7 +144,6 @@ fn init_at_with_debug(path: PathBuf, debug: bool) {
     }
 }
 
-/// Whether the application was launched with verbose logging enabled.
 fn debug_requested() -> bool {
     std::env::args_os().any(|argument| argument == "--debug")
 }
@@ -213,7 +189,6 @@ where
     }
 }
 
-/// A layer that appends every record to the log file.
 struct FileLayer {
     file: Option<LogFile>,
 }
@@ -237,15 +212,12 @@ where
     }
 }
 
-/// The log file, opened for appending.
 struct LogFile {
     handle: Mutex<Option<std::fs::File>>,
 }
 
 impl LogFile {
-    /// Opens the log file, replacing an old one.
-    ///
-    /// The EGUI frontend kept one run's log per file; the same is true here.
+    /// Replaces the previous run's log file.
     fn open(path: PathBuf) -> Option<Self> {
         if let Some(parent) = path.parent() {
             let _ = fs_err::create_dir_all(parent);
@@ -269,7 +241,6 @@ impl LogFile {
     }
 }
 
-/// Collects the message of a tracing event.
 #[derive(Default)]
 struct MessageVisitor {
     message:    String,
@@ -325,7 +296,6 @@ fn now() -> String {
     out
 }
 
-/// Converts a day count since the Unix epoch into a civil date.
 fn civil_from_days(days: i64) -> (i64, u32, u32) {
     let z = days + 719_468;
     let era = z.div_euclid(146_097);

@@ -24,18 +24,13 @@ use crate::{
     session::{SessionView, dispatch_command},
 };
 
-/// The Deploy panel's frontend state.
 pub struct DeployUi {
-    /// The shared session view and busy state.
     view: Entity<SessionView>,
-    /// The localized strings shared with the workbench.
     localizer: Entity<Localizer>,
-    /// The domain session.
     session: Arc<Session>,
 }
 
 impl DeployUi {
-    /// Builds the Deploy panel state.
     pub fn new(
         view: Entity<SessionView>,
         localizer: Entity<Localizer>,
@@ -118,9 +113,6 @@ impl Render for DeployUi {
             .child(design::scroll_area(
                 "deploy-panel",
                 div().p_2().flex().flex_col().child(
-                    // The Deploy panel is a small configuration summary, not a
-                    // form: it sits flat at the top of the panel, with one quiet
-                    // row per setting and the actions at the bottom.
                     div()
                         .id("deploy-card")
                         .test_support()
@@ -193,10 +185,6 @@ impl Render for DeployUi {
                                 )
                                 .child(
                                     Button::new("deploy-output")
-                                        // The path is left-aligned and truncated
-                                        // from the front, so the output folder
-                                        // itself stays readable. The full path is
-                                        // in the tooltip.
                                         .child(
                                             div()
                                                 .w_full()

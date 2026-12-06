@@ -25,18 +25,12 @@ use crate::{
     theme,
 };
 
-/// The window's initial size.
 const WIDTH: f32 = 980.;
 const HEIGHT: f32 = 780.;
 
-/// The smallest the window may be.
-///
-/// The panel reflows for a narrow window: the rows stack their control under
-/// the label, and the navigation becomes a strip of tabs.
 const MIN_WIDTH: f32 = 420.;
 const MIN_HEIGHT: f32 = 480.;
 
-/// The options for the Settings window.
 pub fn window_options() -> WindowOptions {
     WindowOptions {
         // The same application id as the main window, so both windows group
@@ -47,53 +41,36 @@ pub fn window_options() -> WindowOptions {
             size(px(WIDTH), px(HEIGHT)),
         ))),
         window_min_size: Some(size(px(MIN_WIDTH), px(MIN_HEIGHT))),
-        // The same frosted backdrop the main window asks for.
         window_background: backdrop::appearance(),
         ..Default::default()
     }
 }
 
-/// The shared frontend handles a standalone Settings window needs.
 pub struct SharedFrontend {
-    /// The main window's session view.
     pub view: Entity<SessionView>,
-    /// The shared localizer.
     pub localizer: Entity<Localizer>,
-    /// The shared session.
     pub session: Arc<Session>,
-    /// The shared interface-language picker.
     pub language: Entity<LanguagePicker>,
-    /// The frontend-only settings the panel starts from.
     pub frontend: FrontendSettings,
-    /// The file the persisted frontend state lives in.
     pub state_path: PathBuf,
 }
 
-/// Changes the Settings window made to the frontend's own settings.
 #[derive(Debug, Clone, Copy)]
 pub enum SettingsWindowEvent {
-    /// The frontend-only settings changed.
     Frontend(FrontendSettings),
 }
 
-/// The root view of the standalone Settings window.
 pub struct SettingsWindow {
-    /// The settings form.
     settings: Entity<SettingsUi>,
-    /// The localized strings shared with the main window.
     localizer: Entity<Localizer>,
-    /// The file the persisted frontend state lives in.
     state_path: PathBuf,
-    /// The frontend-only settings the window is editing.
     frontend: FrontendSettings,
-    /// Keeps the panel's font-scale events and language changes flowing.
     _subscriptions: Vec<Subscription>,
 }
 
 impl EventEmitter<SettingsWindowEvent> for SettingsWindow {}
 
 impl SettingsWindow {
-    /// Builds the window's root view around a fresh Settings panel.
     pub fn new(shared: SharedFrontend, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let frontend = shared.frontend;
         let settings = cx.new(|cx| {
@@ -130,8 +107,6 @@ impl SettingsWindow {
                     this.persist(|ui| ui.window_opacity = *opacity);
                 }
                 SettingsUiEvent::Theme(kind) => {
-                    // A new theme repaints the whole application, in every
-                    // window, and the state file keeps the choice.
                     theme::apply(
                         *kind,
                         this.frontend.font_scale,
@@ -164,7 +139,6 @@ impl SettingsWindow {
         }
     }
 
-    /// Applies `change` to the persisted frontend state and saves it.
     fn persist(&self, change: impl FnOnce(&mut UiState)) {
         let mut ui = state::load_from(&self.state_path);
         change(&mut ui);
@@ -173,7 +147,6 @@ impl SettingsWindow {
         }
     }
 
-    /// The settings form hosted by this window.
     pub fn settings(&self) -> &Entity<SettingsUi> {
         &self.settings
     }
@@ -192,8 +165,6 @@ impl Render for SettingsWindow {
             .bg(theme::ground_wash(cx))
             .text_color(theme.foreground)
             .font(theme::ui_font())
-            // The Sheikah Slate's ground carries a faint grid, under the
-            // window's wash.
             .when_some(theme::current(cx).grid(), |this, color| {
                 this.child(
                     div()

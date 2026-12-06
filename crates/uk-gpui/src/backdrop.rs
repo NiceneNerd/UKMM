@@ -10,21 +10,12 @@
 
 use gpui_kit::WindowBackgroundAppearance;
 
-/// The default opacity of the window's surfaces.
 pub const DEFAULT_OPACITY: f32 = 0.5;
 
-/// Whether the platform can blur behind a window.
-///
-/// macOS and Windows have native backdrop effects. X11 has no equivalent: a
-/// window there would only turn translucent, with no blur to show, so it
-/// stays opaque.
-///
-/// Wayland is not one thing: GPUI only blurs when the compositor advertises
-/// `ext-background-effect-v1` or the KDE blur protocol, and with neither
-/// global a "blurred" window is just translucent — the desktop would show
-/// through the panels with nothing behind the text. So a Wayland session
-/// counts as blur-capable only when its desktop environment is one known to
-/// implement one of those protocols (COSMIC, KDE Plasma).
+/// X11 cannot blur, so it stays opaque. On Wayland, GPUI needs
+/// `ext-background-effect-v1` or the KDE blur protocol; without one, a blurred
+/// window would only show the desktop through translucent panels. We therefore
+/// recognize compositors known to implement either protocol (COSMIC, KDE).
 #[cfg(target_os = "linux")]
 pub fn available() -> bool {
     let environment = gpui_kit::GraphicalEnvironment::detect();
@@ -34,16 +25,12 @@ pub fn available() -> bool {
         .is_some_and(|display| !display.is_empty() && compositor_blurs())
 }
 
-/// Whether the platform can blur behind a window.
-///
-/// macOS and Windows always have their native backdrop effects.
 #[cfg(not(target_os = "linux"))]
 pub fn available() -> bool {
     true
 }
 
-/// Whether the Wayland compositor the session runs on implements a blur
-/// protocol, judging by the desktop environment it announces.
+/// Detects a blur-capable Wayland compositor from its desktop environment.
 #[cfg(target_os = "linux")]
 fn compositor_blurs() -> bool {
     compositor_blurs_from(
@@ -52,8 +39,7 @@ fn compositor_blurs() -> bool {
     )
 }
 
-/// The pure core of [`compositor_blurs`], with the environment as parameters
-/// so a test can cover compositors without setting process-wide variables.
+/// Separated from environment lookup for tests.
 #[cfg(target_os = "linux")]
 fn compositor_blurs_from(
     desktop: Option<std::ffi::OsString>,
@@ -67,7 +53,6 @@ fn compositor_blurs_from(
         || kde_full_session.as_deref() == Some(std::ffi::OsStr::new("true"))
 }
 
-/// The background appearance a window asks for.
 pub fn appearance() -> WindowBackgroundAppearance {
     if available() {
         WindowBackgroundAppearance::Blurred
@@ -89,9 +74,12 @@ mod tests {
         assert!(compositor_blurs_from(cosmic.clone(), None));
         assert!(compositor_blurs_from(kde.clone(), None));
         assert!(compositor_blurs_from(None, Some(OsString::from("true"))));
-        assert!(compositor_blurs_from(Some(OsString::from("ubuntu:GNOME")), None) == false);
-        assert!(compositor_blurs_from(None, None) == false);
-        assert!(compositor_blurs_from(Some(OsString::from("sway")), None) == false);
-        assert!(compositor_blurs_from(None, Some(OsString::from("false"))) == false);
+        assert!(!compositor_blurs_from(
+            Some(OsString::from("ubuntu:GNOME")),
+            None
+        ));
+        assert!(!compositor_blurs_from(None, None));
+        assert!(!compositor_blurs_from(Some(OsString::from("sway")), None));
+        assert!(!compositor_blurs_from(None, Some(OsString::from("false"))));
     }
 }

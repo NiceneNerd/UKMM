@@ -33,17 +33,11 @@ use uk_app::{
 /// deferred inputs cannot grow memory without limit.
 const MAX_PENDING_COMMANDS: usize = 256;
 
-/// The localization key used when the frontend queue cannot retain a
-/// deferred command.
 pub const COMMAND_QUEUE_REJECTED_KEY: &str = "Queue_Rejected";
 
-/// The frontend's handles to the session and the one-click IPC listener.
 pub struct Bridge {
-    /// The session: the only way to change mod state.
     pub session: Arc<Session>,
-    /// The session's event stream.
     pub events:  Receiver<Event>,
-    /// The one-click IPC messages.
     pub ipc:     Receiver<IpcMessage>,
 }
 
@@ -58,7 +52,6 @@ impl Bridge {
         Ok(Bridge::from_session(session, ipc))
     }
 
-    /// Builds a bridge around an existing session.
     pub fn from_session(session: Session, ipc: Receiver<IpcMessage>) -> Bridge {
         let events = session.subscribe();
         Bridge {
@@ -83,18 +76,14 @@ pub enum DispatchOutcome {
 }
 
 impl DispatchOutcome {
-    /// Whether the command was started or retained successfully.
     pub fn accepted(&self) -> bool {
         matches!(self, Self::Started(_) | Self::Queued)
     }
 }
 
-/// Frontend-only events emitted by the shared session view.
 #[derive(Debug, Clone)]
 pub enum SessionViewEvent {
-    /// A deferred command could not be retained because the queue was full.
     CommandRejected,
-    /// The session worker rejected a command before accepting the job.
     CommandFailed(AppError),
 }
 
@@ -202,12 +191,9 @@ pub fn submit_replacement_command(
     }
 }
 
-/// A command retained by the frontend until foreground work becomes idle.
 #[derive(Clone)]
 pub struct PendingCommand {
-    /// The domain command to run.
     pub command:     Command,
-    /// An update replacement target to associate with the eventual job id.
     pub replacement: Option<(PathBuf, ModId)>,
 }
 
@@ -218,31 +204,20 @@ pub struct PendingCommand {
 /// values in one observable entity lets the Mods and Info panels agree without
 /// either panel owning domain state.
 pub struct SessionView {
-    /// The latest immutable snapshot.
     snapshot: Arc<Snapshot>,
-    /// The visible mod ids, in display order.
     visible: Vec<ModId>,
-    /// How the mod list is sorted.
     sort: Sort,
-    /// Whether the mod list is sorted in descending order.
     descending: bool,
-    /// The case-insensitive name filter.
     filter: String,
-    /// The selected mod ids, in selection order.
     selected: Vec<ModId>,
-    /// The persisted widths of the Mods table's columns.
     column_widths: Vec<f32>,
-    /// The blocking job currently running in the session.
     busy: Option<JobId>,
     /// Foreground jobs dispatched or announced but not yet completed.
     outstanding_jobs: FxHashSet<JobId>,
     /// Commands waiting for the session and the modal layer to become idle.
     pending_commands: VecDeque<PendingCommand>,
-    /// The Install panel's current directory.
     install_path: PathBuf,
-    /// The Install panel's directory history.
     install_history: Vec<PathBuf>,
-    /// The Install panel's path input.
     install_path_input: String,
     /// Replacement targets for update inspections that need metadata.
     pending_meta_replacements: FxHashMap<JobId, (PathBuf, ModId)>,
@@ -251,7 +226,6 @@ pub struct SessionView {
 impl EventEmitter<SessionViewEvent> for SessionView {}
 
 impl SessionView {
-    /// Builds a view around `snapshot`.
     pub fn new(snapshot: Arc<Snapshot>) -> Self {
         let sort = Sort::Priority;
         let visible = sort_entries(&snapshot.entries, sort, false);
@@ -280,42 +254,34 @@ impl SessionView {
         }
     }
 
-    /// The latest immutable snapshot.
     pub fn snapshot(&self) -> &Snapshot {
         &self.snapshot
     }
 
-    /// The visible mod ids, in display order.
     pub fn visible(&self) -> &[ModId] {
         &self.visible
     }
 
-    /// How the mod list is sorted.
     pub fn sort(&self) -> Sort {
         self.sort
     }
 
-    /// Whether the mod list is sorted in descending order.
     pub fn descending(&self) -> bool {
         self.descending
     }
 
-    /// The current name filter.
     pub fn filter(&self) -> &str {
         &self.filter
     }
 
-    /// The selected mod ids.
     pub fn selected(&self) -> &[ModId] {
         &self.selected
     }
 
-    /// The persisted Mods table column widths.
     pub fn column_widths(&self) -> &[f32] {
         &self.column_widths
     }
 
-    /// The blocking job currently running in the session.
     pub fn busy(&self) -> Option<JobId> {
         self.busy
     }
@@ -329,27 +295,22 @@ impl SessionView {
         !self.outstanding_jobs.is_empty() || !self.pending_commands.is_empty()
     }
 
-    /// Whether a session job is currently outstanding.
     pub fn has_outstanding_jobs(&self) -> bool {
         !self.outstanding_jobs.is_empty()
     }
 
-    /// The Install panel's current directory.
     pub fn install_path(&self) -> &PathBuf {
         &self.install_path
     }
 
-    /// The Install panel's directory history.
     pub fn install_history(&self) -> &[PathBuf] {
         &self.install_history
     }
 
-    /// The Install panel's path input.
     pub fn install_path_input(&self) -> &str {
         &self.install_path_input
     }
 
-    /// Replaces the Install panel's persisted browser state.
     pub fn set_install_browser(
         &mut self,
         path: PathBuf,
@@ -369,7 +330,6 @@ impl SessionView {
         cx.notify();
     }
 
-    /// Replaces only the Install panel's path input.
     pub fn set_install_path_input(&mut self, path_input: String, cx: &mut gpui_kit::Context<Self>) {
         if self.install_path_input == path_input {
             return;
@@ -378,7 +338,6 @@ impl SessionView {
         cx.notify();
     }
 
-    /// Replaces the snapshot and recomputes the visible rows.
     pub fn set_snapshot(&mut self, snapshot: Arc<Snapshot>, cx: &mut gpui_kit::Context<Self>) {
         if self.snapshot.profile != snapshot.profile {
             // Switching profiles clears the selection, matching the legacy
@@ -398,7 +357,6 @@ impl SessionView {
         cx.notify();
     }
 
-    /// Changes the sort and recomputes the visible rows.
     pub fn set_sort(&mut self, sort: Sort, descending: bool, cx: &mut gpui_kit::Context<Self>) {
         if self.sort == sort && self.descending == descending {
             return;
@@ -409,7 +367,6 @@ impl SessionView {
         cx.notify();
     }
 
-    /// Changes the name filter and recomputes the visible rows.
     pub fn set_filter(&mut self, filter: String, cx: &mut gpui_kit::Context<Self>) {
         if self.filter == filter {
             return;
@@ -419,7 +376,6 @@ impl SessionView {
         cx.notify();
     }
 
-    /// Replaces the persisted table column widths.
     pub fn set_column_widths(&mut self, widths: Vec<f32>, cx: &mut gpui_kit::Context<Self>) {
         if self.column_widths == widths {
             return;
@@ -438,7 +394,6 @@ impl SessionView {
         cx.notify();
     }
 
-    /// Records a foreground job as completed.
     pub fn job_finished(&mut self, job: JobId, cx: &mut gpui_kit::Context<Self>) {
         self.outstanding_jobs.remove(&job);
         self.refresh_busy();
@@ -454,11 +409,6 @@ impl SessionView {
             .max_by_key(|job| job.0);
     }
 
-    /// Starts a foreground job if the frontend is idle.
-    ///
-    /// This is the final busy check for every mutating dispatch. The job is
-    /// recorded before control returns, so a queued command cannot briefly
-    /// publish a false-idle state.
     pub fn dispatch_command(
         &mut self,
         session: &Session,
@@ -480,7 +430,6 @@ impl SessionView {
         }
     }
 
-    /// Starts a foreground job, or retains the command while one is running.
     pub fn submit_command(
         &mut self,
         session: &Session,
@@ -566,7 +515,6 @@ impl SessionView {
         )
     }
 
-    /// Queues a command envelope until the session and modal layer become idle.
     fn enqueue_pending(
         &mut self,
         pending: PendingCommand,
@@ -585,12 +533,10 @@ impl SessionView {
         true
     }
 
-    /// Takes the oldest queued command, if any.
     pub fn take_pending_command(&mut self) -> Option<PendingCommand> {
         self.pending_commands.pop_front()
     }
 
-    /// Returns a command to the front of the frontend queue.
     pub fn requeue_pending_command(
         &mut self,
         pending: PendingCommand,
@@ -600,7 +546,6 @@ impl SessionView {
         cx.notify();
     }
 
-    /// Records the replacement target for an update inspection.
     pub fn remember_meta_replacement(
         &mut self,
         job: JobId,
@@ -618,7 +563,6 @@ impl SessionView {
         cx.notify();
     }
 
-    /// Takes the replacement target for a metadata inspection, if any.
     pub fn take_meta_replacement(
         &mut self,
         job: JobId,
@@ -637,14 +581,12 @@ impl SessionView {
         Some(replace)
     }
 
-    /// Clears a completed job's replacement target.
     pub fn finish_meta_replacement(&mut self, job: JobId, cx: &mut gpui_kit::Context<Self>) {
         if self.pending_meta_replacements.remove(&job).is_some() {
             cx.notify();
         }
     }
 
-    /// Selects only `id`.
     pub fn select_only(&mut self, id: ModId, cx: &mut gpui_kit::Context<Self>) {
         if self.selected == [id] {
             return;
@@ -654,7 +596,6 @@ impl SessionView {
         cx.notify();
     }
 
-    /// Adds `id` to the selection if it is not already selected.
     pub fn select_also(&mut self, id: ModId, cx: &mut gpui_kit::Context<Self>) {
         if self.selected.contains(&id) {
             return;
@@ -663,7 +604,6 @@ impl SessionView {
         cx.notify();
     }
 
-    /// Toggles `id` in the selection.
     pub fn toggle_selected(&mut self, id: ModId, cx: &mut gpui_kit::Context<Self>) {
         if self.selected.contains(&id) {
             self.selected.retain(|selected| *selected != id);
@@ -698,7 +638,6 @@ impl SessionView {
         cx.notify();
     }
 
-    /// Clears the selection.
     pub fn clear_selection(&mut self, cx: &mut gpui_kit::Context<Self>) {
         if self.selected.is_empty() {
             return;
@@ -707,7 +646,6 @@ impl SessionView {
         cx.notify();
     }
 
-    /// Carries a selection from an old mod id to its replacement id.
     pub fn replace_selected(&mut self, from: ModId, to: ModId, cx: &mut gpui_kit::Context<Self>) {
         if !self.selected.contains(&from) {
             return;
@@ -719,7 +657,6 @@ impl SessionView {
         cx.notify();
     }
 
-    /// Removes deleted mods from the selection.
     pub fn remove_selected(&mut self, ids: &[ModId], cx: &mut gpui_kit::Context<Self>) {
         let before = self.selected.len();
         self.selected.retain(|selected| !ids.contains(selected));
@@ -728,7 +665,6 @@ impl SessionView {
         }
     }
 
-    /// Recomputes the visible ids from the current sort and filter.
     fn recompute_visible(&mut self) {
         self.visible = sort_entries(&self.snapshot.entries, self.sort, self.descending);
         self.visible = filter_entries(&self.visible, &self.snapshot.entries, &self.filter);

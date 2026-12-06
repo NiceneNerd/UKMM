@@ -50,32 +50,22 @@ use crate::{
     session::{SessionView, submit_command},
 };
 
-/// The dialog's persistent frontend state.
 struct MetaInputDialog {
-    /// The legacy mod being described.
     path: PathBuf,
-    /// The installed mod to replace, when this metadata prompt belongs to an update.
+    /// The installed mod to replace, when this prompt belongs to an update.
     replace: Option<ModId>,
-    /// The shared frontend view that records foreground jobs.
     view: Entity<SessionView>,
-    /// The domain session that receives the completed command.
     session: Arc<Session>,
-    /// The shared localizer.
     localizer: Entity<Localizer>,
-    /// The metadata being edited.
     meta: Meta,
-    /// The name editor.
     name_input: Entity<InputState>,
-    /// The description editor.
     description_input: Entity<TextareaState>,
-    /// Keeps the input subscriptions alive.
     _observers: Vec<gpui_kit::Subscription>,
     /// Ensures the completion command is dispatched exactly once.
     submitted: Rc<Cell<bool>>,
 }
 
 impl MetaInputDialog {
-    /// Changes the selected category and notifies the view.
     fn set_category(&mut self, category: ModCategory, cx: &mut Context<Self>) {
         self.meta.category = category;
         cx.notify();
@@ -218,7 +208,6 @@ impl Render for MetaInputDialog {
     }
 }
 
-/// Opens the metadata input dialog for a legacy mod.
 pub fn show(
     path: PathBuf,
     suggested_name: String,
@@ -240,7 +229,6 @@ pub fn show(
     );
 }
 
-/// Opens the metadata input dialog, optionally for an update replacement.
 #[allow(clippy::too_many_arguments)]
 pub fn show_with_replace(
     path: PathBuf,
@@ -357,7 +345,6 @@ fn submit_dialog(dialog: &Entity<MetaInputDialog>, cx: &mut App) -> bool {
     true
 }
 
-/// Builds the command that completes a metadata prompt.
 fn completion_command(path: PathBuf, meta: Meta, replace: Option<ModId>) -> Command {
     match replace {
         Some(id) => {

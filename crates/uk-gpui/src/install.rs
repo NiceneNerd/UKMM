@@ -30,36 +30,22 @@ use crate::{
     session::{SessionView, dispatch_command, submit_deferred_command},
 };
 
-/// The height of one browser row. Rows are dense so a folder listing scans
-/// vertically like a conventional file browser, not a stack of buttons.
 const ROW_HEIGHT: f32 = 28.;
 
-/// The Install panel's frontend state.
 pub struct InstallUi {
-    /// The shared session view and persisted browser state.
     view: Entity<SessionView>,
-    /// The localized strings shared with the workbench.
     localizer: Entity<Localizer>,
-    /// The domain session.
     session: Arc<Session>,
-    /// The editable current path.
     path_input: Entity<InputState>,
-    /// The keyboard focus used by the browser's list navigation.
     focus: FocusHandle,
-    /// The supported files and directories in the current path.
     entries: Vec<PathBuf>,
-    /// The path represented by `entries`.
     loaded_path: PathBuf,
-    /// The selected browser row.
     selected: Option<PathBuf>,
-    /// Keeps the panel synchronized with the shared state and path input.
     _observers: Vec<Subscription>,
-    /// Keeps native picker tasks alive.
     _tasks: Vec<Task<()>>,
 }
 
 impl InstallUi {
-    /// Builds the Install panel state.
     pub fn new(
         view: Entity<SessionView>,
         localizer: Entity<Localizer>,
@@ -100,7 +86,6 @@ impl InstallUi {
         install
     }
 
-    /// Reloads the current directory when the shared path changes.
     fn refresh(&mut self, cx: &mut Context<Self>) {
         let path = self.view.read(cx).install_path().clone();
         if path == self.loaded_path {
@@ -112,7 +97,6 @@ impl InstallUi {
         cx.notify();
     }
 
-    /// Handles a path typed into the path field.
     fn path_input_changed(&mut self, cx: &mut Context<Self>) {
         let value = self.path_input.read(cx).value().to_string();
         let view = self.view.clone();
@@ -126,7 +110,6 @@ impl InstallUi {
         }
     }
 
-    /// Moves to the parent directory.
     fn go_up(&mut self, cx: &mut Context<Self>) {
         let path = self.view.read(cx).install_path().clone();
         let Some(parent) = path.parent() else {
@@ -135,7 +118,6 @@ impl InstallUi {
         self.navigate(parent.to_path_buf(), Navigation::Forward, cx);
     }
 
-    /// Returns to the previous directory.
     fn go_back(&mut self, cx: &mut Context<Self>) {
         let path = {
             let view = self.view.read(cx);
@@ -147,7 +129,6 @@ impl InstallUi {
         self.navigate(path, Navigation::Back, cx);
     }
 
-    /// Reloads the current directory without changing its history.
     fn refresh_current(&mut self, cx: &mut Context<Self>) {
         let path = self.view.read(cx).install_path().clone();
         self.entries = load_entries(&path);
@@ -156,7 +137,6 @@ impl InstallUi {
         cx.notify();
     }
 
-    /// Changes the browser's current directory.
     fn navigate(&mut self, path: PathBuf, navigation: Navigation, cx: &mut Context<Self>) {
         if !path.is_dir() {
             return;
@@ -183,7 +163,6 @@ impl InstallUi {
         self.refresh(cx);
     }
 
-    /// Selects a browser row.
     fn select(&mut self, path: PathBuf, cx: &mut Context<Self>) {
         if self.selected.as_ref() == Some(&path) {
             return;
@@ -192,7 +171,6 @@ impl InstallUi {
         cx.notify();
     }
 
-    /// Opens a directory or dispatches the selected mod for inspection.
     fn activate(&mut self, path: PathBuf, modal_open: bool, cx: &mut Context<Self>) {
         if path.is_dir() {
             self.navigate(path, Navigation::Forward, cx);
@@ -206,7 +184,6 @@ impl InstallUi {
         let _ = dispatch_command(&view, &session, Command::Open { path, meta: None }, cx);
     }
 
-    /// Handles arrow-key and Enter navigation in the browser list.
     fn handle_key_down(
         &mut self,
         event: &gpui_kit::KeyDownEvent,
@@ -248,7 +225,6 @@ impl InstallUi {
         }
     }
 
-    /// Opens the native multi-file picker.
     fn pick_native_files(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.view.read(cx).is_busy() || window.has_active_dialog(cx) {
             return;
@@ -282,7 +258,6 @@ impl InstallUi {
         self._tasks.push(task);
     }
 
-    /// Sends the paths chosen in the native picker to the session.
     fn open_native_paths(&mut self, paths: Vec<PathBuf>, modal_open: bool, cx: &mut Context<Self>) {
         let Some(command) = command_for_paths(paths) else {
             return;
@@ -293,7 +268,6 @@ impl InstallUi {
         cx.notify();
     }
 
-    /// Renders the browser's navigation toolbar.
     fn render_toolbar(&self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let ui = Theme::global(cx).clone();
         let localizer = self.localizer.read(cx);
@@ -398,10 +372,6 @@ impl Render for InstallUi {
                     let is_selected = selected.as_ref() == Some(&path);
                     let this = this.clone();
                     Some(
-                        // A purpose-built file row: left-aligned icon + name,
-                        // no per-row border, one selection highlight. Single
-                        // click selects, double click opens — matching the
-                        // browser's actual interaction model.
                         div()
                             .id(("install-entry", index))
                             .test_support()
@@ -507,7 +477,6 @@ enum Navigation {
     Back,
 }
 
-/// Lists the directories and supported mod files in `path`.
 fn load_entries(path: &Path) -> Vec<PathBuf> {
     let Ok(dir_entries) = fs_err::read_dir(path) else {
         return Vec::new();

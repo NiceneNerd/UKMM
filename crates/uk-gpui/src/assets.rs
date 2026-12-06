@@ -5,11 +5,7 @@
 
 use gpui_kit::App;
 
-/// Registers the eight bundled Noto faces with GPUI's text system.
-///
-/// The faces are deflate-compressed in the binary and inflated on first use
-/// (see `uk-fonts`), which keeps the shipped binary about 20 MiB smaller than
-/// the raw TrueType files.
+/// Registers the bundled Noto faces; `uk-fonts` inflates them lazily.
 pub fn register_fonts(cx: &mut App) {
     let faces = uk_fonts::faces();
     if let Err(error) = cx.text_system().add_fonts(faces) {
@@ -17,8 +13,7 @@ pub fn register_fonts(cx: &mut App) {
         return;
     }
 
-    // The bundled faces must be the ones the UI asks for by name, so check
-    // that the text system really knows them.
+    // Verify that the text system registered every family the UI references.
     let installed = cx.text_system().all_font_names();
     let mut missing = Vec::new();
     for family in uk_fonts::FAMILY_NAMES {

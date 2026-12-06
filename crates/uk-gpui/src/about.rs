@@ -19,7 +19,6 @@ use crate::{
     localization::{Localizer, format_message},
 };
 
-/// Opens the About dialog.
 pub fn show(localizer: &Entity<Localizer>, window: &mut Window, cx: &mut App) {
     let title = localizer.read(cx).get("Menu_Help_About");
     let app_name = localizer.read(cx).get("About_App_Name");
@@ -74,7 +73,6 @@ pub fn show(localizer: &Entity<Localizer>, window: &mut Window, cx: &mut App) {
     });
 }
 
-/// Builds one label-and-link row for the About dialog.
 fn link_row(
     label: impl Into<gpui_kit::SharedString>,
     text: &str,
@@ -101,7 +99,6 @@ fn link_row(
         )
 }
 
-/// The current UTC year.
 fn current_year() -> i64 {
     let seconds = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)

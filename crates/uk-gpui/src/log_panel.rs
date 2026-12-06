@@ -25,33 +25,23 @@ use crate::{
     logging::{LOG_BUFFER, LogLine},
 };
 
-/// The width of the timestamp column. The timestamp format is
-/// `YYYY-MM-DD HH:MM:SS` (19 mono characters), so 160 px fits it exactly at
-/// the row's 12.5 px font; the cell also truncates as a safety net.
+/// `YYYY-MM-DD HH:MM:SS` needs 19 mono characters.
 const TIME_WIDTH: f32 = 160.;
 
-/// The width of the level column.
 const LEVEL_WIDTH: f32 = 56.;
 
-/// The width of the target column.
 const TARGET_WIDTH: f32 = 180.;
 
 /// The line height of one log row, shared by the fixed columns so their first
 /// line aligns with the first wrapped line of the message.
 const LINE_HEIGHT: f32 = 18.;
 
-/// A log severity that can be enabled or disabled in the panel.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LogLevel {
-    /// An error record.
     Error,
-    /// A warning record.
     Warn,
-    /// An informational record.
     Info,
-    /// A debug record.
     Debug,
-    /// A trace record.
     Trace,
 }
 
@@ -65,7 +55,6 @@ impl LogLevel {
         Self::Trace,
     ];
 
-    /// The localization key for the short label shown beside a filter checkbox.
     pub const fn label_key(self) -> &'static str {
         match self {
             Self::Error => "Log_Error",
@@ -76,7 +65,6 @@ impl LogLevel {
         }
     }
 
-    /// The stable test ID of this severity's filter checkbox.
     const fn toggle_id(self) -> &'static str {
         match self {
             Self::Error => "log-error-toggle",
@@ -87,7 +75,6 @@ impl LogLevel {
         }
     }
 
-    /// Maps a stored level name to a severity.
     fn from_line(line: &LogLine) -> Option<Self> {
         if line.level.eq_ignore_ascii_case("ERROR") {
             Some(Self::Error)
@@ -105,7 +92,6 @@ impl LogLevel {
     }
 }
 
-/// The enabled state of each severity filter.
 #[derive(Debug, Clone, Copy)]
 struct LevelFilters {
     error: bool,
@@ -128,7 +114,6 @@ impl Default for LevelFilters {
 }
 
 impl LevelFilters {
-    /// Whether a severity is enabled.
     fn is_enabled(self, level: LogLevel) -> bool {
         match level {
             LogLevel::Error => self.error,
@@ -139,7 +124,6 @@ impl LevelFilters {
         }
     }
 
-    /// Changes whether a severity is enabled.
     fn set_enabled(&mut self, level: LogLevel, enabled: bool) {
         match level {
             LogLevel::Error => self.error = enabled,
@@ -151,31 +135,19 @@ impl LevelFilters {
     }
 }
 
-/// Counts for the records currently visible in the panel.
-///
-/// The per-level counts and [`total`](Self::total) describe the filtered rows.
-/// [`buffered`](Self::buffered) is the number of records still held by the
-/// in-memory buffer.
+/// Per-level counts cover filtered rows; `buffered` is the unfiltered total.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct LogCounts {
-    /// Visible error records.
     pub error:    usize,
-    /// Visible warning records.
     pub warn:     usize,
-    /// Visible informational records.
     pub info:     usize,
-    /// Visible debug records.
     pub debug:    usize,
-    /// Visible trace records.
     pub trace:    usize,
-    /// All records that pass the filters.
     pub total:    usize,
-    /// All records in the in-memory buffer.
     pub buffered: usize,
 }
 
 impl LogCounts {
-    /// Counts the visible rows and includes the buffer's total size.
     fn from_lines(lines: &[LogLine], buffered: usize) -> Self {
         let mut counts = Self {
             total: lines.len(),
@@ -196,35 +168,22 @@ impl LogCounts {
     }
 }
 
-/// The Log panel's frontend state.
 pub struct LogUi {
-    /// The localized strings shared with the workbench.
     localizer: Entity<Localizer>,
-    /// The latest copy of the process-wide log buffer.
     lines: Vec<LogLine>,
-    /// The editable target filter.
     target_filter: Entity<InputState>,
-    /// The editable message filter.
     message_filter: Entity<InputState>,
-    /// The current target query.
     target_query: String,
-    /// The current message query.
     message_query: String,
-    /// The enabled severity filters.
     levels: LevelFilters,
-    /// The virtualized list's state; rows are variable-height because
-    /// messages wrap.
+    /// Rows are variable-height because messages wrap.
     list_state: ListState,
-    /// The item count the list state was last told about.
     listed: usize,
-    /// Wakes the panel when the log buffer changes.
     _log_task: Task<()>,
-    /// Keeps the input and localization observers alive.
     _subscriptions: Vec<Subscription>,
 }
 
 impl LogUi {
-    /// Builds the Log panel around the process-wide log buffer.
     pub fn new(localizer: Entity<Localizer>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let target_placeholder = localizer.read(cx).get("Log_Target");
         let message_placeholder = localizer.read(cx).get("Log_Message");
@@ -300,12 +259,10 @@ impl LogUi {
         self.listed = count;
     }
 
-    /// The latest records read from the in-memory buffer.
     pub fn lines(&self) -> &[LogLine] {
         &self.lines
     }
 
-    /// The records that pass all level and text filters.
     pub fn visible_lines(&self) -> Vec<LogLine> {
         let target_query = self.target_query.to_lowercase();
         let message_query = self.message_query.to_lowercase();
@@ -325,12 +282,10 @@ impl LogUi {
             .collect()
     }
 
-    /// Counts for the visible rows and the complete in-memory buffer.
     pub fn counts(&self) -> LogCounts {
         LogCounts::from_lines(&self.visible_lines(), self.lines.len())
     }
 
-    /// The visible records formatted as plain text.
     pub fn visible_text(&self) -> String {
         self.visible_lines()
             .iter()
@@ -339,7 +294,6 @@ impl LogUi {
             .join("\n")
     }
 
-    /// Every buffered record, formatted for export.
     pub fn all_text(&self) -> String {
         self.lines
             .iter()
@@ -356,12 +310,10 @@ impl LogUi {
         cx.write_to_clipboard(ClipboardItem::new_string(self.all_text()));
     }
 
-    /// Whether a severity is enabled.
     pub fn is_level_enabled(&self, level: LogLevel) -> bool {
         self.levels.is_enabled(level)
     }
 
-    /// Enables or disables a severity filter.
     pub fn set_level_enabled(&mut self, level: LogLevel, enabled: bool, cx: &mut Context<Self>) {
         if self.levels.is_enabled(level) == enabled {
             return;
@@ -370,7 +322,6 @@ impl LogUi {
         cx.notify();
     }
 
-    /// Replaces the target filter and its visible input value.
     pub fn set_target_filter(
         &mut self,
         value: impl Into<String>,
@@ -387,7 +338,6 @@ impl LogUi {
         cx.notify();
     }
 
-    /// Replaces the message filter and its visible input value.
     pub fn set_message_filter(
         &mut self,
         value: impl Into<String>,
@@ -404,20 +354,17 @@ impl LogUi {
         cx.notify();
     }
 
-    /// Clears the in-memory records and the panel's copy of them.
     pub fn clear(&mut self, cx: &mut Context<Self>) {
         LOG_BUFFER.clear();
         self.lines = LOG_BUFFER.lines();
         cx.notify();
     }
 
-    /// Reloads the panel's records from the in-memory buffer.
     pub fn refresh(&mut self, cx: &mut Context<Self>) {
         self.lines = LOG_BUFFER.lines();
         cx.notify();
     }
 
-    /// Renders the severity checkboxes.
     fn render_level_filters(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let panel = cx.entity();
         let localizer = self.localizer.read(cx);
@@ -440,8 +387,6 @@ impl LogUi {
             }))
     }
 
-    /// Renders the one-line toolbar: counts, severity filters, text filters,
-    /// and the Copy/Clear actions.
     fn render_toolbar(&self, counts: LogCounts, cx: &mut Context<Self>) -> impl IntoElement {
         let ui = Theme::global(cx).clone();
         let panel = cx.entity();
@@ -527,7 +472,6 @@ impl LogUi {
             )
     }
 
-    /// Renders the table headings.
     fn render_header(&self, cx: &App) -> impl IntoElement {
         let theme = Theme::global(cx);
         let localizer = self.localizer.read(cx);
@@ -628,7 +572,6 @@ impl Render for LogUi {
     }
 }
 
-/// Formats one record for the clipboard.
 fn format_line(line: &LogLine) -> String {
     format!(
         "[{}] {:5} {}: {}",
@@ -636,7 +579,6 @@ fn format_line(line: &LogLine) -> String {
     )
 }
 
-/// The color used for a record's level.
 fn level_color(line: &LogLine, theme: &Theme) -> Hsla {
     match LogLevel::from_line(line) {
         Some(LogLevel::Error) => theme.danger,

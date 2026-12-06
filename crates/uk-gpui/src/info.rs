@@ -39,43 +39,24 @@ use crate::{
     session::SessionView,
 };
 
-/// The Info panel's frontend state.
 pub struct InfoUi {
-    /// The shared session view and current selection.
     view: Entity<SessionView>,
-    /// The localized strings shared with the workbench.
     localizer: Entity<Localizer>,
-    /// The domain session.
     session: Arc<uk_app::Session>,
-    /// The manifest tree's expansion and selection state.
     tree: Entity<TreeState>,
-    /// The focus restored after the options dialog closes.
     options_focus: FocusHandle,
     /// Decoded thumbnails, keyed by the mod's content hash.
     previews: FxHashMap<usize, Option<Arc<Image>>>,
-    /// The manifest currently represented by the tree.
     manifest_key: Option<u64>,
-    /// Whether the selected mod's manifest could not be loaded.
     manifest_failed: bool,
-    /// Whether the tree has roots to render.
     manifest_has_items: bool,
-    /// Whether the description section is expanded.
-    ///
-    /// The description is the first thing a reader wants, so it starts open.
     description_open: bool,
-    /// Whether the manifest section is expanded.
-    ///
-    /// The manifest is a long file list that most readers skip, so it starts
-    /// closed.
     manifest_open: bool,
-    /// Keeps the panel synchronized with the shared session view.
     _view: Subscription,
-    /// Keeps manifest root labels synchronized with the interface language.
     _localizer: Subscription,
 }
 
 impl InfoUi {
-    /// Builds the Info panel state.
     pub fn new(
         view: Entity<SessionView>,
         localizer: Entity<Localizer>,
@@ -106,7 +87,6 @@ impl InfoUi {
         info
     }
 
-    /// Reloads the selected mod's thumbnail and manifest when needed.
     fn refresh_manifest(&mut self, cx: &mut Context<Self>) {
         let selected = self.view.read(cx).selected().first().copied();
         let Some(id) = selected else {
@@ -185,7 +165,6 @@ impl InfoUi {
         tree.update(cx, |tree, cx| tree.set_items(items, cx));
     }
 
-    /// Records a manifest load failure for the current selection.
     fn set_manifest_failure(&mut self, id: ModId, cx: &mut Context<Self>) {
         let mut hasher = FxHasher::default();
         id.0.hash(&mut hasher);
@@ -201,7 +180,6 @@ impl InfoUi {
         tree.update(cx, |tree, cx| tree.set_items(Vec::new(), cx));
     }
 
-    /// The selected mod's snapshot entry.
     fn selected_entry(&self, cx: &App) -> Option<ModEntry> {
         let view = self.view.read(cx);
         let id = view.selected().first().copied()?;
@@ -212,12 +190,6 @@ impl InfoUi {
             .cloned()
     }
 
-    /// Renders the mod's title card.
-    ///
-    /// The card is a poster: the mod's picture fills it, a scrim fades that
-    /// picture into the panel's ground, and the name and version sit over the
-    /// bottom of it. The name is clamped to two lines, so a long title never
-    /// pushes past the card.
     fn render_hero(
         &self,
         entry: &ModEntry,
@@ -228,46 +200,39 @@ impl InfoUi {
         let name = entry.meta.name.to_string();
         let version = entry.meta.version.to_string();
 
-        hero_card(&ui, preview.map(Into::into))
-            // The title, over the bottom of the picture.
-            .child(
-                div()
-                    .w_full()
-                    .flex()
-                    .flex_col()
-                    .gap_1()
-                    .p_3()
-                    .child(
+        hero_card(&ui, preview.map(Into::into)).child(
+            div()
+                .w_full()
+                .flex()
+                .flex_col()
+                .gap_1()
+                .p_3()
+                .child(
+                    div()
+                        .id("info-meta-name")
+                        .test_support()
+                        .aria_label(name.clone())
+                        .text_size(px(17.))
+                        .line_clamp(2)
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(ui.foreground)
+                        .child(name),
+                )
+                .when(!version.is_empty(), |this| {
+                    this.child(
                         div()
-                            .id("info-meta-name")
+                            .id("info-meta-version")
                             .test_support()
-                            .aria_label(name.clone())
-                            .text_size(px(17.))
-                            .line_clamp(2)
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(ui.foreground)
-                            .child(name),
+                            .aria_label(version.clone())
+                            .text_sm()
+                            .line_clamp(1)
+                            .text_color(ui.foreground.alpha(0.75))
+                            .child(version),
                     )
-                    .when(!version.is_empty(), |this| {
-                        this.child(
-                            div()
-                                .id("info-meta-version")
-                                .test_support()
-                                .aria_label(version.clone())
-                                .text_sm()
-                                .line_clamp(1)
-                                .text_color(ui.foreground.alpha(0.75))
-                                .child(version),
-                        )
-                    }),
-            )
+                }),
+        )
     }
 
-    /// Renders the metadata table.
-    ///
-    /// The rows are label/value pairs in a narrow, fixed label column: the
-    /// value takes the rest of the row and truncates, so the table survives a
-    /// narrow panel instead of pushing past its edge.
     fn render_metadata(&self, entry: &ModEntry, cx: &App) -> impl IntoElement {
         let ui = Theme::global(cx).clone();
         let localizer = self.localizer.read(cx);
@@ -328,11 +293,6 @@ impl InfoUi {
             })
     }
 
-    /// Renders the enabled options and their editor action.
-    ///
-    /// The options live inside the summary card rather than in a card of their
-    /// own: the panel shows one card per column, and a rule is enough to
-    /// separate the options from the metadata above them.
     fn render_options(
         &self,
         entry: &ModEntry,
@@ -427,12 +387,8 @@ impl InfoUi {
             })
     }
 
-    /// Renders the description section.
-    ///
-    /// The section is open by default: the description is the part of the
-    /// panel a reader comes for. Its box takes as much height as the text
-    /// needs: the panel scrolls, not the box, so a paragraph is never cut off
-    /// in the middle of a word.
+    /// The description starts open and grows with its text; the panel, not the
+    /// text box, scrolls.
     fn render_description(&self, description: String, cx: &mut Context<Self>) -> impl IntoElement {
         let ui = Theme::global(cx).clone();
         let title = self.localizer.read(cx).get("Info_Description");
@@ -467,11 +423,7 @@ impl InfoUi {
             )
     }
 
-    /// Renders the manifest section or its load error.
-    ///
-    /// The manifest is a long file list that most readers skip, so the
-    /// section starts closed. A manifest that failed to load says so without
-    /// being expanded first.
+    /// The manifest starts closed; load errors render inline.
     fn render_manifest(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let ui = Theme::global(cx).clone();
         let localizer = self.localizer.read(cx);
@@ -508,8 +460,6 @@ impl InfoUi {
             } else {
                 "•"
             };
-            // Each level is indented by its own depth, so the hierarchy is
-            // readable instead of a flat list of names.
             let indent = px(12. * entry.depth() as f32);
             ListItem::new(entry.item().id.clone())
                 .accessibility_label(entry.item().label.clone())
@@ -614,9 +564,6 @@ impl Render for InfoUi {
                 .px_3()
                 .py_2()
                 .child(
-                    // The mod's header sits at the top of the left column, so the
-                    // panel opens with the mod itself. Below it, a wide dock splits
-                    // into two columns and a narrow one stacks them.
                     div()
                         .id("info-columns")
                         .test_support()
@@ -678,17 +625,9 @@ impl Render for InfoUi {
     }
 }
 
-/// The width of the label column in the metadata rows.
-///
-/// Narrow enough to leave the value room in a short panel, wide enough for
-/// the longest label ("Category").
 const META_LABEL_WIDTH: f32 = 62.;
 
-/// A compact label/value row.
-///
-/// The label sits in a fixed, narrow column and the value takes the rest of
-/// the row. The value truncates rather than pushing the row past the edge of
-/// the panel, so the table keeps its shape in a narrow dock.
+/// Truncates the value within a fixed-label row.
 fn meta_row(
     theme: &Theme,
     id: &'static str,
@@ -723,10 +662,6 @@ fn meta_row(
         )
 }
 
-/// A collapsible section header: a chevron, the accent rule, and the title.
-///
-/// The header is a button, so the section can be folded with the keyboard as
-/// well as the mouse.
 fn section_toggle(
     theme: &Theme,
     id: &'static str,
@@ -758,14 +693,11 @@ fn section_toggle(
         )
 }
 
-/// A node in the manifest's path hierarchy.
 #[derive(Default)]
 struct FileNode {
-    /// The node's child paths.
     children: BTreeMap<String, FileNode>,
 }
 
-/// Adds one manifest path to the hierarchy.
 fn insert_path(node: &mut FileNode, parts: &[&str]) {
     let Some((name, rest)) = parts.split_first() else {
         return;
@@ -777,7 +709,6 @@ fn insert_path(node: &mut FileNode, parts: &[&str]) {
     insert_path(child, rest);
 }
 
-/// Converts a path hierarchy into tree items.
 fn into_tree_items(node: FileNode, prefix: &str) -> Vec<TreeItem> {
     node.children
         .into_iter()
@@ -793,7 +724,6 @@ fn into_tree_items(node: FileNode, prefix: &str) -> Vec<TreeItem> {
         .collect()
 }
 
-/// Builds one manifest root and its path hierarchy.
 fn manifest_root<I, S>(id: &'static str, label: SharedString, files: I) -> TreeItem
 where
     I: IntoIterator<Item = S>,
@@ -809,7 +739,7 @@ where
         .children(into_tree_items(root, id))
 }
 
-/// Produces a stable key for the selected mod's manifest and root labels.
+/// Includes localized root labels so a language change rebuilds the tree.
 fn manifest_key(
     id: ModId,
     manifest: &Manifest,
@@ -824,31 +754,11 @@ fn manifest_key(
     hasher.finish()
 }
 
-/// The proportions of the title card.
-///
-/// The card is a little wider than it is tall, so the mod's picture fills a
-/// band rather than a sliver.
 const HERO_ASPECT: f32 = 1.9;
 
-/// The shortest the title card may be.
-///
-/// A narrow panel would otherwise squeeze the card down to a strip that the
-/// title cannot fit in.
 const HERO_MIN_HEIGHT: f32 = 132.;
 
-/// The widest the title card grows.
-///
-/// Past this the picture would be stretched into a banner so wide that a
-/// square thumbnail turns into a band of pixels.
 const HERO_MAX_WIDTH: f32 = 420.;
-
-/// The title card: the mod's picture, the scrim over it, and the surface the
-/// title sits on.
-///
-/// The card is a poster. The picture fills it, a wash keeps a bright picture
-/// from glaring, and a scrim fades its lower half into the panel's ground so
-/// the title stays readable over it. The title itself is a child of the card,
-/// so it lands over the bottom of the picture.
 pub fn hero_card(
     theme: &Theme,
     preview: Option<gpui_kit::ImageSource>,
@@ -861,9 +771,8 @@ pub fn hero_card(
         .max_w(px(HERO_MAX_WIDTH))
         .aspect_ratio(HERO_ASPECT)
         .min_h(px(HERO_MIN_HEIGHT))
-        // The minimum height must not push a minimum width onto the card: in a
-        // narrow column that would make the card wider than the panel it sits
-        // in.
+        // Prevent the aspect ratio and minimum height from forcing a minimum
+        // width in a narrow column.
         .min_w_0()
         .rounded(theme.radius_lg)
         .overflow_hidden()
@@ -877,9 +786,7 @@ pub fn hero_card(
             Some(preview) => hero_image(preview),
             None => hero_placeholder(theme),
         })
-        // A wash that keeps a bright picture from glaring...
         .child(div().absolute().inset_0().bg(theme.background.alpha(0.25)))
-        // ...and a scrim that fades it into the ground behind the title.
         .child(div().absolute().inset_0().bg(linear_gradient(
             0.,
             linear_color_stop(theme.background.alpha(0.94), 0.),
@@ -887,20 +794,14 @@ pub fn hero_card(
         )))
 }
 
-/// The mod's picture, cropped to fill the title card.
-///
-/// The picture is painted with `object-fit: cover`, so it fills the card and
-/// is cropped rather than letterboxed: a title card shows a band of the
-/// image, not a small picture floating in it.
 pub fn hero_image(preview: impl Into<gpui_kit::ImageSource>) -> gpui_kit::AnyElement {
     div()
         .id("info-hero-image-layer")
         .test_support()
         .absolute()
         .inset_0()
-        // The layer is a flex container on purpose: in a flex container the
-        // picture's height resolves against the card, so it fills the card
-        // instead of taking the height its own proportions would give it.
+        // Flex layout resolves the picture's height against the card rather
+        // than its intrinsic aspect ratio.
         .flex()
         .items_center()
         .justify_center()
@@ -914,11 +815,6 @@ pub fn hero_image(preview: impl Into<gpui_kit::ImageSource>) -> gpui_kit::AnyEle
         .into_any_element()
 }
 
-/// The title card's placeholder, shown for a mod without a picture.
-///
-/// The placeholder keeps the card the same shape from one mod to the next,
-/// so the panel does not jump when the selection changes. It sits behind the
-/// title as a faint watermark.
 pub fn hero_placeholder(theme: &Theme) -> gpui_kit::AnyElement {
     div()
         .id("info-hero-placeholder")
@@ -936,7 +832,6 @@ pub fn hero_placeholder(theme: &Theme) -> gpui_kit::AnyElement {
         .into_any_element()
 }
 
-/// Detects a thumbnail's image format from its bytes.
 fn thumbnail_format(bytes: &[u8]) -> Option<ImageFormat> {
     if bytes.starts_with(&[0x89, b'P', b'N', b'G']) {
         return Some(ImageFormat::Png);
@@ -951,7 +846,6 @@ fn thumbnail_format(bytes: &[u8]) -> Option<ImageFormat> {
     None
 }
 
-/// Decodes a thumbnail into GPUI's image representation.
 fn thumbnail_image(bytes: Vec<u8>) -> Option<Arc<Image>> {
     let format = thumbnail_format(&bytes)?;
     Some(Arc::new(Image::from_bytes(format, bytes)))

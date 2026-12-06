@@ -45,7 +45,6 @@ pub fn spawn_replacement() -> Result<()> {
     Ok(())
 }
 
-/// Whether the current invocation requested portable configuration.
 fn portable_enabled(args: impl IntoIterator<Item = OsString>) -> bool {
     args.into_iter().any(|arg| arg == "--portable")
 }

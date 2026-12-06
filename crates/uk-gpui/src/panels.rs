@@ -27,20 +27,13 @@ use crate::{
     mods::ModsUi, package::PackageUi, session::SessionView, theme,
 };
 
-/// The panels in the workbench.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum PanelKind {
-    /// The installed-mod list.
     Mods,
-    /// The mod-packaging controls.
     Package,
-    /// Information about the selected mod.
     Info,
-    /// The mod installer.
     Install,
-    /// Deployment controls.
     Deploy,
-    /// The application log.
     Log,
 }
 
@@ -67,12 +60,10 @@ impl PanelKind {
         }
     }
 
-    /// Finds a panel by its stable name.
     pub fn from_id(id: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|kind| kind.id() == id)
     }
 
-    /// The localization key for the panel's title.
     pub const fn title_key(self) -> &'static str {
         match self {
             Self::Mods => "Tab_Mods",
@@ -96,7 +87,6 @@ pub struct PanelVisibility {
 }
 
 impl PanelVisibility {
-    /// Builds the visibility state from persisted panel names.
     pub fn from_closed(ids: impl IntoIterator<Item = String>) -> Self {
         Self {
             closed: ids
@@ -106,12 +96,10 @@ impl PanelVisibility {
         }
     }
 
-    /// Whether `kind` is open.
     pub fn is_open(&self, kind: PanelKind) -> bool {
         !self.closed.contains(&kind)
     }
 
-    /// Opens or closes `kind`.
     pub fn set_open(&mut self, kind: PanelKind, open: bool, cx: &mut Context<Self>) {
         let changed = if open {
             self.closed.remove(&kind)
@@ -133,22 +121,15 @@ impl PanelVisibility {
     }
 }
 
-/// The shared entities and session used to build a panel.
 #[derive(Clone)]
 pub struct PanelParts {
-    /// The shared, renderable view of the latest snapshot.
     pub view: Entity<SessionView>,
-    /// The observable cache of localized strings.
     pub localizer: Entity<Localizer>,
-    /// Which dock panels are open.
     pub visibility: Entity<PanelVisibility>,
-    /// The domain session.
     pub session: Arc<Session>,
-    /// The shared Package panel state.
     pub package: Entity<PackageUi>,
 }
 
-/// A panel in the workbench.
 pub struct WorkbenchPanel {
     kind: PanelKind,
     localizer: Entity<Localizer>,
@@ -161,22 +142,15 @@ pub struct WorkbenchPanel {
     active: bool,
     /// Repaints this panel when its shared views change.
     _views: Vec<Subscription>,
-    /// The Mods panel's dedicated state.
     mods: Option<Entity<ModsUi>>,
-    /// The Info panel's dedicated state.
     info: Option<Entity<InfoUi>>,
-    /// The Install panel's dedicated state.
     install: Option<Entity<InstallUi>>,
-    /// The Deploy panel's dedicated state.
     deploy: Option<Entity<DeployUi>>,
-    /// The shared Package panel state.
     package: Option<Entity<PackageUi>>,
-    /// The Log panel's filters and buffered records.
     log: Option<Entity<LogUi>>,
 }
 
 impl WorkbenchPanel {
-    /// Builds a panel of `kind` backed by the shared frontend state.
     pub fn new(
         kind: PanelKind,
         parts: PanelParts,
@@ -337,15 +311,10 @@ pub fn register(cx: &mut App, parts: &PanelParts) {
     }
 }
 
-/// The default workbench layout.
-///
-/// The center contains the legacy three root tabs on the left and the
-/// information/installer column on the right. Log occupies the bottom split.
 pub fn default_layout(parts: &PanelParts, window: &mut Window, cx: &mut App) -> DockLayout {
     let mut panel =
         |kind, cx: &mut App| cx.new(|cx| WorkbenchPanel::new(kind, parts.clone(), window, cx));
 
-    // The center holds the two workbench tabs.
     let root_tabs = DockLayout::tabs()
         .panel_view(panel_handle(panel(PanelKind::Mods, cx)), cx)
         .panel_view(panel_handle(panel(PanelKind::Package, cx)), cx);
@@ -383,7 +352,6 @@ fn prune_removed_panels(state: &mut PanelState) -> bool {
     }
 }
 
-/// Removes the retired panels from a persisted dock state in place.
 pub fn sanitize_dock_state(state: &mut DockAreaState) {
     prune_removed_panels(&mut state.center);
     for dock in [
@@ -400,7 +368,6 @@ pub fn sanitize_dock_state(state: &mut DockAreaState) {
     }
 }
 
-/// Installs a persisted layout, or the default layout when there is none.
 pub fn install_layout(
     area: &mut DockArea,
     parts: &PanelParts,

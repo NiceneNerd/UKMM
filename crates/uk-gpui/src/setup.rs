@@ -40,7 +40,6 @@ use crate::{
     settings::{PickerTarget, draft_from_settings, path_text, platform_draft_ref, set_draft_path},
 };
 
-/// The pages of the setup flow.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Step {
     Welcome,
@@ -95,7 +94,6 @@ impl Step {
     }
 }
 
-/// Where the merged mods will be used.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum SetupTarget {
     Cemu,
@@ -127,7 +125,6 @@ impl SetupTarget {
     }
 }
 
-/// The scope of one readiness check.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum CheckScope {
     Game,
@@ -136,13 +133,11 @@ enum CheckScope {
     PostSave,
 }
 
-/// The result of one platform check or a final check of every enabled platform.
 enum CheckOutcome {
     Single(Platform, SetupReport),
     Multiple(Vec<(Platform, SetupReport)>),
 }
 
-/// The guided setup flow.
 pub struct SetupWizard {
     view: Entity<SessionView>,
     localizer: Entity<Localizer>,
@@ -173,7 +168,6 @@ pub struct SetupWizard {
 }
 
 impl SetupWizard {
-    /// Builds the setup flow around the shared session.
     #[allow(clippy::too_many_arguments)]
     pub fn new(
         view: Entity<SessionView>,
@@ -280,17 +274,14 @@ impl SetupWizard {
         })
     }
 
-    /// Whether the flow has unsaved user changes.
     pub fn is_dirty(&self) -> bool {
         self.dirty
     }
 
-    /// Whether the given job is the settings save started by this flow.
     pub fn is_save_job(&self, job: uk_app::JobId) -> bool {
         self.save_job == Some(job)
     }
 
-    /// Records a failed settings save without closing the flow.
     pub fn save_failed(&mut self, error: impl ToString, cx: &mut Context<Self>) {
         self.save_job = None;
         self.checking = false;
@@ -299,7 +290,6 @@ impl SetupWizard {
         cx.notify();
     }
 
-    /// Rechecks the saved configuration before declaring success.
     pub fn settings_saved(&mut self, cx: &mut Context<Self>) {
         self.save_job = None;
         self.draft = draft_from_settings(&self.session);
@@ -307,19 +297,16 @@ impl SetupWizard {
         self.begin_check(CheckScope::PostSave, cx);
     }
 
-    /// Sets the current page.
     fn go_to(&mut self, step: Step, cx: &mut Context<Self>) {
         self.step = step;
         self.error = None;
         cx.notify();
     }
 
-    /// Marks the draft as changed and invalidates old validation results.
     fn changed(&mut self, cx: &mut Context<Self>) {
         self.changed_platform(self.editing, cx);
     }
 
-    /// Invalidates one platform without changing which settings are visible.
     fn changed_platform(&mut self, platform: Platform, cx: &mut Context<Self>) {
         self.dirty = true;
         self.generation += 1;
@@ -340,7 +327,6 @@ impl SetupWizard {
         }
     }
 
-    /// Applies an edited path to the draft.
     fn set_path(&mut self, target: PickerTarget, value: String, cx: &mut Context<Self>) {
         if self.syncing_paths {
             return;
@@ -353,7 +339,6 @@ impl SetupWizard {
         }
     }
 
-    /// Refreshes the path controls after the draft changes wholesale.
     fn sync_path_inputs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !self.pending_path_sync {
             return;
@@ -441,7 +426,6 @@ impl SetupWizard {
         self.changed_platform(platform, cx);
     }
 
-    /// Changes which platform's settings are being edited.
     fn set_editing(&mut self, platform: Platform, cx: &mut Context<Self>) {
         if self.enabled[platform_index(platform)] {
             self.editing = platform;
@@ -449,7 +433,6 @@ impl SetupWizard {
         }
     }
 
-    /// Chooses the mode UKMM will use after setup.
     fn set_startup_platform(&mut self, platform: Platform, cx: &mut Context<Self>) {
         if self.enabled[platform_index(platform)] {
             self.draft.current_mode = platform;
@@ -458,7 +441,6 @@ impl SetupWizard {
         }
     }
 
-    /// Changes where the mods will be deployed.
     fn set_target(&mut self, target: SetupTarget, cx: &mut Context<Self>) {
         if self.target() == target {
             return;
@@ -503,7 +485,6 @@ impl SetupWizard {
         }
     }
 
-    /// Changes the dump representation.
     fn set_dump_type(&mut self, zarchive: bool, cx: &mut Context<Self>) {
         let platform = self.editing;
         let config = self.draft.platform_draft_mut(platform);
@@ -526,13 +507,11 @@ impl SetupWizard {
         self.changed(cx);
     }
 
-    /// Changes the selected game language.
     fn set_language(&mut self, language: Language, cx: &mut Context<Self>) {
         self.draft.platform_draft_mut(self.editing).language = language;
         self.changed(cx);
     }
 
-    /// Opens a native picker for one of the draft's paths.
     fn pick_path(
         &mut self,
         target: PickerTarget,
@@ -593,7 +572,6 @@ impl SetupWizard {
         self._tasks.push(task);
     }
 
-    /// Applies a Cemu configuration to the editable draft.
     fn apply_cemu(&mut self, path: PathBuf, cx: &mut Context<Self>) {
         match uk_app::cemu_settings_draft(&self.draft, &path) {
             Ok(draft) => {
@@ -613,7 +591,6 @@ impl SetupWizard {
         }
     }
 
-    /// Starts a readiness check in the background.
     fn begin_check(&mut self, scope: CheckScope, cx: &mut Context<Self>) {
         self.checking = true;
         self.error = None;
@@ -642,7 +619,6 @@ impl SetupWizard {
         self._tasks.push(task);
     }
 
-    /// Applies the result of a readiness check.
     fn finish_check(
         &mut self,
         generation: u64,
@@ -771,17 +747,14 @@ impl SetupWizard {
         }
     }
 
-    /// Leaves the flow without finishing it.
     fn dismiss(&self, cx: &mut Context<Self>) {
         (self.on_dismissed)(cx);
     }
 
-    /// Leaves the flow after a successful setup.
     fn complete(&self, cx: &mut Context<Self>) {
         (self.on_completed)(cx);
     }
 
-    /// Renders the page navigation.
     fn render_stepper(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = Theme::global(cx);
         let localizer = self.localizer.clone();
@@ -807,7 +780,6 @@ impl SetupWizard {
             .child(design::tab_underline(theme))
     }
 
-    /// Renders the welcome page.
     fn render_welcome(&self, cx: &mut Context<Self>) -> AnyElement {
         let theme = Theme::global(cx);
         let localizer = self.localizer.clone();
@@ -836,7 +808,6 @@ impl SetupWizard {
             .into_any_element()
     }
 
-    /// Renders the platform and target page.
     fn render_platform(&self, cx: &mut Context<Self>) -> AnyElement {
         let theme = Theme::global(cx).clone();
         let localizer = self.localizer.clone();
@@ -959,7 +930,6 @@ impl SetupWizard {
             .into_any_element()
     }
 
-    /// Renders an editable path with its picker.
     #[allow(clippy::too_many_arguments)]
     fn render_path(
         &self,
@@ -1005,7 +975,6 @@ impl SetupWizard {
         .into_any_element()
     }
 
-    /// Renders platform tabs when both configurations are being edited.
     fn render_platform_tabs(&self, cx: &mut Context<Self>) -> AnyElement {
         if self.enabled_count() < 2 {
             return div().into_any_element();
@@ -1052,7 +1021,6 @@ impl SetupWizard {
             .into_any_element()
     }
 
-    /// Renders the game files page.
     fn render_game(&self, cx: &mut Context<Self>) -> AnyElement {
         let theme = Theme::global(cx).clone();
         let localizer = self.localizer.clone();
@@ -1222,7 +1190,6 @@ impl SetupWizard {
         card.child(self.render_issues(false, cx)).into_any_element()
     }
 
-    /// Renders the deployment page.
     fn render_deployment(&self, cx: &mut Context<Self>) -> AnyElement {
         let theme = Theme::global(cx).clone();
         let localizer = self.localizer.clone();
@@ -1415,7 +1382,6 @@ impl SetupWizard {
         card.child(self.render_issues(true, cx)).into_any_element()
     }
 
-    /// Renders the review page.
     fn render_review(&self, cx: &mut Context<Self>) -> AnyElement {
         let theme = Theme::global(cx).clone();
         let localizer = self.localizer.clone();
@@ -1552,7 +1518,6 @@ impl SetupWizard {
         card.child(self.render_issues(false, cx)).into_any_element()
     }
 
-    /// Renders one review summary row.
     fn summary_row(
         &self,
         id: &'static str,
@@ -1587,7 +1552,6 @@ impl SetupWizard {
             .into_any_element()
     }
 
-    /// Renders the success page.
     fn render_success(&self, cx: &mut Context<Self>) -> AnyElement {
         let theme = Theme::global(cx);
         let localizer = self.localizer.clone();
@@ -1618,7 +1582,6 @@ impl SetupWizard {
             .into_any_element()
     }
 
-    /// Renders the readiness issues relevant to the current page.
     fn render_issues(&self, deployment: bool, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = Theme::global(cx).clone();
         let localizer = self.localizer.clone();
@@ -1710,7 +1673,6 @@ impl SetupWizard {
             }))
     }
 
-    /// Renders the navigation footer.
     fn render_footer(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = Theme::global(cx);
         let localizer = self.localizer.clone();
@@ -1775,7 +1737,6 @@ impl SetupWizard {
             })
     }
 
-    /// Advances the flow or starts the final verification.
     fn continue_flow(&mut self, cx: &mut Context<Self>) {
         match self.step {
             Step::Welcome => self.go_to(Step::Platform, cx),

@@ -50,9 +50,7 @@ use anyhow_ext::Result;
 use flume::Receiver;
 use uk_app::host::oneclick::IpcMessage;
 
-/// Runs the GPUI frontend.
-///
-/// The mode override selects the active platform for this session only.
+/// Runs the frontend; `mode` overrides the active platform for this session only.
 pub fn main(ipc: Receiver<IpcMessage>, mode: Option<uk_app::model::Platform>) -> Result<()> {
     logging::init();
     log::info!("Started ukmm (GPUI frontend)");

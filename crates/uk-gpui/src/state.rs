@@ -22,38 +22,25 @@ use uk_localization::LocLang;
 
 use crate::{backdrop, theme::Kind as ThemeKind};
 
-/// The frontend's persisted state.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct UiState {
-    /// The name of the GPUI Kit theme.
     pub theme: String,
-    /// The UI language.
     pub lang: LocLang,
     /// The font scale, where 1.0 is the default size.
     pub font_scale: f32,
     /// How opaque the window's surfaces are, where 1.0 is fully opaque.
     pub window_opacity: f32,
-    /// How the mod list is sorted.
     pub list_sort: Sort,
-    /// Whether the mod list is sorted in descending order.
     pub list_descending: bool,
-    /// The persisted widths of the Mods table's columns.
     pub column_widths: Vec<f32>,
-    /// Whether the log panel is open.
-    ///
-    /// Kept in the file for compatibility with older state files; the dock also
-    /// persists closed panel names separately (see `closed_panels`).
+    /// Kept for compatibility with older state files; `closed_panels` is the
+    /// dock's independent record of the same information.
     pub show_log: bool,
-    /// Stable panel names that are closed in the workbench.
     pub closed_panels: Vec<String>,
-    /// The persisted workbench dock layout.
     pub dock: DockAreaState,
-    /// The Install panel's current directory.
     pub install_path: PathBuf,
-    /// The Install panel's directory history.
     pub install_history: Vec<PathBuf>,
-    /// The Install panel's path input.
     pub install_path_input: String,
 }
 
@@ -87,10 +74,7 @@ impl UiState {
         }
     }
 
-    /// The theme the frontend paints with.
-    ///
-    /// The file holds the theme's name, so a build that knows another theme
-    /// still opens: an unknown name falls back to the default one.
+    /// Unknown persisted theme names fall back to the default theme.
     pub fn theme(&self) -> ThemeKind {
         ThemeKind::from_name(&self.theme)
     }
@@ -117,24 +101,21 @@ impl Default for UiState {
     }
 }
 
-/// The Install panel's initial directory.
 fn default_install_path() -> PathBuf {
     dirs2::download_dir()
         .or_else(dirs2::home_dir)
         .unwrap_or_else(|| PathBuf::from("."))
 }
 
-/// The file the state is stored in.
 pub fn state_file() -> PathBuf {
     Settings::frontend_state_file("gpui")
 }
 
-/// Reads the persisted state, falling back to the defaults.
 pub fn load() -> UiState {
     load_from(&state_file())
 }
 
-/// Reads the persisted state from `path`, falling back to the defaults.
+/// Missing or unreadable state falls back to the defaults.
 pub fn load_from(path: &Path) -> UiState {
     let mut state: UiState = fs_err::read_to_string(path)
         .ok()
@@ -144,12 +125,7 @@ pub fn load_from(path: &Path) -> UiState {
     state
 }
 
-/// Reads the persisted state, seeding the language from the older state
-/// files when `path` does not exist yet.
-///
-/// `settings_lang` is the v1 language from `settings.yml`, the last fallback.
-/// The per-frontend EGUI file (`ui-egui.json`) is newer than the shared
-/// `ui.json`, so it wins when both exist.
+/// Seeds a missing state file's language from older frontend files.
 pub fn load_seeded(path: &Path, settings_lang: LocLang) -> UiState {
     load_seeded_from(
         path,
@@ -159,12 +135,6 @@ pub fn load_seeded(path: &Path, settings_lang: LocLang) -> UiState {
     )
 }
 
-/// Reads the persisted state, seeding the language from the given legacy
-/// files when `path` does not exist yet.
-///
-/// The paths are parameters so a test can keep them out of the user's config
-/// directory. `egui` is the newer per-frontend file; `legacy` is the shared
-/// pre-per-frontend `ui.json`.
 pub fn load_seeded_from(
     path: &Path,
     settings_lang: LocLang,
@@ -180,11 +150,6 @@ pub fn load_seeded_from(
     }
 }
 
-/// The language from the older state files.
-///
-/// The EGUI frontend's `ui-egui.json` is the newest of them — the language
-/// moved out of the shared `ui.json` (v2) into the per-frontend files — then
-/// the shared `ui.json`, and finally the v1 `lang` field in `settings.yml`.
 fn legacy_language(settings_lang: LocLang, legacy: &Path, egui: &Path) -> LocLang {
     if let Some(lang) = read_lang(egui) {
         return lang;
@@ -195,7 +160,6 @@ fn legacy_language(settings_lang: LocLang, legacy: &Path, egui: &Path) -> LocLan
     settings_lang
 }
 
-/// Reads the `lang` field of a state file, if it has one.
 fn read_lang(path: &Path) -> Option<LocLang> {
     let text = fs_err::read_to_string(path).ok()?;
     let value: serde_json::Value = serde_json::from_str(&text).ok()?;
@@ -203,7 +167,6 @@ fn read_lang(path: &Path) -> Option<LocLang> {
     serde_json::from_value(serde_json::Value::String(lang.to_string())).ok()
 }
 
-/// Writes the state to the frontend's state file.
 pub fn save(state: &UiState) -> Result<()> {
     save_to(&state_file(), state)
 }
@@ -305,7 +268,6 @@ mod tests {
             "the persisted name has to select the theme it names"
         );
 
-        // A name this build does not know still opens, on the default theme.
         fs_err::write(&file, r#"{"theme":"Some Other Theme"}"#).expect("write the state");
         assert_eq!(
             load_from(&file).theme(),
@@ -324,7 +286,6 @@ mod tests {
             "the window opacity has to start at the default"
         );
 
-        // A state file written before the setting existed keeps the default.
         fs_err::write(&file, r#"{"theme":"Fluent Dark"}"#).expect("write the state");
         assert_eq!(
             load_from(&file).window_opacity,

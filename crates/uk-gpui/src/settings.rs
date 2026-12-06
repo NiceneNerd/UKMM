@@ -43,102 +43,57 @@ use crate::{
     theme::Kind as ThemeKind,
 };
 
-/// The window width below which the Settings rows stack their control under
-/// the label.
-///
-/// A label/control row needs room for the label column (320 px), the gap, and
-/// a control that is still usable — a path field wants a couple of hundred
-/// pixels. Below that, the control sits under its label instead.
+/// Below this width, rows stack their controls under their labels.
 const NARROW_WIDTH: f32 = 860.;
 
-/// The Settings panel's frontend state.
 pub struct SettingsUi {
-    /// The shared session view and busy state.
     view: Entity<SessionView>,
-    /// The localized strings shared with the workbench.
     localizer: Entity<Localizer>,
-    /// The domain session.
     session: Arc<Session>,
-    /// The interface-language picker shared with the root toolbar.
     language: Entity<LanguagePicker>,
-    /// The editable copy of the core settings.
     draft: SettingsDraft,
-    /// The page shown in the sidebar navigation.
     page: SettingsPage,
-    /// The interface font scale.
     font_scale: f32,
-    /// The editable UI-scale stepper's input.
     scale_input: Entity<InputState>,
-    /// How opaque the window's surfaces are.
     window_opacity: f32,
-    /// The slider that edits the window opacity.
     opacity_slider: Entity<SliderState>,
-    /// The theme the panel is editing.
     theme: ThemeKind,
-    /// Whether the theme dropdown is open.
     theme_menu_open: bool,
-    /// Whether the interface-language dropdown is open.
     language_menu_open: bool,
-    /// The window that owns the Settings panel.
     window_handle: AnyWindowHandle,
-    /// Editable path controls, keyed by the draft field they update.
     path_inputs: FxHashMap<PickerTarget, Entity<InputState>>,
-    /// Whether the path controls must be refreshed from the draft.
     pending_path_sync: bool,
-    /// Whether the window is too narrow for the label/control rows.
-    ///
-    /// The panel reads the window's width while rendering and remembers it
-    /// here, so the row helpers can pick their layout without threading the
-    /// width through every page.
+    /// Caches the window width used by the row helpers.
     narrow: bool,
-    /// Keeps native picker tasks alive.
     _tasks: Vec<Task<()>>,
-    /// Keeps the panel synchronized with the language and localized strings.
     _observers: Vec<Subscription>,
 }
 
-/// The pages of the Settings window's sidebar navigation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum SettingsPage {
-    /// Application-wide options.
     General,
-    /// The Wii U platform configuration.
     WiiU,
-    /// The Switch platform configuration.
     Switch,
 }
 
-/// The frontend-only settings the panel edits.
-///
-/// These live in the frontend's own state file rather than the core
-/// settings, so they travel with the panel and its windows.
 #[derive(Debug, Clone, Copy)]
 pub struct FrontendSettings {
-    /// The interface font scale.
     pub font_scale: f32,
-    /// The opacity of the window's surfaces.
     pub window_opacity: f32,
-    /// The theme the frontend paints with.
     pub theme: ThemeKind,
 }
 
-/// Frontend-only changes requested by the Settings panel.
 #[derive(Debug, Clone, Copy)]
 pub enum SettingsUiEvent {
-    /// The interface font scale changed.
     FontScale(f32),
-    /// The opacity of the window's surfaces changed. Emitted continuously
-    /// while the slider is dragged; applied at once, persisted on commit.
+    /// Emitted while dragging; applied immediately, persisted only on commit.
     WindowOpacity(f32),
-    /// The opacity slider was released: the value is final and belongs in the
-    /// state file.
+    /// The final value after the opacity slider is released.
     WindowOpacityCommitted(f32),
-    /// The theme changed.
     Theme(ThemeKind),
 }
 
 impl SettingsUi {
-    /// Builds the Settings panel state.
     pub fn new(
         view: Entity<SessionView>,
         localizer: Entity<Localizer>,
@@ -231,39 +186,32 @@ impl SettingsUi {
         }
     }
 
-    /// The interface font scale the panel is editing.
     pub fn font_scale(&self) -> f32 {
         self.font_scale
     }
 
-    /// The window opacity the panel is editing.
     pub fn window_opacity(&self) -> f32 {
         self.window_opacity
     }
 
-    /// The theme the panel is editing.
     pub fn theme(&self) -> ThemeKind {
         self.theme
     }
 
-    /// The slider that edits the window opacity.
     pub fn opacity_slider(&self) -> &Entity<SliderState> {
         &self.opacity_slider
     }
 
-    /// Rebuilds the draft from the saved core settings.
     pub fn reset_from_core(&mut self, cx: &mut Context<Self>) {
         self.draft = draft_from_settings(&self.session);
         self.pending_path_sync = true;
         cx.notify();
     }
 
-    /// Marks the end of a settings save attempt.
     pub fn finish_save(&mut self, cx: &mut Context<Self>) {
         self.reset_from_core(cx);
     }
 
-    /// Dispatches a session command when the frontend is idle.
     fn dispatch(&self, command: Command, cx: &mut Context<Self>) -> bool {
         if self.view.read(cx).is_busy() {
             return false;
@@ -273,7 +221,6 @@ impl SettingsUi {
         dispatch_command(&view, &session, command, cx).is_ok_and(|job| job.is_some())
     }
 
-    /// Opens a native folder or file picker and applies the selected path.
     fn pick_path(
         &mut self,
         target: PickerTarget,
@@ -304,20 +251,17 @@ impl SettingsUi {
         self._tasks.push(task);
     }
 
-    /// Applies a path selected in a native picker.
     fn apply_picked_path(&mut self, target: PickerTarget, path: PathBuf, cx: &mut Context<Self>) {
         self.set_path_text(target, path.to_string_lossy().into_owned(), cx);
         self.pending_path_sync = true;
         cx.notify();
     }
 
-    /// Applies an edited path to the frontend-owned draft.
     fn set_path_text(&mut self, target: PickerTarget, value: String, cx: &mut Context<Self>) {
         set_draft_path(&mut self.draft, target, value);
         cx.notify();
     }
 
-    /// Refreshes the path controls after an external draft change.
     fn sync_path_inputs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !self.pending_path_sync {
             return;
@@ -336,7 +280,6 @@ impl SettingsUi {
         }
     }
 
-    /// Imports Cemu settings from a selected directory.
     fn import_cemu(&mut self, cx: &mut Context<Self>) {
         if self.view.read(cx).is_busy() {
             return;
@@ -368,7 +311,6 @@ impl SettingsUi {
         self._tasks.push(task);
     }
 
-    /// Submits a completed Cemu import through the shared foreground queue.
     fn import_cemu_path(&mut self, path: PathBuf, modal_open: bool, cx: &mut Context<Self>) {
         let command = Command::ImportCemu(path);
         let view = self.view.clone();
@@ -376,7 +318,6 @@ impl SettingsUi {
         let _ = submit_deferred_command(&view, &session, command, modal_open, cx);
     }
 
-    /// Changes the interface font scale and asks the root app to persist it.
     fn set_font_scale(&mut self, scale: f32, cx: &mut Context<Self>) {
         // `f32::from_str` accepts "NaN" and "inf", and neither rounding nor
         // `clamp` rejects them — a non-finite scale would poison every font
@@ -416,7 +357,6 @@ impl SettingsUi {
         }
     }
 
-    /// Changes the theme and asks the root app to apply and persist it.
     fn set_theme(&mut self, theme: ThemeKind, cx: &mut Context<Self>) {
         if theme == self.theme {
             return;
@@ -426,16 +366,12 @@ impl SettingsUi {
         cx.notify();
     }
 
-    /// Changes the interface language through the shared picker.
     fn set_language(&self, lang: LocLang, cx: &mut Context<Self>) {
         self.language
             .update(cx, |picker, cx| picker.set_lang(lang, cx));
         cx.notify();
     }
 
-    /// Renders the interface-language dropdown: one trigger showing the
-    /// current language in its native script, opening a popup that lists every
-    /// available language the same way.
     fn render_language_menu(
         &self,
         current: LocLang,
@@ -488,16 +424,12 @@ impl SettingsUi {
             .into_any_element()
     }
 
-    /// Renders the theme dropdown: one trigger showing the current theme,
-    /// opening a popup that lists every theme the frontend ships.
     fn render_theme_menu(&self, label: SharedString, panel: &Entity<Self>) -> AnyElement {
         let open = self.theme_menu_open;
         let current = self.theme;
         let toggle_panel = panel.clone();
         let localizer = self.localizer.clone();
-        // The popover owns the open state: it toggles on the trigger's press
-        // and reports the change back. A handler on the trigger would toggle
-        // the same state a second time and close the menu again.
+        // As with the language menu, the popover owns the open state.
         let trigger = Button::new("settings-theme-trigger")
             .label(label)
             .dropdown_caret(true)
@@ -539,7 +471,6 @@ impl SettingsUi {
             .into_any_element()
     }
 
-    /// Saves the edited draft through the domain session.
     fn save(&mut self, cx: &mut Context<Self>) {
         if self.view.read(cx).is_busy() {
             return;
@@ -551,13 +482,10 @@ impl SettingsUi {
         self.dispatch(Command::SaveSettings(self.draft.clone()), cx);
     }
 
-    /// Discards the edited draft.
     fn reset(&mut self, cx: &mut Context<Self>) {
         self.reset_from_core(cx);
     }
 
-    /// Renders an editable path with its native picker and an optional
-    /// inline validation warning underneath.
     #[allow(clippy::too_many_arguments)]
     fn render_path_control(
         &self,
@@ -618,10 +546,6 @@ impl SettingsUi {
             .into_any_element()
     }
 
-    /// Renders a settings row in the layout that fits the window.
-    ///
-    /// A narrow window stacks the control under its label; a wide one keeps
-    /// them side by side.
     fn setting_row(
         &self,
         theme: &Theme,
@@ -636,11 +560,6 @@ impl SettingsUi {
         }
     }
 
-    /// Renders the sidebar navigation between the settings pages.
-    ///
-    /// A wide window puts the pages in a sidebar; a narrow one turns the
-    /// sidebar into a strip of tabs above the page, so the page keeps the
-    /// window's full width.
     fn render_nav(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let ui = Theme::global(cx);
         let localizer = self.localizer.read(cx);
@@ -727,7 +646,6 @@ impl SettingsUi {
             }))
     }
 
-    /// Renders the General section.
     #[allow(clippy::large_unopt_stack_frames)]
     fn render_general(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let ui = Theme::global(cx);
@@ -1032,7 +950,6 @@ impl SettingsUi {
             )
     }
 
-    /// Renders one platform's page: a dump-status pill above the config card.
     #[allow(clippy::large_unopt_stack_frames)]
     fn render_platform(
         &self,
@@ -1093,7 +1010,6 @@ impl SettingsUi {
             .child(self.render_platform_section(platform, config, cx))
     }
 
-    /// Renders one platform's configuration card.
     #[allow(clippy::large_unopt_stack_frames)]
     fn render_platform_section(
         &self,
@@ -1629,7 +1545,6 @@ impl SettingsUi {
             )
     }
 
-    /// Changes a Wii U dump's representation.
     fn set_dump_type(&mut self, platform: Platform, zarchive: bool, cx: &mut Context<Self>) {
         let config = self.draft.platform_draft_mut(platform);
         config.dump = if zarchive {
@@ -1792,7 +1707,6 @@ where
     }
 }
 
-/// Builds a button handler that updates the Settings entity.
 fn settings_click<F>(
     panel: &Entity<SettingsUi>,
     action: F,
@@ -1809,14 +1723,12 @@ where
     }
 }
 
-/// An inline validation warning shown under a path control.
 struct PathWarning {
     id:    ElementId,
     text:  SharedString,
     color: Hsla,
 }
 
-/// Whether a required path is set and exists on disk.
 fn path_ok(path: Option<&Path>) -> bool {
     path.is_some_and(|path| !path.as_os_str().is_empty() && path.exists())
 }
@@ -1832,7 +1744,6 @@ fn dump_path_warning(path: Option<&Path>, localizer: &Localizer) -> Option<Share
     }
 }
 
-/// Builds the warning for a dump path row, if the row has one.
 fn dump_warning(
     path: Option<&Path>,
     id: impl Into<ElementId>,
@@ -1867,7 +1778,6 @@ fn optional_path_warning(
     }
 }
 
-/// The base dump path of a platform draft, in the active dump representation.
 fn dump_content_path(config: &PlatformDraft) -> Option<&Path> {
     match &config.dump {
         DumpDraft::Unpacked { content_dir, .. } => content_dir.as_deref(),
@@ -1875,7 +1785,6 @@ fn dump_content_path(config: &PlatformDraft) -> Option<&Path> {
     }
 }
 
-/// The update path of a platform draft, in the active dump representation.
 fn dump_update_path(config: &PlatformDraft) -> Option<&Path> {
     match &config.dump {
         DumpDraft::Unpacked { update_dir, .. } => update_dir.as_deref(),
@@ -1883,7 +1792,6 @@ fn dump_update_path(config: &PlatformDraft) -> Option<&Path> {
     }
 }
 
-/// The DLC path of a platform draft, in the active dump representation.
 fn dump_dlc_path(config: &PlatformDraft) -> Option<&Path> {
     match &config.dump {
         DumpDraft::Unpacked { aoc_dir, .. } => aoc_dir.as_deref(),
@@ -1891,7 +1799,6 @@ fn dump_dlc_path(config: &PlatformDraft) -> Option<&Path> {
     }
 }
 
-/// The .wua archive path of a platform draft, when it uses one.
 fn dump_wua_path(config: &PlatformDraft) -> Option<&Path> {
     match &config.dump {
         DumpDraft::Unpacked { .. } => None,
@@ -1930,27 +1837,18 @@ fn dump_problems(
     missing
 }
 
-/// The path a native picker updates.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) enum PickerTarget {
-    /// The mod storage folder.
     Storage,
-    /// A platform's base content folder.
     DumpContent(Platform),
-    /// A platform's update folder.
     DumpUpdate(Platform),
-    /// A platform's DLC folder.
     DumpDlc(Platform),
-    /// A Wii U WUA archive.
     DumpWua(Platform),
-    /// A platform's deploy output folder.
     DeployOutput(Platform),
-    /// A platform's emulator executable.
     Emulator(Platform),
 }
 
 impl PickerTarget {
-    /// Every editable path field.
     pub(crate) const ALL: [Self; 13] = [
         Self::Storage,
         Self::DumpContent(Platform::WiiU),
@@ -1968,7 +1866,6 @@ impl PickerTarget {
     ];
 }
 
-/// Builds an editable draft from the saved core settings.
 pub(crate) fn draft_from_settings(session: &Session) -> SettingsDraft {
     let settings = session.core().settings().clone();
     match SettingsDraft::try_from_settings(&settings) {
@@ -1988,7 +1885,6 @@ pub(crate) fn draft_from_settings(session: &Session) -> SettingsDraft {
     }
 }
 
-/// Applies edited text to one path in a settings draft.
 pub(crate) fn set_draft_path(draft: &mut SettingsDraft, target: PickerTarget, value: String) {
     let value = value.trim().to_string();
     match target {
@@ -2052,7 +1948,6 @@ pub(crate) fn set_draft_path(draft: &mut SettingsDraft, target: PickerTarget, va
     }
 }
 
-/// The editable text for a draft path field.
 pub(crate) fn path_text(draft: &SettingsDraft, target: PickerTarget) -> String {
     match target {
         PickerTarget::Storage => draft.storage_dir.display().to_string(),
@@ -2107,7 +2002,6 @@ pub(crate) fn path_text(draft: &SettingsDraft, target: PickerTarget) -> String {
     }
 }
 
-/// A platform's saved draft, if one exists.
 pub(crate) fn platform_draft_ref(
     draft: &SettingsDraft,
     platform: Platform,
@@ -2118,7 +2012,6 @@ pub(crate) fn platform_draft_ref(
     }
 }
 
-/// The editable text for an optional path.
 fn optional_path_text(path: Option<&Path>) -> String {
     path.map(|path| path.display().to_string())
         .unwrap_or_default()

@@ -16,22 +16,15 @@ use rustc_hash::FxHashMap;
 use strfmt::Format;
 use uk_localization::{LocLang, string_ext::LocString};
 
-/// Localized labels for the native mod file pickers.
 #[derive(Debug, Clone)]
 pub struct FilePickerLabels {
-    /// The filter that accepts every supported mod format.
     pub any_mod:    String,
-    /// The filter that accepts UKMM packages.
     pub ukmm_mod:   String,
-    /// The filter that accepts BCML BNP archives.
     pub bcml_mod:   String,
-    /// The filter that accepts legacy mod archives.
     pub legacy_mod: String,
-    /// The filter that accepts every file.
     pub all_files:  String,
 }
 
-/// Builds the localized labels used by native file pickers.
 pub fn file_picker_labels(localizer: &Localizer) -> FilePickerLabels {
     FilePickerLabels {
         any_mod:    localizer.get("FilePicker_AnyMod").to_string(),
@@ -42,14 +35,12 @@ pub fn file_picker_labels(localizer: &Localizer) -> FilePickerLabels {
     }
 }
 
-/// A cache of localized strings.
 pub struct Localizer {
     lang:    LocLang,
     strings: Mutex<FxHashMap<&'static str, SharedString>>,
 }
 
 impl Localizer {
-    /// Builds a localizer for `lang`.
     pub fn new(lang: LocLang) -> Self {
         uk_localization::LOCALIZATION.write().update_language(&lang);
         Self {
@@ -58,15 +49,10 @@ impl Localizer {
         }
     }
 
-    /// The language this localizer serves.
     pub fn lang(&self) -> LocLang {
         self.lang
     }
 
-    /// Switches to another language and drops the cache.
-    ///
-    /// The localizer is kept as an observable entity so every panel that
-    /// observes it redraws with the new language.
     pub fn set_lang(&mut self, lang: LocLang, cx: &mut Context<Self>) {
         if lang == self.lang {
             return;
@@ -77,10 +63,6 @@ impl Localizer {
         cx.notify();
     }
 
-    /// The localized text for `key`.
-    ///
-    /// The lookup is cached: the first call for a key resolves it, later calls
-    /// are a hash lookup and a `SharedString` clone.
     pub fn get(&self, key: &'static str) -> SharedString {
         if let Some(value) = self.strings.lock().get(key) {
             return value.clone();
