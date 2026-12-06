@@ -606,18 +606,6 @@ pub fn convert_bnp(core: &crate::core::Manager, path: &Path) -> Result<PathBuf> 
     new_mod.pack()
 }
 
-/// A manual test: it needs a BNP in the downloads folder.
-#[cfg(test)]
-#[test]
-#[ignore]
-#[allow(clippy::unwrap_used)]
-fn test_convert() {
-    let path = dirs2::download_dir()
-        .unwrap()
-        .join("clearcameraui_nodetection.bnp");
-    unpack_bnp(&super::core::Manager::init().unwrap(), path.as_ref()).unwrap();
-}
-
 #[cfg(test)]
 mod tests {
     use std::{path::Path, sync::Arc};
@@ -625,18 +613,23 @@ mod tests {
     use roead::{Endian as RoeadEndian, sarc::SarcWriter, yaz0::compress};
     use uk_content::{constants::Language, prelude::Endian};
     use uk_reader::ResourceReader;
+    use uk_testkit::DumpBuilder;
 
-    use super::{BnpConverter, find_sarcs, is_sarc_file};
-    use crate::settings::Platform;
+    use super::{BnpConverter, find_sarcs, is_sarc_file, unpack_bnp};
+    use crate::settings::{Platform, PlatformSettings, Settings};
 
-    fn write_sarc(path: &Path, files: &[(&str, &[u8])]) {
+    fn sarc_bytes(files: &[(&str, &[u8])]) -> Vec<u8> {
         let mut writer = SarcWriter::new(RoeadEndian::Big);
         for (name, data) in files {
             writer.files.insert((*name).into(), data.to_vec());
         }
+        writer.to_binary()
+    }
+
+    fn write_sarc(path: &Path, files: &[(&str, &[u8])]) {
         let parent = path.parent().expect("the SARC has a parent folder");
         std::fs::create_dir_all(parent).expect("create the SARC's parent folder");
-        std::fs::write(path, writer.to_binary()).expect("write the SARC");
+        std::fs::write(path, sarc_bytes(files)).expect("write the SARC");
     }
 
     #[test]
@@ -722,5 +715,40 @@ mod tests {
             sarc.get_data("b.txt").is_some(),
             "the base game's file was not added to the pack"
         );
+    }
+
+    #[test]
+    fn a_bnp_directory_converts_against_a_fake_dump() {
+        let dir = tempfile::tempdir().expect("create a temporary directory");
+        let dump = DumpBuilder::new(dir.path().join("dump"), Endian::Big)
+            .with_base_file(
+                "Pack/Dungeon000.pack",
+                sarc_bytes(&[("a.txt", b"base a"), ("b.txt", b"base b")]),
+            )
+            .build();
+        let bnp = dir.path().join("bnp");
+        write_sarc(&bnp.join("content/Pack/Dungeon000.pack"), &[(
+            "a.txt", b"mod a",
+        )]);
+        std::fs::write(
+            bnp.join("info.json"),
+            r#"{"name":"Test BNP","desc":"Test conversion","version":"1.0.0","platform":"wiiu"}"#,
+        )
+        .expect("write the BNP metadata");
+
+        let settings = Settings::load_from(&dir.path().join("config/settings.yml"));
+        settings.write().wiiu_config = Some(PlatformSettings {
+            language: Language::USen,
+            profile: "Default".into(),
+            dump: dump.reader(),
+            deploy_config: None,
+        });
+        let core = crate::core::Manager::init_with(settings).expect("create the manager");
+        let converted = unpack_bnp(&core, &bnp).expect("convert the BNP");
+        let data = std::fs::read(converted.join("content/Pack/Dungeon000.pack"))
+            .expect("read the converted pack");
+        let sarc = roead::sarc::Sarc::new(data).expect("parse the converted pack");
+        assert_eq!(sarc.get_data("a.txt"), Some(b"mod a".as_slice()));
+        assert_eq!(sarc.get_data("b.txt"), Some(b"base b".as_slice()));
     }
 }

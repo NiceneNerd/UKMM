@@ -639,9 +639,6 @@ impl ModUnpacker {
             });
             for mod_ in self.mods.iter() {
                 for lang in langs.iter() {
-                    if !mod_.file_exists(lang.message_path().as_str().as_ref()) {
-                        continue;
-                    }
                     if let Ok(packs) = mod_.get_versions(lang.message_path().as_str().as_ref()) {
                         for pack in packs {
                             let Some(MergeableResource::MessagePack(version)) =
@@ -889,6 +886,7 @@ pub fn unzip_mod(mod_path: &Path, out_path: &Path) -> Result<()> {
     let mut zip = zip::ZipArchive::new(BufReader::new(fs::File::open(mod_path)?))
         .context("Failed to open mod ZIP")?;
     zip.extract(out_path)?;
+    let decompressor = init_decompressor();
     WalkDir::new(out_path)
         .into_iter()
         .filter_map(Result::ok)
@@ -903,12 +901,14 @@ pub fn unzip_mod(mod_path: &Path, out_path: &Path) -> Result<()> {
         .par_bridge()
         .try_for_each(|f| -> Result<()> {
             let f = f.path();
-            let data = zstd::decode_all(
-                fs::read(&f)
-                    .with_context(|| format!("Failed to read file at {}", f.display()))?
-                    .as_slice(),
-            )
-            .with_context(|| format!("Failed to decompress file at {}", f.display()))?;
+            let data =
+                fs::read(&f).with_context(|| format!("Failed to read file at {}", f.display()))?;
+            let size = zstd::bulk::Decompressor::upper_bound(&data).unwrap_or(data.len() * 1024);
+            let data = decompressor
+                .lock()
+                .decompress(&data, size)
+                .or_else(|error| zstd::decode_all(data.as_slice()).context(error))
+                .with_context(|| format!("Failed to decompress file at {}", f.display()))?;
             fs::write(&f, data)
                 .with_context(|| format!("Failed to write unpacked file at {}", f.display()))?;
             Ok(())
@@ -1041,210 +1041,143 @@ mod tests {
 
     #[test]
     fn read_mod() {
-        let mod_reader = ModReader::open("test/wiiu.zip", vec![]).unwrap();
-        dbg!(&mod_reader.manifest);
+        let directory = tempfile::tempdir().unwrap();
+        let path = uk_testkit::mod_zip_named(directory.path(), "mod.zip", "Test Mod");
+        let reader = ModReader::open(path, vec![]).unwrap();
+        assert_eq!(reader.meta.name, "Test Mod");
+        assert!(reader.manifest.content_files.is_empty());
     }
 
     #[test]
-    fn unpack_mod() {
-        let mod_reader = ModReader::open("test/wiiu.zip", vec![]).unwrap();
-        let dump = uk_util::yaml::from_str::<ResourceReader>(
-            &std::fs::read_to_string("../.vscode/dump.yml").unwrap(),
+    fn later_mods_take_precedence() {
+        let directory = tempfile::tempdir().unwrap();
+        let dump = uk_testkit::DumpBuilder::new(directory.path().join("dump"), Endian::Big).build();
+        let pack = |name: &str, data: &'static [u8]| {
+            uk_testkit::ModBuilder::new(directory.path().join(name), name, Endian::Big)
+                .with_file("content/Model/Test.bfres", data)
+                .pack(directory.path().join(format!("{name}.zip")), &dump)
+        };
+        let a = ModReader::open(pack("a", b"from A"), vec![]).unwrap();
+        let b = ModReader::open(pack("b", b"from B"), vec![]).unwrap();
+
+        for (mods, expected, out_name) in [
+            (vec![a.clone(), b.clone()], b"from B".as_slice(), "ab"),
+            (vec![b, a], b"from A".as_slice(), "ba"),
+        ] {
+            let out = directory.path().join(out_name);
+            ModUnpacker::new(
+                dump.reader(),
+                Endian::Big,
+                Language::USen,
+                mods,
+                out.clone(),
+            )
+            .unpack()
+            .unwrap();
+            assert_eq!(
+                std::fs::read(out.join("content/Model/Test.bfres")).unwrap(),
+                expected
+            );
+        }
+    }
+
+    #[test]
+    fn dlc_and_message_resources_roundtrip() {
+        const STOCK_MESSAGES: &[u8] =
+            include_bytes!("../../uk-content/test/Message/Msg_USen.product.ssarc");
+
+        let stock_data = roead::yaz0::decompress_if(STOCK_MESSAGES);
+        let stock = roead::sarc::Sarc::new(stock_data.as_ref()).unwrap();
+        let text = uk_content::message::Msyt::from_msbt_bytes(
+            stock.get_data("ActorType/Bullet.msbt").unwrap(),
         )
         .unwrap();
+        let mut modified = text.clone();
+        let entry = modified.entries.values().next().unwrap().clone();
+        modified.entries.insert("UkmmTestEntry".into(), entry);
+        let base_messages = uk_content::message::MessagePack(
+            [("ActorType/Bullet".into(), text)].into_iter().collect(),
+        )
+        .into_binary(Endian::Big);
+        let mod_messages = uk_content::message::MessagePack(
+            [("ActorType/Bullet".into(), modified)]
+                .into_iter()
+                .collect(),
+        )
+        .into_binary(Endian::Big);
+        let base_pack = uk_content::message::MessagePack::from_binary(&base_messages).unwrap();
+        let mod_pack = uk_content::message::MessagePack::from_binary(&mod_messages).unwrap();
+        let diff = Mergeable::diff(&base_pack, &mod_pack);
+        let merged = Mergeable::merge(&base_pack, &diff);
+        assert_eq!(merged, mod_pack);
+
+        fn bootup(messages: &[u8]) -> Vec<u8> {
+            SarcWriter::new(roead::Endian::Big)
+                .with_file(
+                    "Message/Msg_USen.product.ssarc",
+                    roead::yaz0::compress(messages),
+                )
+                .to_binary()
+        }
+
+        fn message_pack(data: &[u8]) -> uk_content::message::MessagePack {
+            let data = roead::yaz0::decompress_if(data);
+            let outer = roead::sarc::Sarc::new(data.as_ref()).unwrap();
+            let inner = roead::yaz0::decompress_if(
+                outer.get_data("Message/Msg_USen.product.ssarc").unwrap(),
+            );
+            uk_content::message::MessagePack::from_binary(inner).unwrap()
+        }
+
+        let directory = tempfile::tempdir().unwrap();
+        let dump = uk_testkit::DumpBuilder::new(directory.path().join("dump"), Endian::Big)
+            .with_base_file("Pack/Bootup_USen.pack", bootup(&base_messages))
+            .build();
+        let mod_path = uk_testkit::ModBuilder::new(
+            directory.path().join("source"),
+            "DLC and Text Mod",
+            Endian::Big,
+        )
+        .with_file("content/Pack/Bootup_USen.pack", bootup(&mod_messages))
+        .with_file("aoc/0010/Model/Dlc.bfres", b"DLC model".as_slice())
+        .pack(directory.path().join("mod.zip"), &dump);
+        let reader = ModReader::open(mod_path, vec![]).unwrap();
+        let out = directory.path().join("out");
         ModUnpacker::new(
-            Arc::new(dump),
+            dump.reader(),
             Endian::Big,
             Language::USen,
-            vec![mod_reader],
-            "test/wiiu_unpack".into(),
+            vec![reader],
+            out.clone(),
         )
         .unpack()
         .unwrap();
+
+        let messages = std::fs::read(out.join("content/Pack/Bootup_USen.pack")).unwrap();
+        let expected = uk_content::message::MessagePack::from_binary(roead::yaz0::decompress_if(
+            &mod_messages,
+        ))
+        .unwrap();
+        assert_eq!(message_pack(&messages), expected);
+        assert_eq!(
+            std::fs::read(out.join("aoc/0010/Model/Dlc.bfres")).unwrap(),
+            b"DLC model"
+        );
     }
 
     #[test]
     fn unzip_mod() {
-        let mod_path = "test/wiiu.zip";
-        let out_path = "test/wiiu_unzip";
-        super::unzip_mod(mod_path.as_ref(), out_path.as_ref()).unwrap();
-    }
-}
+        let directory = tempfile::tempdir().unwrap();
+        let dump = uk_testkit::DumpBuilder::new(directory.path().join("dump"), Endian::Big).build();
+        let mod_path =
+            uk_testkit::ModBuilder::new(directory.path().join("source"), "Test Mod", Endian::Big)
+                .with_file("content/Model/Test.bfres", b"model data".as_slice())
+                .pack(directory.path().join("mod.zip"), &dump);
+        let out = directory.path().join("unzipped");
+        super::unzip_mod(&mod_path, &out).unwrap();
 
-#[cfg(test)]
-mod bonus {
-    use std::{
-        path::{Path, PathBuf},
-        sync::{Arc, Mutex},
-    };
-
-    use path_slash::PathExt;
-    use rayon::prelude::*;
-    use roead::sarc::Sarc;
-    use smartstring::alias::String;
-    use uk_content::{resource::MergeableResource, util::HashMap};
-
-    fn filter(p: &PathBuf) -> bool {
-        let ext = p
-            .extension()
-            .unwrap_or_default()
-            .to_str()
-            .unwrap_or_default();
-        botw_utils::extensions::SARC_EXTS.contains(&ext)
-            && !matches!(ext, "ssarc" | "sstera" | "sstats")
-    }
-
-    #[test]
-    fn nest_map() {
-        let base =
-            Path::new("/media/mrm/Data/Games/Cemu/mlc01/usr/title/00050000/101C9400/content");
-        let update =
-            Path::new("/media/mrm/Data/Games/Cemu/mlc01/usr/title/0005000E/101C9400/content");
-        let dlc =
-            Path::new("/media/mrm/Data/Games/Cemu/mlc01/usr/title/0005000C/101C9400/content/0010");
-
-        let nest_map = Arc::new(Mutex::new(HashMap::<String, String>::default()));
-
-        fn get_sarc_paths(sarc: &Sarc, path: &str, map: Arc<Mutex<HashMap<String, String>>>) {
-            sarc.files().for_each(|file| {
-                if let Some(name) = file.name {
-                    let full_path = String::from(path) + "//" + name;
-                    if file.data.len() > 0x40
-                        && file.is_sarc()
-                        && !matches!(
-                            Path::new(file.unwrap_name())
-                                .extension()
-                                .unwrap_or_default()
-                                .to_str()
-                                .unwrap_or_default(),
-                            "sblarc"
-                                | "ssarc"
-                                | "sstera"
-                                | "sstats"
-                                | "sarc"
-                                | "stera"
-                                | "stats"
-                                | "blarc"
-                        )
-                    {
-                        let sarc = Sarc::new(file.data).unwrap();
-                        get_sarc_paths(&sarc, &full_path, map.clone());
-                    }
-                    map.lock().unwrap().insert(
-                        if path.starts_with("Aoc") {
-                            String::from("Aoc/0010/") + &name.replace(".s", ".")
-                        } else {
-                            name.replace(".s", ".").into()
-                        },
-                        full_path,
-                    );
-                }
-            });
-        }
-
-        for root in [base, update, dlc] {
-            jwalk::WalkDir::new(root)
-                .into_iter()
-                .par_bridge()
-                .filter_map(|e| e.ok().map(|e| e.path()))
-                .filter(filter)
-                .for_each(|path| {
-                    let sarc = Sarc::new(fs_err::read(&path).unwrap()).unwrap();
-                    get_sarc_paths(
-                        &sarc,
-                        &path.strip_prefix(root).unwrap().to_slash_lossy(),
-                        nest_map.clone(),
-                    );
-                });
-        }
-
-        fs_err::write(
-            "nest_map.json",
-            serde_json::to_string_pretty(
-                &(Arc::try_unwrap(nest_map).unwrap().into_inner().unwrap()),
-            )
-            .unwrap(),
-        )
-        .unwrap();
-    }
-
-    #[test]
-    fn dump_cache() {
-        let base = Path::new(r"D:\Cemu\mlc01\usr\title\00050000\101C9400\content");
-        let update = Path::new(r"D:\Cemu\mlc01\usr\title\0005000E\101C9400\content");
-        let dlc = Path::new(r"D:\Cemu\mlc01\usr\title\0005000C\101C9400\content\0010");
-
-        let res_map = Arc::new(Mutex::new(HashMap::<String, MergeableResource>::default()));
-
-        fn process_sarc_resources(
-            sarc: &Sarc,
-            path: &str,
-            map: Arc<Mutex<HashMap<String, MergeableResource>>>,
-        ) {
-            sarc.files().for_each(|file| {
-                if let Some(name) = file.name {
-                    if let Some(res) =
-                        MergeableResource::from_binary(name.as_ref(), file.data).unwrap()
-                    {
-                        let canon = if path.starts_with("Aoc") {
-                            String::from("Aoc/0010/") + &name.replace(".s", ".")
-                        } else {
-                            name.replace(".s", ".").into()
-                        };
-                        let mut map = map.lock().unwrap();
-                        map.insert(canon, res);
-                    } else if file.data.len() > 0x40
-                        && file.is_sarc()
-                        && !matches!(
-                            Path::new(name)
-                                .extension()
-                                .unwrap_or_default()
-                                .to_str()
-                                .unwrap_or_default(),
-                            "sblarc"
-                                | "ssarc"
-                                | "sstera"
-                                | "sstats"
-                                | "sarc"
-                                | "stera"
-                                | "stats"
-                                | "blarc"
-                        )
-                    {
-                        let sarc = Sarc::new(file.data).unwrap();
-                        process_sarc_resources(&sarc, path, map.clone())
-                    }
-                }
-            });
-        }
-
-        for root in [base, update, dlc] {
-            jwalk::WalkDir::new(root)
-                .into_iter()
-                .collect::<Vec<_>>()
-                .into_par_iter()
-                .filter_map(|e| e.ok().map(|e| e.path()))
-                .filter(filter)
-                .for_each(|path| {
-                    let sarc = Sarc::new(fs_err::read(&path).unwrap()).unwrap();
-                    process_sarc_resources(
-                        &sarc,
-                        &path.strip_prefix(root).unwrap().to_slash_lossy(),
-                        res_map.clone(),
-                    );
-                });
-        }
-
-        fs_err::write(
-            "dump.bin",
-            zstd::encode_all(
-                minicbor_ser::to_vec(&Arc::try_unwrap(res_map).unwrap().into_inner().unwrap())
-                    .unwrap()
-                    .as_slice(),
-                0,
-            )
-            .unwrap(),
-        )
-        .unwrap();
+        let data = std::fs::read(out.join("Model/Test.bfres")).unwrap();
+        let resource = minicbor_ser::from_slice::<ResourceData>(&data).unwrap();
+        assert_eq!(resource.as_binary(), Some(b"model data".as_slice()));
     }
 }

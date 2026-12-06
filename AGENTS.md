@@ -20,6 +20,7 @@ crates/
   uk-content-derive
   uk-mod        Mod format: Meta, Manifest, pack/unpack, zsdic dictionary.
   uk-reader     ResourceReader: unpacked dumps and .wua (zarchive).
+  uk-testkit    Test-only fake dump and mod builders; used through dev-dependencies.
   uk-manager    core::Manager facade; mods, deploy/merge, settings, BNP/legacy conversion.
   uk-util       Shared helpers.
   uk-localization  LocLang + string tables; en.json is canonical.
@@ -95,10 +96,12 @@ Do not reformat files you didn't touch; keep diffs minimal.
 
 ## Testing
 
-- `cargo test -p uk-content` must pass with no setup (CI runs exactly this).
-- Some integration tests need a real game dump and/or a Wii U mod and are set up
-  manually (see README). Anything new you add should be self-contained: generate
-  fixtures (zips, temp dirs) in the test, don't depend on the developer's machine.
+- `cargo test -p uk-content -p uk-reader -p uk-mod -p uk-manager -p uk-app` must
+  pass with no setup. The tests generate fake dumps and mods through `uk-testkit`.
+- `crates/uk-app/tests/real_dump.rs` is the optional real-dump compatibility test;
+  run it with `UKMM_TEST_DUMP` and `--ignored`. Anything new you add should be
+  self-contained: generate fixtures (zips, temp dirs) in the test, don't depend on
+  the developer's machine.
 
 ## Git and PRs
 

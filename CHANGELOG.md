@@ -70,6 +70,14 @@ Changes from the GUI refactor branch `gui2` (not yet released):
 
 **Fixed**
 
+- Extracting a packed UKMM mod now decompresses resources with UKMM's Zstandard
+  dictionary, matching the packer and normal mod reader.
+- Applying or remerging a fresh profile no longer fails when its merged folder has
+  not been created yet.
+- Message resources nested in Bootup packs are merged from the archive contents
+  instead of being skipped when absent from the root manifest. Merging messages
+  also preserves the MSBT label-group count instead of replacing it with the entry
+  count.
 - Deleted entries in merge collections no longer truncate owned iteration or count as
   live values during lookup. Map lookups that restore a deleted entry now make it live
   again.

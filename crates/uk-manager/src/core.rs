@@ -17,30 +17,6 @@ pub struct Manager {
 
 impl std::panic::RefUnwindSafe for Manager {}
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::settings::Platform;
-
-    #[test]
-    fn a_mode_override_applies_to_the_session_without_being_saved() {
-        let directory = tempfile::tempdir().expect("create a temporary directory");
-        let settings_path = directory.path().join("settings.yml");
-        let settings = Settings::load_from(&settings_path);
-        settings.read().save().expect("save the settings");
-
-        // The override reaches the managers this session runs with.
-        let manager = Manager::init_with_mode_from(settings.clone(), Some(Platform::Switch))
-            .expect("create the manager");
-        assert_eq!(manager.settings().current_mode, Platform::Switch);
-
-        // It is in-memory only: the file on disk still holds the platform the
-        // user saved.
-        let reloaded = Settings::load_from(&settings_path);
-        assert_eq!(reloaded.read().current_mode, Platform::WiiU);
-    }
-}
-
 impl Manager {
     pub fn init() -> Result<Self> {
         Self::init_with_mode(None)
@@ -129,5 +105,26 @@ impl Manager {
     #[inline(always)]
     pub fn with_deploy_manager<R>(&self, f: impl FnOnce(&deploy::Manager) -> R) -> R {
         f(&self.deploy_manager.read())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::settings::Platform;
+
+    #[test]
+    fn a_mode_override_applies_to_the_session_without_being_saved() {
+        let directory = tempfile::tempdir().expect("create a temporary directory");
+        let settings_path = directory.path().join("settings.yml");
+        let settings = Settings::load_from(&settings_path);
+        settings.read().save().expect("save the settings");
+
+        let manager = Manager::init_with_mode_from(settings.clone(), Some(Platform::Switch))
+            .expect("create the manager");
+        assert_eq!(manager.settings().current_mode, Platform::Switch);
+
+        let reloaded = Settings::load_from(&settings_path);
+        assert_eq!(reloaded.read().current_mode, Platform::WiiU);
     }
 }

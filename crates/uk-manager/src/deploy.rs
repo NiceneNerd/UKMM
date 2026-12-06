@@ -447,7 +447,9 @@ impl Manager {
                         .with_context(|| jstr!("Failed to open mod: {&m.meta.name}"))
                 })
                 .collect::<Result<Vec<_>>>()?;
-            util::remove_dir_all(&out_dir).context("Failed to clear merged folder")?;
+            if out_dir.exists() {
+                util::remove_dir_all(&out_dir).context("Failed to clear merged folder")?;
+            }
             self.pending_log.write().extend_copies(&total_manifest)?;
             ModUnpacker::new(
                 dump,

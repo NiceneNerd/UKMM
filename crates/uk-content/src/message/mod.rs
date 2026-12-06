@@ -34,7 +34,7 @@ impl Mergeable for Msyt {
             .collect();
         Self {
             msbt:    MsbtInfo {
-                group_count: entries.len() as u32,
+                group_count: self.msbt.group_count,
                 atr1_unknown: self.msbt.atr1_unknown,
                 ato1: self.msbt.ato1.clone(),
                 nli1: self.msbt.nli1.clone(),
@@ -57,7 +57,7 @@ impl Mergeable for MessagePack {
                 .filter_map(|(file, text)| {
                     if let Some(self_text) = self.0.get(file) {
                         if self_text != text {
-                            let diff = self_text.diff(text);
+                            let diff = Mergeable::diff(self_text, text);
                             (!diff.entries.is_empty()).then(|| (file.clone(), diff))
                         } else {
                             None
@@ -83,7 +83,7 @@ impl Mergeable for MessagePack {
                 .map(|file| {
                     match (self.0.get(&file), diff.0.get(&file)) {
                         (Some(self_text), Some(diff_text)) => {
-                            (file.clone(), self_text.merge(diff_text))
+                            (file.clone(), Mergeable::merge(self_text, diff_text))
                         }
                         (v1, v2) => {
                             (file.clone(), unsafe {

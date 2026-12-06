@@ -445,7 +445,9 @@ mod tests {
 
     #[test]
     fn read_meta() {
-        dbg!(Meta::from_mod("test/wiiu.zip").unwrap());
+        let directory = tempfile::tempdir().unwrap();
+        let path = uk_testkit::mod_zip_named(directory.path(), "mod.zip", "Test Mod");
+        assert_eq!(Meta::from_mod(path).unwrap().name, "Test Mod");
     }
 
     #[test]

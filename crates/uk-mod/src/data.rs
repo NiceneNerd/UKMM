@@ -265,16 +265,20 @@ mod tests {
 
     #[test]
     fn serde_wiiu() {
-        println!("Creating tree...");
-        let tree = DataTree::from_files("test/wiiu").unwrap();
-        println!("Cloning tree...");
-        let tmp_tree = tree.clone();
-        println!("Writing files...");
-        let ex_dir = tempfile::tempdir().unwrap();
-        tmp_tree.write_files(ex_dir.path(), Endian::Big).unwrap();
-        println!("Creating seconday tree...");
-        let tree2 = DataTree::from_files(ex_dir.path()).unwrap();
-        println!("Comparing...");
-        assert_eq!(tree, tree2);
+        let directory = tempfile::tempdir().unwrap();
+        let source = directory.path().join("source");
+        for (path, data) in [
+            ("content/Model/Test.bfres", b"base model".as_slice()),
+            ("aoc/0010/Model/Dlc.bfres", b"DLC model".as_slice()),
+        ] {
+            let path = source.join(path);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, data).unwrap();
+        }
+
+        let tree = DataTree::from_files(&source).unwrap();
+        let out = directory.path().join("out");
+        tree.clone().write_files(&out, Endian::Big).unwrap();
+        assert_eq!(DataTree::from_files(out).unwrap(), tree);
     }
 }

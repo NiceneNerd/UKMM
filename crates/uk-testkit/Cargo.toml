@@ -1,0 +1,12 @@
+[package]
+name = "uk-testkit"
+edition = "2024"
+version.workspace = true
+publish = false
+
+[dependencies]
+uk-content = { path = "../uk-content" }
+uk-mod = { path = "../uk-mod" }
+uk-reader = { path = "../uk-reader" }
+uk-util = { path = "../uk-util" }
+zip = { workspace = true, default-features = false, features = ["deflate-flate2-zlib-rs"] }

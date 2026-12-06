@@ -75,6 +75,12 @@ jobs:
       run: cargo +nightly build --all-features --all-targets
     - name: Run `uk-content` tests
       run: cargo +nightly test --package uk-content
+    - name: Run `uk-reader` tests
+      run: cargo +nightly test --package uk-reader
+    - name: Run `uk-mod` tests
+      run: cargo +nightly test --package uk-mod
+    - name: Run `uk-manager` tests
+      run: cargo +nightly test --package uk-manager
     - name: Run `uk-app` tests
       run: cargo +nightly test --package uk-app
     - name: Run `uk-gpui` unit tests

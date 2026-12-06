@@ -37,4 +37,6 @@ uk-util = { path = "../uk-util" }
 winreg = "0.55.0"
 
 [dev-dependencies]
+roead = { workspace = true }
 tempfile = "3.3"
+uk-testkit = { path = "../uk-testkit" }

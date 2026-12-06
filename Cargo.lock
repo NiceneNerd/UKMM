@@ -10151,6 +10151,7 @@ dependencies = [
  "open",
  "parking_lot",
  "rars",
+ "roead",
  "roxmltree 0.21.2",
  "rustc-hash 2.1.3",
  "serde",
@@ -10164,6 +10165,7 @@ dependencies = [
  "uk-manager",
  "uk-mod",
  "uk-reader",
+ "uk-testkit",
  "uk-util",
  "winreg 0.55.0",
  "zip",
@@ -10296,6 +10298,7 @@ dependencies = [
  "uk-localization",
  "uk-mod",
  "uk-reader",
+ "uk-testkit",
  "uk-util",
  "zip",
 ]
@@ -10336,6 +10339,7 @@ dependencies = [
  "typetag",
  "uk-content",
  "uk-reader",
+ "uk-testkit",
  "uk-util",
  "zip",
  "zstd",
@@ -10364,6 +10368,17 @@ dependencies = [
  "uk-content",
  "uk-util",
  "zarchive",
+]
+
+[[package]]
+name = "uk-testkit"
+version = "0.18.0"
+dependencies = [
+ "uk-content",
+ "uk-mod",
+ "uk-reader",
+ "uk-util",
+ "zip",
 ]
 
 [[package]]
@@ -10428,6 +10443,7 @@ dependencies = [
  "uk-gpui",
  "uk-localization",
  "uk-reader",
+ "uk-testkit",
  "uk-ui",
  "uk-util",
  "winres",

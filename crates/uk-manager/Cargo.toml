@@ -42,3 +42,6 @@ uk-util = { path = "../uk-util" }
 [target.'cfg(windows)'.dependencies]
 junction = { git = "https://github.com/NiceneNerd/junction" }
 remove_dir_all = "1.0.0"
+
+[dev-dependencies]
+uk-testkit = { path = "../uk-testkit" }

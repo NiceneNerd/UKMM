@@ -719,51 +719,51 @@ impl ModPacker {
 
 #[cfg(test)]
 mod tests {
-    use indexmap::IndexMap;
-    use uk_reader::ResourceReader;
+    use roead::{byml::Byml, yaz0::decompress_if};
+    use uk_content::constants::Language;
+    use uk_testkit::{DumpBuilder, ModBuilder};
 
     use super::*;
-    use crate::{ModOption, MultipleOptionGroup, OptionGroup};
+    use crate::unpack::{ModReader, ModUnpacker};
+
+    const BASE_ACTOR_INFO: &[u8] =
+        include_bytes!("../../uk-content/test/Actor/ActorInfo.product.sbyml");
+    const MOD_ACTOR_INFO: &[u8] =
+        include_bytes!("../../uk-content/test/Actor/ActorInfo.product.mod.sbyml");
+
     #[test]
-    fn pack_mod() {
-        env_logger::init();
-        let source = Path::new("test/wiiu");
-        let dest = Path::new("test/wiiu.zip");
-        let rom_reader = uk_util::yaml::from_str::<ResourceReader>(
-            &std::fs::read_to_string("../.vscode/dump.yml").unwrap(),
+    fn pack_and_unpack_mod() {
+        let directory = tempfile::tempdir().unwrap();
+        let dump = DumpBuilder::new(directory.path().join("dump"), Endian::Big)
+            .with_base_file("Actor/Info/ActorInfo.product.sbyml", BASE_ACTOR_INFO)
+            .build();
+        let path = ModBuilder::new(directory.path().join("source"), "Test Mod", Endian::Big)
+            .with_file("content/Actor/Info/ActorInfo.product.sbyml", MOD_ACTOR_INFO)
+            .pack(directory.path().join("mod.zip"), &dump);
+
+        let reader = ModReader::open(&path, vec![]).unwrap();
+        assert_eq!(reader.meta.name, "Test Mod");
+        assert!(
+            reader
+                .manifest
+                .content_files
+                .contains("Actor/Info/ActorInfo.product.sbyml")
+        );
+
+        let out = directory.path().join("out");
+        ModUnpacker::new(
+            dump.reader(),
+            Endian::Big,
+            Language::USen,
+            vec![reader],
+            out.clone(),
         )
+        .unpack()
         .unwrap();
-        let builder = ModPacker::new(
-            source,
-            dest,
-            Some(Meta {
-                api: env!("CARGO_PKG_VERSION").into(),
-                platform: ModPlatform::Specific(Endian::Big),
-                name: "Test Mod".into(),
-                version: "0.1.0".into(),
-                category: crate::ModCategory::Overhaul,
-                author: "Lord Caleb".into(),
-                description: "A test mod".into(),
-                masters: IndexMap::default(),
-                url: None,
-                options: vec![OptionGroup::Multiple(MultipleOptionGroup {
-                    name: "Test Option Group".into(),
-                    description: "A test option group".into(),
-                    defaults: ["option1".into()].into_iter().collect(),
-                    options: [ModOption {
-                        name: "Test Option".into(),
-                        description: "An option".into(),
-                        path: "option1".into(),
-                        requires: vec![],
-                    }]
-                    .into_iter()
-                    .collect(),
-                    required: false,
-                })],
-            }),
-            vec![Arc::new(rom_reader)],
-        )
-        .unwrap();
-        builder.pack().unwrap();
+
+        let data = std::fs::read(out.join("content/Actor/Info/ActorInfo.product.sbyml")).unwrap();
+        let merged = Byml::from_binary(decompress_if(&data)).unwrap();
+        let expected = Byml::from_binary(decompress_if(MOD_ACTOR_INFO)).unwrap();
+        assert_eq!(merged, expected);
     }
 }

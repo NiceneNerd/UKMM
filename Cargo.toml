@@ -80,6 +80,7 @@ required-features = ["gui-egui"]
 [dev-dependencies]
 uk-content = { path = "crates/uk-content" }
 uk-reader = { path = "crates/uk-reader" }
+uk-testkit = { path = "crates/uk-testkit" }
 uk-util = { path = "crates/uk-util" }
 
 [build-dependencies]
@@ -103,6 +104,7 @@ members = [
     "crates/uk-manager",
     "crates/uk-mod",
     "crates/uk-reader",
+    "crates/uk-testkit",
     "crates/uk-ui",
     "crates/uk-util",
 ]

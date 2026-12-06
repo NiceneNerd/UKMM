@@ -1,7 +1,7 @@
 //! Smoke test for the CLI frontend: runs the real `ukmm` binary against a
 //! fixture config (via `UKMM_CONFIG_DIR`) with a synthetic dump and generated
 //! mod zips, and asserts the `--json` output shape. Merge/deploy against a
-//! *real* game dump stays gated on `UKMM_TEST_DUMP` in `crates/uk-app/tests/e2e.rs`.
+//! *real* game dump stays gated on `UKMM_TEST_DUMP` in `crates/uk-app/tests/real_dump.rs`.
 
 use std::{
     io::Write,
@@ -10,14 +10,12 @@ use std::{
     sync::Arc,
 };
 
-use uk_app::{
-    model::{
-        ExclusiveOptionGroup, Language, Manifest, Meta, ModOption, ModPlatform, OptionGroup,
-        Platform, PlatformSettings, Settings,
-    },
-    testkit::{fake_dump, mod_zip_named},
+use uk_app::model::{
+    ExclusiveOptionGroup, Language, Manifest, Meta, ModOption, ModPlatform, OptionGroup, Platform,
+    PlatformSettings, Settings,
 };
 use uk_reader::ResourceReader;
+use uk_testkit::{fake_dump, mod_zip_named};
 
 const BIN: &str = env!("CARGO_BIN_EXE_ukmm");
 

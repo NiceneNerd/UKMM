@@ -17,6 +17,7 @@ use uk_mod::{
     ExclusiveOptionGroup, Manifest, Meta, ModOption, ModOptionGroup, ModPlatform, OptionGroup,
     pack::ModPacker,
 };
+use uk_testkit::fake_dump;
 
 use crate::{
     error::AppError,
@@ -153,7 +154,7 @@ fn temp_session() -> (tempfile::TempDir, Session) {
 // ----------------------------------------------------------------- helpers
 
 fn option_session(dir: &tempfile::TempDir) -> (PathBuf, PathBuf, Session) {
-    let content = crate::testkit::fake_dump(dir.path());
+    let content = fake_dump(dir.path());
     let dump = Arc::new(
         uk_reader::ResourceReader::from_unpacked_dirs(
             Some(&content),

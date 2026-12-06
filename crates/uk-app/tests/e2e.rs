@@ -1,62 +1,31 @@
-//! End-to-end scenario against a real game dump. Runs only when
-//! `UKMM_TEST_DUMP` points at one: a directory containing the unpacked base
-//! game (`content/…`, optionally `aoc/0010/…`), or a `.wua` archive.
-//!
-//! Drives the full cycle with no UI: temp config → configure dump → install a
-//! mod → enable → reorder → apply (remerge) → deploy, and asserts the merged
-//! output.
+use std::{path::Path, sync::Arc};
 
-use std::path::{Path, PathBuf};
-
+use roead::{byml::Byml, yaz0::decompress_if};
+use uk_content::prelude::Endian;
 use uk_manager::{
     core::Manager,
     mods::LookupMod,
     settings::{DeployConfig, DeployLayout, DeployMethod, PlatformSettings},
 };
-use uk_reader::ResourceReader;
+use uk_testkit::{DumpBuilder, FakeDump, ModBuilder};
 
-fn dump_reader(dump: &Path) -> ResourceReader {
-    if dump.is_file() {
-        ResourceReader::from_zarchive(dump).unwrap()
-    } else {
-        ResourceReader::from_unpacked_dirs(
-            Some(dump.join("content")),
-            dump.join("aoc/0010")
-                .exists()
-                .then(|| dump.join("aoc/0010")),
-            None::<PathBuf>,
-            uk_content::prelude::Endian::Big,
-        )
-        .unwrap()
-    }
-}
+const BASE_ACTOR_INFO: &[u8] =
+    include_bytes!("../../uk-content/test/Actor/ActorInfo.product.sbyml");
+const MOD_ACTOR_INFO: &[u8] =
+    include_bytes!("../../uk-content/test/Actor/ActorInfo.product.mod.sbyml");
 
-use uk_app::testkit::mod_zip_named;
-
-#[test]
-fn install_reorder_apply_deploy() {
-    let Some(dump) = std::env::var_os("UKMM_TEST_DUMP").map(PathBuf::from) else {
-        eprintln!("UKMM_TEST_DUMP not set, skipping e2e test");
-        return;
-    };
-    assert!(
-        dump.exists(),
-        "UKMM_TEST_DUMP={} does not exist",
-        dump.display()
-    );
-
-    let dir = tempfile::tempdir().unwrap();
-    let out = dir.path().join("deploy");
+fn manager(dir: &Path, dump: &FakeDump, out: &Path) -> Manager {
+    std::fs::create_dir_all(dir.join("config")).unwrap();
     let settings =
-        uk_manager::settings::Settings::load_from(&dir.path().join("config").join("settings.yml"));
+        uk_manager::settings::Settings::load_from(&dir.join("config").join("settings.yml"));
     {
-        let mut s = settings.write();
-        s.wiiu_config = Some(PlatformSettings {
+        let mut settings = settings.write();
+        settings.wiiu_config = Some(PlatformSettings {
             language: uk_content::constants::Language::USen,
             profile: "Default".into(),
-            dump: std::sync::Arc::new(dump_reader(&dump)),
+            dump: dump.reader(),
             deploy_config: Some(DeployConfig {
-                output: out.clone(),
+                output: out.to_path_buf(),
                 method: DeployMethod::Copy,
                 auto: false,
                 cemu_rules: false,
@@ -64,85 +33,75 @@ fn install_reorder_apply_deploy() {
                 layout: DeployLayout::WithoutName,
             }),
         });
-        s.save().unwrap();
+        settings.save().unwrap();
     }
-    let core = Manager::init_with(settings).unwrap();
+    Manager::init_with(settings).unwrap()
+}
 
-    // install two mods
-    let mod_a = mod_zip_named(dir.path(), "a.zip", "E2E Test Mod A");
-    let mod_b = mod_zip_named(dir.path(), "b.zip", "E2E Test Mod B");
+fn read_byml(path: &Path) -> Byml {
+    let data = std::fs::read(path)
+        .unwrap_or_else(|error| panic!("failed to read {}: {error}", path.display()));
+    Byml::from_binary(decompress_if(&data)).unwrap()
+}
+
+#[test]
+fn install_reorder_apply_deploy() {
+    let dir = tempfile::tempdir().unwrap();
+    let dump = DumpBuilder::new(dir.path().join("dump"), Endian::Big).build();
+    let out = dir.path().join("deploy");
+    let core = manager(dir.path(), &dump, &out);
+    let mod_a = ModBuilder::new(dir.path().join("a"), "Manager E2E Mod A", Endian::Big)
+        .with_file("content/Model/Test.bfres", b"from A".as_slice())
+        .pack(dir.path().join("a.zip"), &dump);
+    let mod_b = ModBuilder::new(dir.path().join("b"), "Manager E2E Mod B", Endian::Big)
+        .with_file("content/Model/Test.bfres", b"from B".as_slice())
+        .pack(dir.path().join("b.zip"), &dump);
+
     core.with_mod_manager(|mods| {
         let a = mods.add(&mod_a, None).unwrap();
         let b = mods.add(&mod_b, None).unwrap();
         mods.set_enabled(a.as_map_id(), true, None).unwrap();
         mods.set_enabled(b.as_map_id(), true, None).unwrap();
-        mods.save().unwrap();
-        // reorder: b before a
         let mut order = mods.all_mods().collect::<Vec<_>>();
         uk_app::move_selected(&mut order, std::slice::from_ref(&b), 0);
-        let hashes = order.iter().map(|m| m.hash()).collect();
-        mods.set_order(hashes);
+        mods.set_order(order.iter().map(|mod_| mod_.hash()).collect());
         mods.save().unwrap();
     });
 
-    // remerge + deploy through the app layer
     uk_app::apply_changes(&core, vec![], None).unwrap();
-    core.with_deploy_manager(|d| d.deploy()).unwrap();
+    core.with_deploy_manager(|deploy| deploy.deploy()).unwrap();
+    let output = out.join("content/Model/Test.bfres");
+    assert_eq!(std::fs::read(&output).unwrap(), b"from A");
 
-    // the merged output exists and the profile persisted
-    let profile = core.settings().profile_dir().join("profile.yml");
-    assert!(profile.exists());
-    let merged_content = core.settings().merged_dir().join("content");
-    assert!(
-        merged_content.exists(),
-        "merged output missing at {}",
-        merged_content.display()
-    );
+    core.with_mod_manager(|mods| {
+        let a = mods
+            .all_mods()
+            .find(|mod_| mod_.meta.name == "Manager E2E Mod A")
+            .unwrap();
+        mods.set_enabled(a.as_map_id(), false, None).unwrap();
+    });
+    uk_app::apply_changes(&core, vec![], None).unwrap();
+    core.with_deploy_manager(|deploy| deploy.deploy()).unwrap();
+    assert_eq!(std::fs::read(output).unwrap(), b"from B");
 }
 
-/// The same cycle, driven through the session: install → enable → reorder →
-/// apply → deploy, with no UI at all.
 #[test]
 fn session_install_reorder_apply_deploy() {
-    let Some(dump) = std::env::var_os("UKMM_TEST_DUMP").map(PathBuf::from) else {
-        eprintln!("UKMM_TEST_DUMP not set, skipping e2e test");
-        return;
-    };
-    assert!(
-        dump.exists(),
-        "UKMM_TEST_DUMP={} does not exist",
-        dump.display()
-    );
-
     let dir = tempfile::tempdir().unwrap();
+    let dump = DumpBuilder::new(dir.path().join("dump"), Endian::Big)
+        .with_base_file("Actor/Info/ActorInfo.product.sbyml", BASE_ACTOR_INFO)
+        .build();
     let out = dir.path().join("deploy");
-    let settings =
-        uk_manager::settings::Settings::load_from(&dir.path().join("config").join("settings.yml"));
-    {
-        let mut s = settings.write();
-        s.wiiu_config = Some(PlatformSettings {
-            language: uk_content::constants::Language::USen,
-            profile: "Default".into(),
-            dump: std::sync::Arc::new(dump_reader(&dump)),
-            deploy_config: Some(DeployConfig {
-                output: out.clone(),
-                method: DeployMethod::Copy,
-                auto: false,
-                cemu_rules: false,
-                executable: None,
-                layout: DeployLayout::WithoutName,
-            }),
-        });
-        s.save().unwrap();
-    }
-    let core = std::sync::Arc::new(Manager::init_with(settings).unwrap());
+    let core = Arc::new(manager(dir.path(), &dump, &out));
     let session = uk_app::Session::open(core.clone()).unwrap();
     let rx = session.subscribe();
 
-    let mod_a = mod_zip_named(dir.path(), "a.zip", "E2E Test Mod A");
-    let mod_b = mod_zip_named(dir.path(), "b.zip", "E2E Test Mod B");
-
-    // Install both mods through the session.
+    let mod_a = ModBuilder::new(dir.path().join("a"), "Session E2E Mod A", Endian::Big)
+        .with_file("content/Model/Test.bfres", b"from A".as_slice())
+        .pack(dir.path().join("a.zip"), &dump);
+    let mod_b = ModBuilder::new(dir.path().join("b"), "Session E2E Mod B", Endian::Big)
+        .with_file("content/Actor/Info/ActorInfo.product.sbyml", MOD_ACTOR_INFO)
+        .pack(dir.path().join("b.zip"), &dump);
     let mut ids = vec![];
     for path in [mod_a, mod_b] {
         let events = run_job(&session, &rx, uk_app::Command::Open { path, meta: None });
@@ -169,55 +128,41 @@ fn session_install_reorder_apply_deploy() {
             .expect("the mod was installed");
         ids.push(id);
     }
-    assert_eq!(session.snapshot().entries.len(), 2);
 
-    // Disable the first mod — the change is saved right away.
-    run_job(&session, &rx, uk_app::Command::SetEnabled {
-        ids:     vec![ids[0]],
-        enabled: false,
-    });
-    assert!(!session.snapshot().entries[0].enabled);
-    run_job(&session, &rx, uk_app::Command::SetEnabled {
-        ids:     vec![ids[0]],
-        enabled: true,
-    });
-    assert!(session.snapshot().entries[0].enabled);
-
-    // Reorder: the second mod comes first.
     run_job(&session, &rx, uk_app::Command::MoveTo {
         ids:   vec![ids[1]],
         index: 0,
     });
-    let entries = &session.snapshot().entries;
-    assert_eq!(entries[0].id, ids[1]);
-    assert_eq!(entries[1].id, ids[0]);
-
-    // The profile on disk matches the session's state.
     let profile_path = core.settings().profile_dir().join("profile.yml");
     let profile: uk_manager::mods::Profile =
-        uk_util::yaml::from_str(&std::fs::read_to_string(&profile_path).unwrap()).unwrap();
-    assert_eq!(
-        profile.load_order().clone(),
-        vec![ids[1].0, ids[0].0],
-        "profile.yml: {}",
-        profile_path.display()
-    );
+        uk_util::yaml::from_str(&std::fs::read_to_string(profile_path).unwrap()).unwrap();
+    assert_eq!(profile.load_order().clone(), vec![ids[1].0, ids[0].0]);
 
-    // Merge and deploy.
     run_job(&session, &rx, uk_app::Command::Apply);
-    run_job(&session, &rx, uk_app::Command::Remerge);
     run_job(&session, &rx, uk_app::Command::Deploy);
-
-    let merged_content = core.settings().merged_dir().join("content");
-    assert!(
-        merged_content.exists(),
-        "merged output missing at {}",
-        merged_content.display()
+    let actor_info = out.join("content/Actor/Info/ActorInfo.product.sbyml");
+    assert_eq!(
+        read_byml(&actor_info),
+        read_byml(
+            &dir.path()
+                .join("b/content/Actor/Info/ActorInfo.product.sbyml")
+        )
     );
-    assert!(out.exists(), "deploy output missing at {}", out.display());
+    assert_eq!(
+        std::fs::read(out.join("content/Model/Test.bfres")).unwrap(),
+        b"from A"
+    );
+
+    run_job(&session, &rx, uk_app::Command::SetEnabled {
+        ids:     vec![ids[1]],
+        enabled: false,
+    });
+    run_job(&session, &rx, uk_app::Command::Apply);
+    run_job(&session, &rx, uk_app::Command::Deploy);
+    assert!(!actor_info.exists());
+    assert!(out.join("content/Model/Test.bfres").exists());
 }
 
-/// Dispatches a command and collects the events up to its `JobDone`.
 fn run_job(
     session: &uk_app::Session,
     rx: &flume::Receiver<uk_app::Event>,

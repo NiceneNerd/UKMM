@@ -70,9 +70,10 @@ Issues: <https://github.com/NiceneNerd/UKMM/issues>
 
 Contributions are always welcome. Some notes about the process:
 
-- At present, some tests need to be setup manually, as they require you to have
-  a game dump and a Wii U mod to test on. However, all tests in the `uk-content`
-  package are standalone and should be pass without any setup.
+- The headless core tests build their own mods and fake dumps and need no setup:
+  `cargo test -p uk-content -p uk-reader -p uk-mod -p uk-manager -p uk-app`.
+  An optional real-dump test can be run with
+  `UKMM_TEST_DUMP=/path/to/dump cargo test -p uk-app --test real_dump -- --ignored`.
 - As this codebase grew is complicated ways over a period of a few years now,
   some parts might not be entirely consistent in conventions or could use
   refactoring. If you work on any part of the code that could use improvement in
