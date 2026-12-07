@@ -32,6 +32,32 @@ fn render_setting<R>(
     ui.horizontal(|ui| add_contents(ui))
 }
 
+fn render_package_paths(paths: &mut Vec<std::path::PathBuf>, ui: &mut Ui) -> bool {
+    let mut changed = false;
+    if ui.button("Add…").clicked()
+        && let Some(selected) = rfd::FileDialog::new()
+            .add_filter("NSP", &["nsp"])
+            .pick_files()
+    {
+        paths.extend(selected);
+        changed = true;
+    }
+    let mut remove = None;
+    for (index, path) in paths.iter().enumerate() {
+        ui.horizontal(|ui| {
+            ui.label(path.display().to_string());
+            if ui.button("✕").clicked() {
+                remove = Some(index);
+            }
+        });
+    }
+    if let Some(index) = remove {
+        paths.remove(index);
+        changed = true;
+    }
+    changed
+}
+
 fn render_deploy_config(config: &mut DeployConfig, platform: Platform, ui: &mut Ui) -> bool {
     ui.label("Settings_Platform_Deploy".localize());
     let mut changed = false;
@@ -147,42 +173,57 @@ fn render_platform_config(config: &mut PlatformDraft, platform: Platform, ui: &m
     ui.group(|ui| {
         let width = ui.available_width().max(0.0);
         ui.allocate_space([width, 0.0].into());
-        if platform == Platform::WiiU {
-            name = "Settings_Platform_Dump_Type".localize();
-            description = "Settings_Platform_Dump_Type_Desc".localize();
-            render_setting(&name, &description, ui, |ui| {
-                if ui
-                    .radio(
-                        matches!(config.dump, DumpDraft::Unpacked { .. }),
-                        "Settings_Platform_Dump_Type_Unpacked".localize(),
-                    )
-                    .clicked()
-                {
-                    config.dump = DumpDraft::Unpacked {
-                        host_path:   Default::default(),
-                        content_dir: Default::default(),
-                        update_dir:  Default::default(),
-                        aoc_dir:     Default::default(),
-                    };
-                    changed = true;
-                }
-                if ui
+        name = "Settings_Platform_Dump_Type".localize();
+        description = "Settings_Platform_Dump_Type_Desc".localize();
+        render_setting(&name, &description, ui, |ui| {
+            if ui
+                .radio(
+                    matches!(config.dump, DumpDraft::Unpacked { .. }),
+                    "Settings_Platform_Dump_Type_Unpacked".localize(),
+                )
+                .clicked()
+            {
+                config.dump = DumpDraft::Unpacked {
+                    host_path:   Default::default(),
+                    content_dir: Default::default(),
+                    update_dir:  Default::default(),
+                    aoc_dir:     Default::default(),
+                };
+                changed = true;
+            }
+            if platform == Platform::WiiU
+                && ui
                     .radio(
                         matches!(config.dump, DumpDraft::ZArchive { .. }),
                         "Settings_Platform_Dump_Type_WUA".localize(),
                     )
                     .clicked()
-                {
-                    config.dump = DumpDraft::ZArchive {
-                        content_dir: Default::default(),
-                        update_dir:  Default::default(),
-                        aoc_dir:     Default::default(),
-                        host_path:   Default::default(),
-                    };
-                    changed = true;
-                }
-            });
-        }
+            {
+                config.dump = DumpDraft::ZArchive {
+                    content_dir: Default::default(),
+                    update_dir:  Default::default(),
+                    aoc_dir:     Default::default(),
+                    host_path:   Default::default(),
+                };
+                changed = true;
+            }
+            if platform == Platform::Switch
+                && ui
+                    .radio(
+                        matches!(config.dump, DumpDraft::Packages { .. }),
+                        "Settings_Platform_Dump_Type_Packages".localize(),
+                    )
+                    .clicked()
+            {
+                config.dump = DumpDraft::Packages {
+                    base:    Default::default(),
+                    updates: Default::default(),
+                    dlc:     Default::default(),
+                    keys:    Default::default(),
+                };
+                changed = true;
+            }
+        });
         match &mut config.dump {
             DumpDraft::Unpacked {
                 host_path,
@@ -248,6 +289,33 @@ fn render_platform_config(config: &mut PlatformDraft, platform: Platform, ui: &m
                 description = "Settings_Platform_Dump_WUA_Desc".localize();
                 render_setting(&name, &description, ui, |ui| {
                     changed |= ui.file_picker(host_path).changed();
+                });
+            }
+            DumpDraft::Packages {
+                base,
+                updates,
+                dlc,
+                keys,
+            } => {
+                name = "Settings_Platform_Dump_Packages_Base".localize();
+                description = "Settings_Platform_Dump_Packages_Base_Desc".localize();
+                render_setting(&name, &description, ui, |ui| {
+                    changed |= ui.file_picker(base).changed();
+                });
+                name = "Settings_Platform_Dump_Packages_Update".localize();
+                description = "Settings_Platform_Dump_Packages_Update_Desc".localize();
+                render_setting(&name, &description, ui, |ui| {
+                    changed |= render_package_paths(updates, ui);
+                });
+                name = "Settings_Platform_Dump_Packages_DLC".localize();
+                description = "Settings_Platform_Dump_Packages_DLC_Desc".localize();
+                render_setting(&name, &description, ui, |ui| {
+                    changed |= render_package_paths(dlc, ui);
+                });
+                name = "Settings_Platform_Dump_Keys".localize();
+                description = "Settings_Platform_Dump_Keys_Desc".localize();
+                render_setting(&name, &description, ui, |ui| {
+                    changed |= ui.file_picker(keys).changed();
                 });
             }
         }

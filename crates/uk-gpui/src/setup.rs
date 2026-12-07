@@ -37,7 +37,9 @@ use crate::{
     language::LanguagePicker,
     localization::{Localizer, format_message},
     session::{SessionView, dispatch_command},
-    settings::{PickerTarget, draft_from_settings, path_text, platform_draft_ref, set_draft_path},
+    settings::{
+        DumpType, PickerTarget, draft_from_settings, path_text, platform_draft_ref, set_draft_path,
+    },
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -485,22 +487,33 @@ impl SetupWizard {
         }
     }
 
-    fn set_dump_type(&mut self, zarchive: bool, cx: &mut Context<Self>) {
+    fn set_dump_type(&mut self, kind: DumpType, cx: &mut Context<Self>) {
         let platform = self.editing;
         let config = self.draft.platform_draft_mut(platform);
-        config.dump = if zarchive {
-            DumpDraft::ZArchive {
-                content_dir: Default::default(),
-                update_dir:  Default::default(),
-                aoc_dir:     None,
-                host_path:   Default::default(),
+        config.dump = match kind {
+            DumpType::ZArchive => {
+                DumpDraft::ZArchive {
+                    content_dir: Default::default(),
+                    update_dir:  Default::default(),
+                    aoc_dir:     None,
+                    host_path:   Default::default(),
+                }
             }
-        } else {
-            DumpDraft::Unpacked {
-                host_path:   Default::default(),
-                content_dir: None,
-                update_dir:  None,
-                aoc_dir:     None,
+            DumpType::Unpacked => {
+                DumpDraft::Unpacked {
+                    host_path:   Default::default(),
+                    content_dir: None,
+                    update_dir:  None,
+                    aoc_dir:     None,
+                }
+            }
+            DumpType::Packages => {
+                DumpDraft::Packages {
+                    base:    Default::default(),
+                    updates: Default::default(),
+                    dlc:     Default::default(),
+                    keys:    Default::default(),
+                }
             }
         };
         self.pending_path_sync = true;
@@ -520,10 +533,43 @@ impl SetupWizard {
         cx: &mut Context<Self>,
     ) {
         let title = title.to_string();
+        let multi = matches!(
+            target,
+            PickerTarget::DumpUpdates(_) | PickerTarget::DumpDlcs(_)
+        );
+        let package_base = matches!(target, PickerTarget::DumpContent(platform)
+        if matches!(
+            platform_draft_ref(&self.draft, platform).map(|c| &c.dump),
+            Some(DumpDraft::Packages { .. })
+        ));
         let task = cx.spawn(async move |weak, cx| {
             let mut dialog = rfd::AsyncFileDialog::new().set_title(title);
             if matches!(target, PickerTarget::DumpWua(_)) {
                 dialog = dialog.add_filter("WUA", &["wua"]);
+            } else if multi {
+                dialog = dialog.add_filter("NSP", &["nsp"]);
+            } else if matches!(target, PickerTarget::DumpKeys(_)) {
+                dialog = dialog.add_filter("Switch keys", &["keys"]);
+            } else if package_base {
+                dialog = dialog.add_filter("Switch package", &["nsp", "xci"]);
+            }
+            if multi {
+                let Some(selected) = dialog.pick_files().await else {
+                    return;
+                };
+                let value = selected
+                    .into_iter()
+                    .map(|file| file.path().display().to_string())
+                    .collect::<Vec<_>>()
+                    .join("; ");
+                let Ok(()) = weak.update(cx, |this, cx| {
+                    set_draft_path(&mut this.draft, target, value);
+                    this.pending_path_sync = true;
+                    this.changed(cx);
+                }) else {
+                    return;
+                };
+                return;
             }
             let selected = if folder {
                 dialog.pick_folder().await
@@ -1057,38 +1103,38 @@ impl SetupWizard {
                     ),
             );
         }
-        if platform == Platform::WiiU {
-            card = card.child(
-                div()
-                    .id("setup-dump-type")
-                    .w_full()
-                    .flex()
-                    .flex_col()
-                    .gap_2()
-                    .child(
-                        div()
-                            .font_weight(gpui_kit::FontWeight::SEMIBOLD)
-                            .child(localizer.read(cx).get("Settings_Platform_Dump_Type")),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .flex_wrap()
-                            .gap_2()
-                            .child(
-                                Button::new("setup-dump-unpacked")
-                                    .label(
-                                        localizer
-                                            .read(cx)
-                                            .get("Settings_Platform_Dump_Type_Unpacked"),
-                                    )
-                                    .selected(matches!(config.dump, DumpDraft::Unpacked { .. }))
-                                    .disabled(self.checking)
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.set_dump_type(false, cx);
-                                    })),
-                            )
-                            .child(
+        card = card.child(
+            div()
+                .id("setup-dump-type")
+                .w_full()
+                .flex()
+                .flex_col()
+                .gap_2()
+                .child(
+                    div()
+                        .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+                        .child(localizer.read(cx).get("Settings_Platform_Dump_Type")),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .gap_2()
+                        .child(
+                            Button::new("setup-dump-unpacked")
+                                .label(
+                                    localizer
+                                        .read(cx)
+                                        .get("Settings_Platform_Dump_Type_Unpacked"),
+                                )
+                                .selected(matches!(config.dump, DumpDraft::Unpacked { .. }))
+                                .disabled(self.checking)
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.set_dump_type(DumpType::Unpacked, cx);
+                                })),
+                        )
+                        .when(platform == Platform::WiiU, |this| {
+                            this.child(
                                 Button::new("setup-dump-wua")
                                     .label(
                                         localizer.read(cx).get("Settings_Platform_Dump_Type_WUA"),
@@ -1096,12 +1142,27 @@ impl SetupWizard {
                                     .selected(matches!(config.dump, DumpDraft::ZArchive { .. }))
                                     .disabled(self.checking)
                                     .on_click(cx.listener(|this, _, _, cx| {
-                                        this.set_dump_type(true, cx);
+                                        this.set_dump_type(DumpType::ZArchive, cx);
                                     })),
-                            ),
-                    ),
-            );
-        }
+                            )
+                        })
+                        .when(platform == Platform::Switch, |this| {
+                            this.child(
+                                Button::new("setup-dump-packages")
+                                    .label(
+                                        localizer
+                                            .read(cx)
+                                            .get("Settings_Platform_Dump_Type_Packages"),
+                                    )
+                                    .selected(matches!(config.dump, DumpDraft::Packages { .. }))
+                                    .disabled(self.checking)
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.set_dump_type(DumpType::Packages, cx);
+                                    })),
+                            )
+                        }),
+                ),
+        );
         match &config.dump {
             DumpDraft::Unpacked { .. } => {
                 card = card
@@ -1154,6 +1215,69 @@ impl SetupWizard {
                     false,
                     cx,
                 ));
+            }
+            DumpDraft::Packages { .. } => {
+                card = card
+                    .child(
+                        self.render_path(
+                            PickerTarget::DumpContent(platform),
+                            "setup-dump-package-base-input",
+                            "setup-dump-package-base-picker",
+                            localizer
+                                .read(cx)
+                                .get("Settings_Platform_Dump_Packages_Base"),
+                            Some(
+                                localizer
+                                    .read(cx)
+                                    .get("Settings_Platform_Dump_Packages_Base_Desc"),
+                            ),
+                            false,
+                            cx,
+                        ),
+                    )
+                    .child(
+                        self.render_path(
+                            PickerTarget::DumpUpdates(platform),
+                            "setup-dump-package-updates-input",
+                            "setup-dump-package-updates-picker",
+                            localizer
+                                .read(cx)
+                                .get("Settings_Platform_Dump_Packages_Update"),
+                            Some(
+                                localizer
+                                    .read(cx)
+                                    .get("Settings_Platform_Dump_Packages_Update_Desc"),
+                            ),
+                            false,
+                            cx,
+                        ),
+                    )
+                    .child(
+                        self.render_path(
+                            PickerTarget::DumpDlcs(platform),
+                            "setup-dump-package-dlc-input",
+                            "setup-dump-package-dlc-picker",
+                            localizer
+                                .read(cx)
+                                .get("Settings_Platform_Dump_Packages_DLC"),
+                            Some(
+                                localizer
+                                    .read(cx)
+                                    .get("Settings_Platform_Dump_Packages_DLC_Desc"),
+                            ),
+                            false,
+                            cx,
+                        ),
+                    )
+                    .child(self.render_path(
+                        PickerTarget::DumpKeys(platform),
+                        "setup-dump-package-keys-input",
+                        "setup-dump-package-keys-picker",
+                        localizer.read(cx).get("Settings_Platform_Dump_Keys"),
+                        Some(localizer.read(cx).get("Settings_Platform_Dump_Keys_Desc")),
+                        false,
+                        cx,
+                    ));
             }
         }
         card = card.child(
@@ -1400,6 +1524,7 @@ impl SetupWizard {
                     .is_some_and(|path| !path.as_os_str().is_empty())
             }
             DumpDraft::ZArchive { aoc_dir, .. } => aoc_dir.is_some(),
+            DumpDraft::Packages { dlc, .. } => !dlc.is_empty(),
         };
         let card = design::section(&theme, localizer.read(cx).get("Setup_Review_Title"))
             .id("setup-page-review")
@@ -1888,6 +2013,7 @@ fn issue_field_name(field: SetupField) -> &'static str {
         SetupField::Update => "Setup_Field_Update",
         SetupField::Dlc => "Setup_Field_Dlc",
         SetupField::Wua => "Setup_Field_Wua",
+        SetupField::Keys => "Setup_Field_Keys",
         SetupField::Language => "Setup_Field_Language",
         SetupField::Storage => "Setup_Field_Storage",
         SetupField::DeployOutput => "Setup_Field_DeployOutput",
@@ -1907,6 +2033,7 @@ impl SetupIssueId for SetupIssue {
             SetupField::Update => "update",
             SetupField::Dlc => "dlc",
             SetupField::Wua => "wua",
+            SetupField::Keys => "keys",
             SetupField::Language => "language",
             SetupField::Storage => "storage",
             SetupField::DeployOutput => "output",

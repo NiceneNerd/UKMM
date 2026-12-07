@@ -232,8 +232,38 @@ impl SettingsUi {
             return;
         }
         let title = title.to_string();
+        let multi = matches!(
+            target,
+            PickerTarget::DumpUpdates(_) | PickerTarget::DumpDlcs(_)
+        );
+        let package_base = matches!(target, PickerTarget::DumpContent(platform)
+        if matches!(
+            platform_draft_ref(&self.draft, platform).map(|c| &c.dump),
+            Some(DumpDraft::Packages { .. })
+        ));
         let task = cx.spawn(async move |weak, cx| {
-            let dialog = rfd::AsyncFileDialog::new().set_title(title);
+            let mut dialog = rfd::AsyncFileDialog::new().set_title(title);
+            if multi {
+                dialog = dialog.add_filter("NSP", &["nsp"]);
+            } else if matches!(target, PickerTarget::DumpKeys(_)) {
+                dialog = dialog.add_filter("Switch keys", &["keys"]);
+            } else if package_base {
+                dialog = dialog.add_filter("Switch package", &["nsp", "xci"]);
+            }
+            if multi {
+                let Some(selected) = dialog.pick_files().await else {
+                    return;
+                };
+                let paths = selected
+                    .into_iter()
+                    .map(|file| file.path().to_path_buf())
+                    .collect();
+                let Ok(()) = weak.update(cx, |this, cx| this.apply_picked_paths(target, paths, cx))
+                else {
+                    return;
+                };
+                return;
+            }
             let selected = if folder {
                 dialog.pick_folder().await
             } else {
@@ -252,7 +282,27 @@ impl SettingsUi {
     }
 
     fn apply_picked_path(&mut self, target: PickerTarget, path: PathBuf, cx: &mut Context<Self>) {
-        self.set_path_text(target, path.to_string_lossy().into_owned(), cx);
+        self.apply_picked_paths(target, vec![path], cx);
+    }
+
+    fn apply_picked_paths(
+        &mut self,
+        target: PickerTarget,
+        paths: Vec<PathBuf>,
+        cx: &mut Context<Self>,
+    ) {
+        let value = if matches!(
+            target,
+            PickerTarget::DumpUpdates(_) | PickerTarget::DumpDlcs(_)
+        ) {
+            join_package_paths(&paths)
+        } else {
+            paths
+                .first()
+                .map(|path| path.to_string_lossy().into_owned())
+                .unwrap_or_default()
+        };
+        self.set_path_text(target, value, cx);
         self.pending_path_sync = true;
         cx.notify();
     }
@@ -969,7 +1019,17 @@ impl SettingsUi {
         });
         let update_label = localizer.get("Settings_Platform_Dump_Update");
         let wua_label = localizer.get("Settings_Platform_Dump_WUA");
-        let problems = dump_problems(&config, platform, &base_label, &update_label, &wua_label);
+        let dlc_label = localizer.get("Settings_Platform_Dump_DLC");
+        let keys_label = localizer.get("Settings_Platform_Dump_Keys");
+        let problems = dump_problems(
+            &config,
+            platform,
+            &base_label,
+            &update_label,
+            &dlc_label,
+            &wua_label,
+            &keys_label,
+        );
         let (status_label, status_color, status_id): (SharedString, Hsla, ElementId) =
             if problems.is_empty() {
                 (
@@ -1030,6 +1090,15 @@ impl SettingsUi {
         let dump_type_desc = localizer.get("Settings_Platform_Dump_Type_Desc");
         let unpacked = localizer.get("Settings_Platform_Dump_Type_Unpacked");
         let wua = localizer.get("Settings_Platform_Dump_Type_WUA");
+        let packages = localizer.get("Settings_Platform_Dump_Type_Packages");
+        let package_base_label = localizer.get("Settings_Platform_Dump_Packages_Base");
+        let package_update_label = localizer.get("Settings_Platform_Dump_Packages_Update");
+        let package_dlc_label = localizer.get("Settings_Platform_Dump_Packages_DLC");
+        let package_base_desc = localizer.get("Settings_Platform_Dump_Packages_Base_Desc");
+        let package_update_desc = localizer.get("Settings_Platform_Dump_Packages_Update_Desc");
+        let package_dlc_desc = localizer.get("Settings_Platform_Dump_Packages_DLC_Desc");
+        let keys_label = localizer.get("Settings_Platform_Dump_Keys");
+        let keys_desc = localizer.get("Settings_Platform_Dump_Keys_Desc");
         let base = localizer.get(match platform {
             Platform::WiiU => "Settings_Platform_Dump_WiiU_Base",
             Platform::Switch => "Settings_Platform_Dump_NX_Base",
@@ -1146,7 +1215,7 @@ impl SettingsUi {
                                         .selected(matches!(config.dump, DumpDraft::Unpacked { .. }))
                                         .tooltip(dump_type_desc.clone())
                                         .on_click(settings_click(&panel, move |this, cx| {
-                                            this.set_dump_type(platform, false, cx);
+                                            this.set_dump_type(platform, DumpType::Unpacked, cx);
                                         })),
                                 )
                                 .child(
@@ -1155,9 +1224,27 @@ impl SettingsUi {
                                         .selected(matches!(config.dump, DumpDraft::ZArchive { .. }))
                                         .tooltip(dump_type_desc.clone())
                                         .on_click(settings_click(&panel, move |this, cx| {
-                                            this.set_dump_type(platform, true, cx);
+                                            this.set_dump_type(platform, DumpType::ZArchive, cx);
                                         })),
-                                ),
+                                )
+                                .when(platform == Platform::Switch, |this| {
+                                    this.child(
+                                        Button::new(("settings-dump-packages", platform_index))
+                                            .label(packages)
+                                            .selected(matches!(
+                                                config.dump,
+                                                DumpDraft::Packages { .. }
+                                            ))
+                                            .tooltip(dump_type_desc.clone())
+                                            .on_click(settings_click(&panel, move |this, cx| {
+                                                this.set_dump_type(
+                                                    platform,
+                                                    DumpType::Packages,
+                                                    cx,
+                                                );
+                                            })),
+                                    )
+                                }),
                         ),
                     ),
             )
@@ -1283,6 +1370,134 @@ impl SettingsUi {
                                 dump_warning(
                                     dump_wua_path(&config),
                                     ("settings-dump-wua-warning", platform_index),
+                                    localizer,
+                                    ui.warning,
+                                ),
+                                &panel,
+                                ui.muted_foreground,
+                            ),
+                        )),
+                )
+            })
+            .when(matches!(config.dump, DumpDraft::Packages { .. }), |this| {
+                let (package_updates, package_dlcs, package_keys) = match &config.dump {
+                    DumpDraft::Packages {
+                        updates, dlc, keys, ..
+                    } => (updates.clone(), dlc.clone(), keys.clone()),
+                    _ => (Vec::new(), Vec::new(), PathBuf::new()),
+                };
+                this.child(
+                    div()
+                        .id(("settings-dump-package-base", platform_index))
+                        .test_support()
+                        .w_full()
+                        .child(self.setting_row(
+                            ui,
+                            package_base_label.clone(),
+                            Some(package_base_desc.clone()),
+                            self.render_path_control(
+                                PickerTarget::DumpContent(platform),
+                                ("settings-dump-package-base-input", platform_index),
+                                ("settings-dump-package-base-picker", platform_index),
+                                package_base_label.clone(),
+                                package_base_label.clone(),
+                                browse.clone(),
+                                package_base_desc.clone(),
+                                false,
+                                false,
+                                dump_warning(
+                                    dump_content_path(&config),
+                                    ("settings-dump-package-base-warning", platform_index),
+                                    localizer,
+                                    ui.warning,
+                                ),
+                                &panel,
+                                ui.muted_foreground,
+                            ),
+                        )),
+                )
+                .child(
+                    div()
+                        .id(("settings-dump-package-updates", platform_index))
+                        .test_support()
+                        .w_full()
+                        .child(self.setting_row(
+                            ui,
+                            package_update_label.clone(),
+                            Some(package_update_desc.clone()),
+                            self.render_path_control(
+                                PickerTarget::DumpUpdates(platform),
+                                ("settings-dump-package-updates-input", platform_index),
+                                ("settings-dump-package-updates-picker", platform_index),
+                                package_update_label.clone(),
+                                package_update_label.clone(),
+                                browse.clone(),
+                                package_update_desc.clone(),
+                                false,
+                                false,
+                                package_list_warning(
+                                    &package_updates,
+                                    ("settings-dump-package-updates-warning", platform_index),
+                                    localizer,
+                                    ui.warning,
+                                ),
+                                &panel,
+                                ui.muted_foreground,
+                            ),
+                        )),
+                )
+                .child(
+                    div()
+                        .id(("settings-dump-package-dlc", platform_index))
+                        .test_support()
+                        .w_full()
+                        .child(self.setting_row(
+                            ui,
+                            package_dlc_label.clone(),
+                            Some(package_dlc_desc.clone()),
+                            self.render_path_control(
+                                PickerTarget::DumpDlcs(platform),
+                                ("settings-dump-package-dlc-input", platform_index),
+                                ("settings-dump-package-dlc-picker", platform_index),
+                                package_dlc_label.clone(),
+                                package_dlc_label.clone(),
+                                browse.clone(),
+                                package_dlc_desc.clone(),
+                                false,
+                                false,
+                                package_list_warning(
+                                    &package_dlcs,
+                                    ("settings-dump-package-dlc-warning", platform_index),
+                                    localizer,
+                                    ui.warning,
+                                ),
+                                &panel,
+                                ui.muted_foreground,
+                            ),
+                        )),
+                )
+                .child(
+                    div()
+                        .id(("settings-dump-package-keys", platform_index))
+                        .test_support()
+                        .w_full()
+                        .child(self.setting_row(
+                            ui,
+                            keys_label.clone(),
+                            Some(keys_desc.clone()),
+                            self.render_path_control(
+                                PickerTarget::DumpKeys(platform),
+                                ("settings-dump-package-keys-input", platform_index),
+                                ("settings-dump-package-keys-picker", platform_index),
+                                keys_label.clone(),
+                                keys_label.clone(),
+                                browse.clone(),
+                                keys_desc.clone(),
+                                false,
+                                false,
+                                dump_warning(
+                                    Some(&package_keys),
+                                    ("settings-dump-package-keys-warning", platform_index),
                                     localizer,
                                     ui.warning,
                                 ),
@@ -1545,21 +1760,32 @@ impl SettingsUi {
             )
     }
 
-    fn set_dump_type(&mut self, platform: Platform, zarchive: bool, cx: &mut Context<Self>) {
+    fn set_dump_type(&mut self, platform: Platform, kind: DumpType, cx: &mut Context<Self>) {
         let config = self.draft.platform_draft_mut(platform);
-        config.dump = if zarchive {
-            DumpDraft::ZArchive {
-                content_dir: Default::default(),
-                update_dir:  Default::default(),
-                aoc_dir:     None,
-                host_path:   Default::default(),
+        config.dump = match kind {
+            DumpType::ZArchive => {
+                DumpDraft::ZArchive {
+                    content_dir: Default::default(),
+                    update_dir:  Default::default(),
+                    aoc_dir:     None,
+                    host_path:   Default::default(),
+                }
             }
-        } else {
-            DumpDraft::Unpacked {
-                host_path:   Default::default(),
-                content_dir: None,
-                update_dir:  None,
-                aoc_dir:     None,
+            DumpType::Unpacked => {
+                DumpDraft::Unpacked {
+                    host_path:   Default::default(),
+                    content_dir: None,
+                    update_dir:  None,
+                    aoc_dir:     None,
+                }
+            }
+            DumpType::Packages => {
+                DumpDraft::Packages {
+                    base:    Default::default(),
+                    updates: Default::default(),
+                    dlc:     Default::default(),
+                    keys:    Default::default(),
+                }
             }
         };
         cx.notify();
@@ -1782,6 +2008,7 @@ fn dump_content_path(config: &PlatformDraft) -> Option<&Path> {
     match &config.dump {
         DumpDraft::Unpacked { content_dir, .. } => content_dir.as_deref(),
         DumpDraft::ZArchive { content_dir, .. } => Some(content_dir),
+        DumpDraft::Packages { base, .. } => Some(base),
     }
 }
 
@@ -1789,6 +2016,7 @@ fn dump_update_path(config: &PlatformDraft) -> Option<&Path> {
     match &config.dump {
         DumpDraft::Unpacked { update_dir, .. } => update_dir.as_deref(),
         DumpDraft::ZArchive { update_dir, .. } => Some(update_dir),
+        DumpDraft::Packages { .. } => None,
     }
 }
 
@@ -1796,6 +2024,7 @@ fn dump_dlc_path(config: &PlatformDraft) -> Option<&Path> {
     match &config.dump {
         DumpDraft::Unpacked { aoc_dir, .. } => aoc_dir.as_deref(),
         DumpDraft::ZArchive { aoc_dir, .. } => aoc_dir.as_deref(),
+        DumpDraft::Packages { .. } => None,
     }
 }
 
@@ -1803,7 +2032,26 @@ fn dump_wua_path(config: &PlatformDraft) -> Option<&Path> {
     match &config.dump {
         DumpDraft::Unpacked { .. } => None,
         DumpDraft::ZArchive { host_path, .. } => Some(host_path),
+        DumpDraft::Packages { .. } => None,
     }
+}
+
+fn package_list_warning(
+    paths: &[PathBuf],
+    id: impl Into<ElementId>,
+    localizer: &Localizer,
+    color: Hsla,
+) -> Option<PathWarning> {
+    paths
+        .iter()
+        .any(|path| path.as_os_str().is_empty() || !path.exists())
+        .then(|| {
+            PathWarning {
+                id: id.into(),
+                text: localizer.get("Settings_Path_NotFound"),
+                color,
+            }
+        })
 }
 
 /// The labels of the required dump paths that are missing or invalid.
@@ -1812,7 +2060,9 @@ fn dump_problems(
     platform: Platform,
     base: &SharedString,
     update: &SharedString,
+    dlc_label: &SharedString,
     wua: &SharedString,
+    keys: &SharedString,
 ) -> Vec<SharedString> {
     let mut missing = Vec::new();
     match &config.dump {
@@ -1833,8 +2083,34 @@ fn dump_problems(
                 missing.push(wua.clone());
             }
         }
+        DumpDraft::Packages {
+            base: package_base,
+            updates,
+            dlc,
+            keys: package_keys,
+        } => {
+            if !path_ok(Some(package_base)) {
+                missing.push(base.clone());
+            }
+            if !path_ok(Some(package_keys)) {
+                missing.push(keys.clone());
+            }
+            if updates.iter().any(|path| !path.exists()) {
+                missing.push(update.clone());
+            }
+            if dlc.iter().any(|path| !path.exists()) {
+                missing.push(dlc_label.clone());
+            }
+        }
     }
     missing
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum DumpType {
+    Unpacked,
+    ZArchive,
+    Packages,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -1842,14 +2118,17 @@ pub(crate) enum PickerTarget {
     Storage,
     DumpContent(Platform),
     DumpUpdate(Platform),
+    DumpUpdates(Platform),
     DumpDlc(Platform),
+    DumpDlcs(Platform),
     DumpWua(Platform),
+    DumpKeys(Platform),
     DeployOutput(Platform),
     Emulator(Platform),
 }
 
 impl PickerTarget {
-    pub(crate) const ALL: [Self; 13] = [
+    pub(crate) const ALL: [Self; 16] = [
         Self::Storage,
         Self::DumpContent(Platform::WiiU),
         Self::DumpUpdate(Platform::WiiU),
@@ -1859,8 +2138,11 @@ impl PickerTarget {
         Self::Emulator(Platform::WiiU),
         Self::DumpContent(Platform::Switch),
         Self::DumpUpdate(Platform::Switch),
+        Self::DumpUpdates(Platform::Switch),
         Self::DumpDlc(Platform::Switch),
+        Self::DumpDlcs(Platform::Switch),
         Self::DumpWua(Platform::Switch),
+        Self::DumpKeys(Platform::Switch),
         Self::DeployOutput(Platform::Switch),
         Self::Emulator(Platform::Switch),
     ];
@@ -1885,6 +2167,23 @@ pub(crate) fn draft_from_settings(session: &Session) -> SettingsDraft {
     }
 }
 
+fn split_package_paths(value: &str) -> Vec<PathBuf> {
+    value
+        .split(';')
+        .map(str::trim)
+        .filter(|path| !path.is_empty())
+        .map(PathBuf::from)
+        .collect()
+}
+
+fn join_package_paths(paths: &[PathBuf]) -> String {
+    paths
+        .iter()
+        .map(|path| path.display().to_string())
+        .collect::<Vec<_>>()
+        .join("; ")
+}
+
 pub(crate) fn set_draft_path(draft: &mut SettingsDraft, target: PickerTarget, value: String) {
     let value = value.trim().to_string();
     match target {
@@ -1901,6 +2200,7 @@ pub(crate) fn set_draft_path(draft: &mut SettingsDraft, target: PickerTarget, va
                     *content_dir = (!value.is_empty()).then(|| PathBuf::from(&value));
                 }
                 DumpDraft::ZArchive { content_dir, .. } => *content_dir = PathBuf::from(value),
+                DumpDraft::Packages { base, .. } => *base = PathBuf::from(value),
             }
         }
         PickerTarget::DumpUpdate(platform) => {
@@ -1915,6 +2215,14 @@ pub(crate) fn set_draft_path(draft: &mut SettingsDraft, target: PickerTarget, va
                     *update_dir = (!value.is_empty()).then(|| PathBuf::from(&value));
                 }
                 DumpDraft::ZArchive { update_dir, .. } => *update_dir = PathBuf::from(value),
+                DumpDraft::Packages { .. } => {}
+            }
+        }
+        PickerTarget::DumpUpdates(platform) => {
+            if let DumpDraft::Packages { updates, .. } =
+                &mut draft.platform_draft_mut(platform).dump
+            {
+                *updates = split_package_paths(&value);
             }
         }
         PickerTarget::DumpDlc(platform) => {
@@ -1929,6 +2237,12 @@ pub(crate) fn set_draft_path(draft: &mut SettingsDraft, target: PickerTarget, va
                 DumpDraft::ZArchive { aoc_dir, .. } => {
                     *aoc_dir = (!value.is_empty()).then(|| PathBuf::from(value));
                 }
+                DumpDraft::Packages { .. } => {}
+            }
+        }
+        PickerTarget::DumpDlcs(platform) => {
+            if let DumpDraft::Packages { dlc, .. } = &mut draft.platform_draft_mut(platform).dump {
+                *dlc = split_package_paths(&value);
             }
         }
         PickerTarget::DumpWua(platform) => {
@@ -1936,6 +2250,12 @@ pub(crate) fn set_draft_path(draft: &mut SettingsDraft, target: PickerTarget, va
             match &mut config.dump {
                 DumpDraft::Unpacked { .. } => {}
                 DumpDraft::ZArchive { host_path, .. } => *host_path = PathBuf::from(value),
+                DumpDraft::Packages { .. } => {}
+            }
+        }
+        PickerTarget::DumpKeys(platform) => {
+            if let DumpDraft::Packages { keys, .. } = &mut draft.platform_draft_mut(platform).dump {
+                *keys = PathBuf::from(value);
             }
         }
         PickerTarget::DeployOutput(platform) => {
@@ -1960,6 +2280,7 @@ pub(crate) fn path_text(draft: &SettingsDraft, target: PickerTarget) -> String {
                     optional_path_text(content_dir.as_deref())
                 }
                 DumpDraft::ZArchive { content_dir, .. } => content_dir.display().to_string(),
+                DumpDraft::Packages { base, .. } => base.display().to_string(),
             }
         }
         PickerTarget::DumpUpdate(platform) => {
@@ -1969,6 +2290,16 @@ pub(crate) fn path_text(draft: &SettingsDraft, target: PickerTarget) -> String {
             match &config.dump {
                 DumpDraft::Unpacked { update_dir, .. } => optional_path_text(update_dir.as_deref()),
                 DumpDraft::ZArchive { update_dir, .. } => update_dir.display().to_string(),
+                DumpDraft::Packages { .. } => String::new(),
+            }
+        }
+        PickerTarget::DumpUpdates(platform) => {
+            let Some(config) = platform_draft_ref(draft, platform) else {
+                return String::new();
+            };
+            match &config.dump {
+                DumpDraft::Packages { updates, .. } => join_package_paths(updates),
+                _ => String::new(),
             }
         }
         PickerTarget::DumpDlc(platform) => {
@@ -1978,6 +2309,16 @@ pub(crate) fn path_text(draft: &SettingsDraft, target: PickerTarget) -> String {
             match &config.dump {
                 DumpDraft::Unpacked { aoc_dir, .. } => optional_path_text(aoc_dir.as_deref()),
                 DumpDraft::ZArchive { aoc_dir, .. } => optional_path_text(aoc_dir.as_deref()),
+                DumpDraft::Packages { .. } => String::new(),
+            }
+        }
+        PickerTarget::DumpDlcs(platform) => {
+            let Some(config) = platform_draft_ref(draft, platform) else {
+                return String::new();
+            };
+            match &config.dump {
+                DumpDraft::Packages { dlc, .. } => join_package_paths(dlc),
+                _ => String::new(),
             }
         }
         PickerTarget::DumpWua(platform) => {
@@ -1987,6 +2328,16 @@ pub(crate) fn path_text(draft: &SettingsDraft, target: PickerTarget) -> String {
             match &config.dump {
                 DumpDraft::Unpacked { .. } => String::new(),
                 DumpDraft::ZArchive { host_path, .. } => host_path.display().to_string(),
+                DumpDraft::Packages { .. } => String::new(),
+            }
+        }
+        PickerTarget::DumpKeys(platform) => {
+            let Some(config) = platform_draft_ref(draft, platform) else {
+                return String::new();
+            };
+            match &config.dump {
+                DumpDraft::Packages { keys, .. } => keys.display().to_string(),
+                _ => String::new(),
             }
         }
         PickerTarget::DeployOutput(platform) => {

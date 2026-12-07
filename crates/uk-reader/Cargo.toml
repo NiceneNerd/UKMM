@@ -10,6 +10,7 @@ dashmap = { workspace = true, features = ["serde"] }
 #fs-err = { workspace = true }
 include-flate = { workspace = true }
 join_str = { workspace = true }
+libhac = { workspace = true }
 log = { workspace = true }
 minicbor-ser = { workspace = true }
 #parking_lot = { workspace = true, features = ["serde"] }
@@ -28,3 +29,4 @@ zarchive = "0.2.0"
 
 [dev-dependencies]
 tempfile = "3.3"
+uk-testkit = { path = "../uk-testkit" }

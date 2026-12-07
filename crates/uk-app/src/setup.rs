@@ -35,6 +35,7 @@ pub enum SetupField {
     Update,
     Dlc,
     Wua,
+    Keys,
     Language,
     Storage,
     DeployOutput,
@@ -109,6 +110,7 @@ impl SetupReport {
                     | SetupField::Update
                     | SetupField::Dlc
                     | SetupField::Wua
+                    | SetupField::Keys
                     | SetupField::Language
             )
         })
@@ -328,6 +330,29 @@ fn inspect_dump(platform: Platform, config: &PlatformDraft, report: &mut SetupRe
             }
             require_path(Some(host_path), SetupField::Wua, report);
         }
+        DumpDraft::Packages {
+            base,
+            updates,
+            dlc,
+            keys,
+        } => {
+            if platform != Platform::Switch {
+                report.issues.push(SetupIssue::new(
+                    SetupField::Base,
+                    SetupIssueKind::Unsupported,
+                    Some(base),
+                ));
+                return;
+            }
+            require_path(Some(base), SetupField::Base, report);
+            require_path(Some(keys), SetupField::Keys, report);
+            for update in updates {
+                require_path(Some(update), SetupField::Update, report);
+            }
+            for package in dlc {
+                require_path(Some(package), SetupField::Dlc, report);
+            }
+        }
     }
     if report.has_game_issues() {
         return;
@@ -338,7 +363,7 @@ fn inspect_dump(platform: Platform, config: &PlatformDraft, report: &mut SetupRe
         Err(error) => {
             let field = match config.dump {
                 DumpDraft::ZArchive { .. } => SetupField::Wua,
-                DumpDraft::Unpacked { .. } => SetupField::Base,
+                DumpDraft::Unpacked { .. } | DumpDraft::Packages { .. } => SetupField::Base,
             };
             report.issues.push(
                 SetupIssue::new(
@@ -417,6 +442,28 @@ fn inspect_dump(platform: Platform, config: &PlatformDraft, report: &mut SetupRe
                     reader.source().get_aoc_file_data(Path::new(AOC_TEST)),
                     SetupField::Dlc,
                     host_path,
+                    report,
+                );
+            }
+        }
+        DumpDraft::Packages { base, dlc, .. } => {
+            read_resource(
+                reader.source().get_base_file_data(Path::new(CONTENT_TEST)),
+                SetupField::Base,
+                base,
+                report,
+            );
+            read_resource(
+                reader.source().get_base_file_data(Path::new(UPDATE_TEST)),
+                SetupField::Update,
+                base,
+                report,
+            );
+            if !dlc.is_empty() {
+                read_resource(
+                    reader.source().get_aoc_file_data(Path::new(AOC_TEST)),
+                    SetupField::Dlc,
+                    base,
                     report,
                 );
             }
@@ -510,7 +557,7 @@ fn inspect_path_overlaps(draft: &SettingsDraft, config: &PlatformDraft, report: 
                 .filter(|path| !path.as_os_str().is_empty())
                 .collect()
         }
-        DumpDraft::ZArchive { .. } => Vec::new(),
+        DumpDraft::ZArchive { .. } | DumpDraft::Packages { .. } => Vec::new(),
     };
     for dump in dump_paths {
         let dump = normalized_path(dump);
@@ -698,6 +745,33 @@ mod tests {
                 }
             }),
         }
+    }
+
+    #[test]
+    fn a_package_dump_is_ready_and_checks_keys() {
+        let dir = tempfile::tempdir().unwrap();
+        let fixture = uk_testkit::switch::switch_packages(dir.path());
+        let mut draft = draft(dir.path(), Platform::Switch, false);
+        draft.switch.as_mut().unwrap().dump = DumpDraft::Packages {
+            base:    fixture.base_xci.clone(),
+            updates: vec![fixture.update_nsp.clone()],
+            dlc:     vec![fixture.dlc_nsp.clone()],
+            keys:    fixture.keys.clone(),
+        };
+        let report = inspect_setup(&draft);
+        assert!(report.is_ready(), "{report:?}");
+        assert!(report.languages.contains(&Language::USen));
+
+        if let DumpDraft::Packages { keys, .. } = &mut draft.switch.as_mut().unwrap().dump {
+            *keys = dir.path().join("missing.keys");
+        }
+        let report = inspect_setup(&draft);
+        assert!(
+            report
+                .issues_for(SetupField::Keys)
+                .any(|issue| issue.kind == SetupIssueKind::NotFound),
+            "{report:?}"
+        );
     }
 
     #[test]

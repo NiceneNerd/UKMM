@@ -5,6 +5,10 @@ version.workspace = true
 publish = false
 
 [dependencies]
+hex = "0.4"
+libhac = { workspace = true }
+roead = { workspace = true }
+sha2 = "0.10"
 uk-content = { path = "../uk-content" }
 uk-mod = { path = "../uk-mod" }
 uk-reader = { path = "../uk-reader" }

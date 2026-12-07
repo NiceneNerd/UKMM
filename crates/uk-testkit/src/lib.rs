@@ -8,6 +8,8 @@ use uk_content::prelude::Endian;
 use uk_mod::{Manifest, Meta, ModPlatform, OptionGroup, pack::ModPacker};
 use uk_reader::ResourceReader;
 
+pub mod switch;
+
 pub struct FakeDump {
     content: PathBuf,
     update:  Option<PathBuf>,

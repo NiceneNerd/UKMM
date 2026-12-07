@@ -32,6 +32,12 @@ pub enum DumpDraft {
         aoc_dir:     Option<PathBuf>,
         host_path:   PathBuf,
     },
+    Packages {
+        base:    PathBuf,
+        updates: Vec<PathBuf>,
+        dlc:     Vec<PathBuf>,
+        keys:    PathBuf,
+    },
 }
 
 impl DumpDraft {
@@ -39,6 +45,7 @@ impl DumpDraft {
         match self {
             DumpDraft::Unpacked { host_path, .. } => host_path.as_path(),
             DumpDraft::ZArchive { host_path, .. } => host_path.as_path(),
+            DumpDraft::Packages { base, .. } => base.as_path(),
         }
     }
 
@@ -64,6 +71,17 @@ impl DumpDraft {
                         .unwrap_or(true)
             }
             DumpDraft::ZArchive { host_path, .. } => host_path.as_os_str().is_empty(),
+            DumpDraft::Packages {
+                base,
+                updates,
+                dlc,
+                keys,
+            } => {
+                base.as_os_str().is_empty()
+                    && updates.is_empty()
+                    && dlc.is_empty()
+                    && keys.as_os_str().is_empty()
+            }
         }
     }
 }
@@ -130,6 +148,20 @@ fn dump_eq(a: &DumpDraft, b: &DumpDraft) -> bool {
         (DumpDraft::ZArchive { host_path: h1, .. }, DumpDraft::ZArchive { host_path: h2, .. }) => {
             h1 == h2
         }
+        (
+            DumpDraft::Packages {
+                base: b1,
+                updates: u1,
+                dlc: d1,
+                keys: k1,
+            },
+            DumpDraft::Packages {
+                base: b2,
+                updates: u2,
+                dlc: d2,
+                keys: k2,
+            },
+        ) => b1 == b2 && u1 == u2 && d1 == d2 && k1 == k2,
         _ => false,
     }
 }
@@ -182,6 +214,17 @@ impl PlatformDraft {
             }
             DumpDraft::ZArchive { host_path, .. } => {
                 Arc::new(ResourceReader::from_zarchive(host_path)?)
+            }
+            DumpDraft::Packages {
+                base,
+                updates,
+                dlc,
+                keys,
+            } => {
+                if platform != Platform::Switch {
+                    anyhow::bail!("NSP/XCI packages are only supported in Switch mode");
+                }
+                Arc::new(ResourceReader::from_packages(base, updates, dlc, keys)?)
             }
         };
         Ok(PlatformSettings {
@@ -388,6 +431,41 @@ mod tests {
         )
         .unwrap();
         content
+    }
+
+    #[test]
+    fn package_settings_round_trip_and_validate() {
+        let dir = tempfile::tempdir().unwrap();
+        let fixture = uk_testkit::switch::switch_packages(dir.path());
+        let draft = PlatformDraft {
+            dump: DumpDraft::Packages {
+                base:    fixture.base_nsp.clone(),
+                updates: vec![fixture.update_nsp.clone()],
+                dlc:     vec![fixture.dlc_nsp.clone()],
+                keys:    fixture.keys.clone(),
+            },
+            ..Default::default()
+        };
+        let platform = draft.clone().validate(Platform::Switch).unwrap();
+        let decoded = DumpDraft::try_from(platform.dump.as_ref()).unwrap();
+        assert_eq!(decoded, draft.dump);
+
+        let mut settings = test_settings(&dir);
+        settings.current_mode = Platform::Switch;
+        settings.switch_config = Some(platform);
+        settings.save().unwrap();
+        let loaded = Settings::read(settings.file_path()).unwrap();
+        let decoded = DumpDraft::try_from(
+            loaded
+                .switch_config
+                .as_ref()
+                .expect("saved Switch config")
+                .dump
+                .as_ref(),
+        )
+        .unwrap();
+        assert_eq!(decoded, draft.dump);
+        assert!(draft.validate(Platform::WiiU).is_err());
     }
 
     #[test]

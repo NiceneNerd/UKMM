@@ -5,8 +5,10 @@ use uk_content::prelude::Endian;
 use uk_manager::{
     core::Manager,
     mods::LookupMod,
-    settings::{DeployConfig, DeployLayout, DeployMethod, PlatformSettings},
+    settings::{DeployConfig, DeployLayout, DeployMethod, Platform, PlatformSettings},
 };
+use uk_mod::{Meta, ModPlatform, pack::ModPacker};
+use uk_reader::ResourceReader;
 use uk_testkit::{DumpBuilder, FakeDump, ModBuilder};
 
 const BASE_ACTOR_INFO: &[u8] =
@@ -164,6 +166,66 @@ fn session_install_reorder_apply_deploy() {
         "a full remerge must stage the disabled mod's deployed file for deletion"
     );
     assert!(out.join("content/Model/Test.bfres").exists());
+}
+
+#[test]
+fn package_dump_install_apply_deploy() {
+    let dir = tempfile::tempdir().unwrap();
+    let fixture = uk_testkit::switch::switch_packages(dir.path());
+    let dump = Arc::new(
+        ResourceReader::from_packages(
+            &fixture.base_xci,
+            vec![fixture.update_nsp.clone()],
+            vec![fixture.dlc_nsp.clone()],
+            &fixture.keys,
+        )
+        .unwrap(),
+    );
+    let out = dir.path().join("deploy");
+    std::fs::create_dir_all(dir.path().join("config")).unwrap();
+    let settings =
+        uk_manager::settings::Settings::load_from(&dir.path().join("config").join("settings.yml"));
+    {
+        let mut settings = settings.write();
+        settings.current_mode = Platform::Switch;
+        settings.switch_config = Some(PlatformSettings {
+            language: uk_content::constants::Language::USen,
+            profile: "Default".into(),
+            dump: dump.clone(),
+            deploy_config: Some(DeployConfig {
+                output: out.clone(),
+                method: DeployMethod::Copy,
+                auto: false,
+                cemu_rules: false,
+                executable: None,
+                layout: DeployLayout::WithoutName,
+            }),
+        });
+        settings.save().unwrap();
+    }
+    let core = Manager::init_with(settings).unwrap();
+
+    let source = dir.path().join("mod");
+    let actor_info = source.join("01007EF00011E000/romfs/Actor/Info/ActorInfo.product.sbyml");
+    std::fs::create_dir_all(actor_info.parent().unwrap()).unwrap();
+    std::fs::write(&actor_info, MOD_ACTOR_INFO).unwrap();
+    let mut meta = Meta::blank(ModPlatform::Specific(Endian::Little));
+    meta.name = "Package E2E Mod".into();
+    let mod_path = ModPacker::new(&source, dir.path().join("mod.zip"), Some(meta), vec![dump])
+        .unwrap()
+        .pack()
+        .unwrap();
+
+    core.with_mod_manager(|mods| {
+        let id = mods.add(&mod_path, None).unwrap();
+        mods.set_enabled(id.as_map_id(), true, None).unwrap();
+    });
+    uk_app::apply_changes(&core, vec![], None).unwrap();
+    core.with_deploy_manager(|deploy| deploy.deploy()).unwrap();
+    assert_eq!(
+        read_byml(&out.join("01007EF00011E000/romfs/Actor/Info/ActorInfo.product.sbyml")),
+        read_byml(&actor_info)
+    );
 }
 
 fn run_job(
