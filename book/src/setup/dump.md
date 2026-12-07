@@ -8,11 +8,9 @@ UKMM supports only the latest version of BOTW (1.5.0 on Wii U or 1.6.0 on Switch
 
 - Unpacked MLC ![Wii U](../images/u.png) or RomFS ![Switch](../images/nx.png) dump
 - ![Wii U](../images/u.png) WUA (aka [ZArchive](https://github.com/Exzap/ZArchive), Cemu-specific)
+- Plain NSP or XCI ![Switch](../images/nx.png) packages, with a `prod.keys` file dumped from your Switch
 
-NSP and XCI support for Switch are possible eventual goals, but in the meantime if your dump is in one of those formats,
-you should unpack them. Yuzu and Ryujinx both have options to unpack the RomFS. If you don't use either of those, check
-GBAtemp, as the tooling for ROM format manipulation has changed too many times over the years to recommend a specific
-option.
+For a packaged Switch dump, select the base package, the v1.6.0 update NSP (unless the base is already updated), any DLC NSPs, and `prod.keys` in the dump settings. You do not need to extract the packages first. NSZ, XCZ, and split XCI files are not supported.
 
 ## Dumping Guides
 

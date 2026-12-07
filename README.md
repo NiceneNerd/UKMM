@@ -37,8 +37,10 @@ inspiration in some ways from the famous [Mod Organizer
 Unlike BCML, setup is pretty much just download and install (or unpack).
 Release archives include `ukmm` and `ukmm-legacy`. The primary `ukmm`
 executable uses GPUI and requires a working Vulkan driver on Linux; use
-`ukmm-legacy`, the EGUI/OpenGL fallback, when Vulkan is unavailable. For more
-details consult [the Book](https://nicenenerd.github.io/UKMM/).
+`ukmm-legacy`, the EGUI/OpenGL fallback, when Vulkan is unavailable. Switch
+dumps can be unpacked RomFS folders or plain NSP/XCI packages with `prod.keys`;
+package updates and DLC are read directly without extraction. For more details
+consult [the Book](https://nicenenerd.github.io/UKMM/).
 
 ## Building from Source
 
@@ -73,6 +75,9 @@ Contributions are always welcome. Some notes about the process:
   `cargo test -p uk-content -p uk-reader -p uk-mod -p uk-manager -p uk-app`.
   An optional real-dump test can be run with
   `UKMM_TEST_DUMP=/path/to/dump cargo test -p uk-app --test real_dump -- --ignored`.
+  The optional Switch package test uses `UKMM_TEST_SWITCH_BASE`,
+  `UKMM_TEST_SWITCH_UPDATE`, and `UKMM_TEST_SWITCH_KEYS` with
+  `cargo test -p uk-reader reads_a_real_base_xci_and_update_nsp -- --ignored`.
 - As this codebase grew is complicated ways over a period of a few years now,
   some parts might not be entirely consistent in conventions or could use
   refactoring. If you work on any part of the code that could use improvement in

@@ -18,6 +18,11 @@ Changes from the GUI refactor branch `gui2` (not yet released):
 
 **Added**
 
+- Switch dumps can now be read directly from plain NSP/XCI packages. Select a
+  base package, update and DLC NSPs, and `prod.keys` in either frontend. UKMM
+  applies the highest valid update with its BKTR/AES-CTR-EX patch data and reads
+  DLC without extracting the packages. NSZ, XCZ, and split XCI files are not
+  supported.
 - Zoom setting (UI scale), for making the program bigger or smaller: zoom in
   up to 2x, or out to 0.1x. It is applied on top of your monitor's scale
   settings and stored in the per-frontend UI state (`ui-egui.json`), not in

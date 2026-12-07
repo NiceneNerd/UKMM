@@ -44,9 +44,24 @@ There are three folders to specify for an unpacked game dump.
 
 ## Switch
 
-At present only unpacked RomFS dumps are supported, but in the future NSP or XCI
-support may be added. In the meantime, if you have an NSP or XCI, dump its RomFS
-using Yuzu, Ryujinx, or another tool.
+Switch supports unpacked RomFS dumps and plain NSP/XCI packages.
+
+### NSP/XCI Packages
+
+Choose **NSP/XCI** as the dump type, then set:
+
+- **Base NSP/XCI**: The base BOTW package. If it is not already updated, also
+  supply the v1.6.0 update.
+- **Update NSP(s)**: The BOTW v1.6.0 update package. If you supply more than
+  one update, UKMM uses the highest valid version. You can select multiple
+  files or separate paths with semicolons.
+- **DLC NSP(s)**: Optional BOTW DLC packages. You can select multiple files or
+  separate paths with semicolons.
+- **prod.keys Path**: A `prod.keys` file dumped from your Switch. UKMM stores
+  only its path and never copies or logs its contents.
+
+UKMM applies the update directly; do not extract the packages first. NSZ, XCZ,
+and split XCI files are not supported.
 
 ### Unpacked Dump
 
