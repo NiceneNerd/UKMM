@@ -1,5 +1,6 @@
 use std::{path::Path, sync::Arc};
 
+use fs_err as fs;
 use roead::{byml::Byml, yaz0::decompress_if};
 use uk_content::prelude::Endian;
 use uk_manager::{
@@ -17,7 +18,7 @@ const MOD_ACTOR_INFO: &[u8] =
     include_bytes!("../../uk-content/test/Actor/ActorInfo.product.mod.sbyml");
 
 fn manager(dir: &Path, dump: &FakeDump, out: &Path) -> Manager {
-    std::fs::create_dir_all(dir.join("config")).unwrap();
+    fs::create_dir_all(dir.join("config")).expect("create temporary config directory");
     let settings =
         uk_manager::settings::Settings::load_from(&dir.join("config").join("settings.yml"));
     {
@@ -35,20 +36,19 @@ fn manager(dir: &Path, dump: &FakeDump, out: &Path) -> Manager {
                 layout: DeployLayout::WithoutName,
             }),
         });
-        settings.save().unwrap();
+        settings.save().expect("save Wii U fixture settings");
     }
-    Manager::init_with(settings).unwrap()
+    Manager::init_with(settings).expect("initialize manager with Wii U fixture settings")
 }
 
 fn read_byml(path: &Path) -> Byml {
-    let data = std::fs::read(path)
-        .unwrap_or_else(|error| panic!("failed to read {}: {error}", path.display()));
-    Byml::from_binary(decompress_if(&data)).unwrap()
+    let data = fs::read(path).expect("read ActorInfo BYML file");
+    Byml::from_binary(decompress_if(&data)).expect("parse ActorInfo BYML")
 }
 
 #[test]
 fn install_reorder_apply_deploy() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = tempfile::tempdir().expect("create temporary Wii U test directory");
     let dump = DumpBuilder::new(dir.path().join("dump"), Endian::Big).build();
     let out = dir.path().join("deploy");
     let core = manager(dir.path(), &dump, &out);
@@ -60,42 +60,47 @@ fn install_reorder_apply_deploy() {
         .pack(dir.path().join("b.zip"), &dump);
 
     core.with_mod_manager(|mods| {
-        let a = mods.add(&mod_a, None).unwrap();
-        let b = mods.add(&mod_b, None).unwrap();
-        mods.set_enabled(a.as_map_id(), true, None).unwrap();
-        mods.set_enabled(b.as_map_id(), true, None).unwrap();
+        let a = mods.add(&mod_a, None).expect("install mod A");
+        let b = mods.add(&mod_b, None).expect("install mod B");
+        mods.set_enabled(a.as_map_id(), true, None)
+            .expect("enable mod A");
+        mods.set_enabled(b.as_map_id(), true, None)
+            .expect("enable mod B");
         let mut order = mods.all_mods().collect::<Vec<_>>();
         uk_app::move_selected(&mut order, std::slice::from_ref(&b), 0);
         mods.set_order(order.iter().map(|mod_| mod_.hash()).collect());
-        mods.save().unwrap();
+        mods.save().expect("save reordered mods");
     });
 
-    uk_app::apply_changes(&core, vec![], None).unwrap();
-    core.with_deploy_manager(|deploy| deploy.deploy()).unwrap();
+    uk_app::apply_changes(&core, vec![], None).expect("apply reordered mods");
+    core.with_deploy_manager(|deploy| deploy.deploy())
+        .expect("deploy reordered mods");
     let output = out.join("content/Model/Test.bfres");
-    assert_eq!(std::fs::read(&output).unwrap(), b"from A");
+    assert_eq!(fs::read(&output).expect("read deployed model"), b"from A");
 
     core.with_mod_manager(|mods| {
         let a = mods
             .all_mods()
             .find(|mod_| mod_.meta.name == "Manager E2E Mod A")
-            .unwrap();
-        mods.set_enabled(a.as_map_id(), false, None).unwrap();
+            .expect("find installed mod A");
+        mods.set_enabled(a.as_map_id(), false, None)
+            .expect("disable mod A");
     });
-    uk_app::apply_changes(&core, vec![], None).unwrap();
-    core.with_deploy_manager(|deploy| deploy.deploy()).unwrap();
-    assert_eq!(std::fs::read(output).unwrap(), b"from B");
+    uk_app::apply_changes(&core, vec![], None).expect("apply changes after disabling mod A");
+    core.with_deploy_manager(|deploy| deploy.deploy())
+        .expect("deploy after disabling mod A");
+    assert_eq!(fs::read(output).expect("read redeployed model"), b"from B");
 }
 
 #[test]
 fn session_install_reorder_apply_deploy() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = tempfile::tempdir().expect("create temporary session test directory");
     let dump = DumpBuilder::new(dir.path().join("dump"), Endian::Big)
         .with_base_file("Actor/Info/ActorInfo.product.sbyml", BASE_ACTOR_INFO)
         .build();
     let out = dir.path().join("deploy");
     let core = Arc::new(manager(dir.path(), &dump, &out));
-    let session = uk_app::Session::open(core.clone()).unwrap();
+    let session = uk_app::Session::open(core.clone()).expect("open the test app session");
     let rx = session.subscribe();
 
     let mod_a = ModBuilder::new(dir.path().join("a"), "Session E2E Mod A", Endian::Big)
@@ -136,8 +141,9 @@ fn session_install_reorder_apply_deploy() {
         index: 0,
     });
     let profile_path = core.settings().profile_dir().join("profile.yml");
+    let profile_yaml = fs::read_to_string(profile_path).expect("read the saved test profile");
     let profile: uk_manager::mods::Profile =
-        uk_util::yaml::from_str(&std::fs::read_to_string(profile_path).unwrap()).unwrap();
+        uk_util::yaml::from_str(&profile_yaml).expect("parse the saved test profile");
     assert_eq!(profile.load_order().clone(), vec![ids[1].0, ids[0].0]);
 
     run_job(&session, &rx, uk_app::Command::Apply);
@@ -151,7 +157,7 @@ fn session_install_reorder_apply_deploy() {
         )
     );
     assert_eq!(
-        std::fs::read(out.join("content/Model/Test.bfres")).unwrap(),
+        fs::read(out.join("content/Model/Test.bfres")).expect("read deployed model"),
         b"from A"
     );
 
@@ -170,7 +176,7 @@ fn session_install_reorder_apply_deploy() {
 
 #[test]
 fn package_dump_install_apply_deploy() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = tempfile::tempdir().expect("create temporary Switch test directory");
     let fixture = uk_testkit::switch::switch_packages(dir.path());
     let dump = Arc::new(
         ResourceReader::from_packages(
@@ -179,10 +185,10 @@ fn package_dump_install_apply_deploy() {
             vec![fixture.dlc_nsp.clone()],
             &fixture.keys,
         )
-        .unwrap(),
+        .expect("open the fixture Switch packages"),
     );
     let out = dir.path().join("deploy");
-    std::fs::create_dir_all(dir.path().join("config")).unwrap();
+    fs::create_dir_all(dir.path().join("config")).expect("create temporary config directory");
     let settings =
         uk_manager::settings::Settings::load_from(&dir.path().join("config").join("settings.yml"));
     {
@@ -201,27 +207,33 @@ fn package_dump_install_apply_deploy() {
                 layout: DeployLayout::WithoutName,
             }),
         });
-        settings.save().unwrap();
+        settings.save().expect("save Switch fixture settings");
     }
-    let core = Manager::init_with(settings).unwrap();
+    let core =
+        Manager::init_with(settings).expect("initialize manager with Switch fixture settings");
 
     let source = dir.path().join("mod");
-    let actor_info = source.join("01007EF00011E000/romfs/Actor/Info/ActorInfo.product.sbyml");
-    std::fs::create_dir_all(actor_info.parent().unwrap()).unwrap();
-    std::fs::write(&actor_info, MOD_ACTOR_INFO).unwrap();
+    let actor_info_dir = source.join("01007EF00011E000/romfs/Actor/Info");
+    fs::create_dir_all(&actor_info_dir).expect("create Switch mod ActorInfo directory");
+    let actor_info = actor_info_dir.join("ActorInfo.product.sbyml");
+    fs::write(&actor_info, MOD_ACTOR_INFO).expect("write fixture ActorInfo file");
     let mut meta = Meta::blank(ModPlatform::Specific(Endian::Little));
     meta.name = "Package E2E Mod".into();
     let mod_path = ModPacker::new(&source, dir.path().join("mod.zip"), Some(meta), vec![dump])
-        .unwrap()
+        .expect("initialize Switch mod packer")
         .pack()
-        .unwrap();
+        .expect("pack Switch fixture mod");
 
     core.with_mod_manager(|mods| {
-        let id = mods.add(&mod_path, None).unwrap();
-        mods.set_enabled(id.as_map_id(), true, None).unwrap();
+        let id = mods
+            .add(&mod_path, None)
+            .expect("install Switch fixture mod");
+        mods.set_enabled(id.as_map_id(), true, None)
+            .expect("enable Switch fixture mod");
     });
-    uk_app::apply_changes(&core, vec![], None).unwrap();
-    core.with_deploy_manager(|deploy| deploy.deploy()).unwrap();
+    uk_app::apply_changes(&core, vec![], None).expect("apply Switch fixture mod");
+    core.with_deploy_manager(|deploy| deploy.deploy())
+        .expect("deploy Switch fixture mod");
     assert_eq!(
         read_byml(&out.join("01007EF00011E000/romfs/Actor/Info/ActorInfo.product.sbyml")),
         read_byml(&actor_info)

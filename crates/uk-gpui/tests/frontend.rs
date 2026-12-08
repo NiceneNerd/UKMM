@@ -1412,8 +1412,14 @@ fn the_settings_panel_changes_the_theme(cx: &mut TestAppContext) {
             Some("Sheikah Slate"),
             "the trigger shows the theme that was picked"
         );
+        window.click("settings-theme-trigger", cx);
+        window.click(("settings-theme-option", 2usize), cx);
     })
-    .expect("render the selected theme");
+    .expect("select the System theme");
+    assert!(matches!(
+        changes.borrow().last(),
+        Some(SettingsUiEvent::Theme(theme::Kind::System))
+    ));
 }
 
 #[gpui_kit::test]
@@ -5229,6 +5235,52 @@ fn the_settings_window_opens_from_the_toolbar_and_the_window_menu(cx: &mut TestA
         .expect("the Settings window is still open");
     assert_eq!(handle.window_id(), handle2.window_id());
     assert!(cx.read(|cx| app.read_with(cx, |app, cx| app.settings_window_open(cx))));
+}
+
+#[gpui_kit::test]
+fn the_workbench_keeps_the_theme_selected_in_settings(cx: &mut TestAppContext) {
+    cx.update(gpui_kit::init);
+    let (dir, session) = temp_session();
+    let (_tx, ipc) = unbounded();
+    let state_path = dir.path().join("ui-gpui.json");
+    let workbench_state = state_path.clone();
+    let (workbench, app) = open_window(cx, Some(size(px(800.), px(600.))), move |window, cx| {
+        shell::open(
+            Bridge::from_session(session, ipc),
+            workbench_state,
+            window,
+            cx,
+        )
+    });
+
+    cx.update_window(workbench.into(), |_, window, cx| {
+        window.render_frame(cx);
+        dismiss_startup_intro(window, cx);
+        window.click("toolbar-settings", cx);
+    })
+    .expect("open the Settings window from the workbench");
+    let settings = cx
+        .read(|cx| app.read_with(cx, |app, _| app.settings_window_handle()))
+        .expect("the Settings window opened");
+    cx.update_window(settings, |_, window, cx| {
+        window.render_frame(cx);
+        window.click("settings-theme-trigger", cx);
+        window.click(("settings-theme-option", 1usize), cx);
+    })
+    .expect("select Sheikah Slate in the Settings window");
+    cx.update_window(workbench.into(), |_, window, cx| {
+        assert_eq!(theme::current(cx), theme::Kind::SheikahSlate);
+        window.render_frame(cx);
+        // This saves the workbench's copy of the frontend preferences.
+        window.click("toolbar-log-toggle", cx);
+    })
+    .expect("save the frontend preferences from the workbench");
+    let saved = state::load_from(&state_path);
+    assert!(
+        !saved.show_log,
+        "the workbench must have saved the log toggle"
+    );
+    assert_eq!(saved.theme(), theme::Kind::SheikahSlate);
 }
 
 #[gpui_kit::test]

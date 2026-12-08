@@ -28,6 +28,7 @@ use crate::{
     design,
     localization::{Localizer, file_picker_labels},
     session::{SessionView, dispatch_command, submit_deferred_command},
+    theme,
 };
 
 const ROW_HEIGHT: f32 = 28.;
@@ -350,6 +351,7 @@ impl InstallUi {
 impl Render for InstallUi {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let ui = Theme::global(cx).clone();
+        let accent = theme::accent(cx);
         let entries = self.entries.clone();
         let selected = self.selected.clone();
         let this = cx.entity();
@@ -384,7 +386,7 @@ impl Render for InstallUi {
                             .cursor_pointer()
                             .rounded(ui.radius.half())
                             .when(is_selected, |row| {
-                                row.bg(ui.accent.alpha(0.16)).text_color(ui.accent)
+                                row.bg(accent.alpha(0.16)).text_color(accent)
                             })
                             .when(!is_selected, |row| row.hover(|style| style.bg(ui.muted)))
                             .on_click(move |event: &ClickEvent, window, cx| {
@@ -402,7 +404,7 @@ impl Render for InstallUi {
                                 focus.focus(window, cx);
                             })
                             .child(Icon::from(icon).size(px(15.)).text_color(if is_selected {
-                                ui.accent
+                                accent
                             } else {
                                 ui.muted_foreground
                             }))

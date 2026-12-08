@@ -104,12 +104,12 @@ pub fn extract_mods(core: &Manager, mods: Vec<Mod>, dest: impl AsRef<Path>) -> R
     if errors.is_empty() {
         Ok(())
     } else {
+        let mut details = String::new();
+        for error in errors {
+            writeln!(details, "{error:?}").context("Failed to format extraction errors")?;
+        }
         anyhow::bail!(
-            "One or more mods encountered errors when extracting. Details below:\n{}",
-            errors.into_iter().fold(String::new(), |mut acc, e| {
-                writeln!(acc, "{:?}", e).expect("Failed to write to String");
-                acc
-            })
+            "One or more mods encountered errors when extracting. Details below:\n{details}"
         )
     }
 }
@@ -140,11 +140,12 @@ mod tests {
 
     #[test]
     fn yml_meta_round_trips() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = tempfile::tempdir().expect("create a temporary mod directory");
         let mut meta = Meta::blank(ModPlatform::Universal);
         meta.name = "Round Trip".into();
         let path = dir.path().join("meta.yml");
-        std::fs::write(&path, uk_util::yaml::to_string(&meta).unwrap()).unwrap();
-        assert_eq!(parse_meta(&path).unwrap(), meta);
+        let yaml = uk_util::yaml::to_string(&meta).expect("serialize the mod metadata");
+        std::fs::write(&path, yaml).expect("write the mod metadata");
+        assert_eq!(parse_meta(&path).expect("parse the mod metadata"), meta);
     }
 }

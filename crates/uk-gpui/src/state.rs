@@ -268,6 +268,13 @@ mod tests {
             "the persisted name has to select the theme it names"
         );
 
+        let state = UiState {
+            theme: ThemeKind::System.name().to_string(),
+            ..UiState::default()
+        };
+        save_to(&file, &state).expect("save the System preference");
+        assert_eq!(load_from(&file).theme(), ThemeKind::System);
+
         fs_err::write(&file, r#"{"theme":"Some Other Theme"}"#).expect("write the state");
         assert_eq!(
             load_from(&file).theme(),

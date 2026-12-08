@@ -23,6 +23,7 @@ use crate::{
     design,
     localization::{Localizer, format_message},
     logging::{LOG_BUFFER, LogLine},
+    theme,
 };
 
 /// `YYYY-MM-DD HH:MM:SS` needs 19 mono characters.
@@ -543,7 +544,7 @@ impl Render for LogUi {
                         let Some(line) = lines.get(index).cloned() else {
                             return div().into_any_element();
                         };
-                        let color = level_color(&line, theme);
+                        let color = level_color(&line, cx);
                         render_row(line, index, color, theme.muted_foreground, theme.radius)
                             .into_any_element()
                     })
@@ -579,11 +580,12 @@ fn format_line(line: &LogLine) -> String {
     )
 }
 
-fn level_color(line: &LogLine, theme: &Theme) -> Hsla {
+fn level_color(line: &LogLine, cx: &App) -> Hsla {
+    let theme = Theme::global(cx);
     match LogLevel::from_line(line) {
         Some(LogLevel::Error) => theme.danger,
         Some(LogLevel::Warn) => theme.warning,
-        Some(LogLevel::Info) => theme.accent,
+        Some(LogLevel::Info) => theme::accent(cx),
         Some(LogLevel::Debug) | Some(LogLevel::Trace) | None => theme.muted_foreground,
     }
 }

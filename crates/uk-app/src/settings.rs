@@ -424,18 +424,19 @@ mod tests {
     /// Creates a fake unpacked dump (the reader checks these files exist).
     fn fake_dump(root: &Path) -> PathBuf {
         let content = root.join("content");
-        std::fs::create_dir_all(content.join("Map/MainField/A-1")).unwrap();
+        std::fs::create_dir_all(content.join("Map/MainField/A-1"))
+            .expect("create unpacked dump fixture directory");
         std::fs::write(
             content.join("Map/MainField/A-1/A-1.00_Clustering.sblwp"),
             b"",
         )
-        .unwrap();
+        .expect("write base resource for unpacked dump fixture");
         content
     }
 
     #[test]
     fn package_settings_round_trip_and_validate() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = tempfile::tempdir().expect("create temporary settings fixture directory");
         let fixture = uk_testkit::switch::switch_packages(dir.path());
         let draft = PlatformDraft {
             dump: DumpDraft::Packages {
@@ -446,15 +447,21 @@ mod tests {
             },
             ..Default::default()
         };
-        let platform = draft.clone().validate(Platform::Switch).unwrap();
-        let decoded = DumpDraft::try_from(platform.dump.as_ref()).unwrap();
+        let platform = draft
+            .clone()
+            .validate(Platform::Switch)
+            .expect("validate Switch package draft");
+        let decoded =
+            DumpDraft::try_from(platform.dump.as_ref()).expect("decode validated package dump");
         assert_eq!(decoded, draft.dump);
 
         let mut settings = test_settings(&dir);
         settings.current_mode = Platform::Switch;
         settings.switch_config = Some(platform);
-        settings.save().unwrap();
-        let loaded = Settings::read(settings.file_path()).unwrap();
+        settings
+            .save()
+            .expect("save settings with a Switch package dump");
+        let loaded = Settings::read(settings.file_path()).expect("reload saved Switch settings");
         let decoded = DumpDraft::try_from(
             loaded
                 .switch_config
@@ -463,7 +470,7 @@ mod tests {
                 .dump
                 .as_ref(),
         )
-        .unwrap();
+        .expect("decode saved package dump");
         assert_eq!(decoded, draft.dump);
         assert!(draft.validate(Platform::WiiU).is_err());
     }
@@ -475,7 +482,7 @@ mod tests {
         assert_eq!(dump_endian(Platform::Switch), Endian::Little);
         // And validate() accepts a dump under a "content" folder for Switch
         // (the old substring hack would have picked Big here).
-        let dir = tempfile::tempdir().unwrap();
+        let dir = tempfile::tempdir().expect("create temporary settings fixture directory");
         let content = fake_dump(dir.path());
         let draft = PlatformDraft {
             dump: DumpDraft::Unpacked {
@@ -491,9 +498,10 @@ mod tests {
 
     #[test]
     fn validate_checks_all_platforms_before_applying() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = tempfile::tempdir().expect("create temporary settings fixture directory");
         let old = test_settings(&dir);
-        let mut draft = SettingsDraft::try_from_settings(&old).unwrap();
+        let mut draft =
+            SettingsDraft::try_from_settings(&old).expect("build draft from test settings");
         // Broken Switch config (ZArchive pointing nowhere) + valid scalar edit.
         draft.switch = Some(PlatformDraft {
             dump: DumpDraft::ZArchive {
@@ -511,9 +519,10 @@ mod tests {
 
     #[test]
     fn validate_rejects_missing_base_dir() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = tempfile::tempdir().expect("create temporary settings fixture directory");
         let old = test_settings(&dir);
-        let mut draft = SettingsDraft::try_from_settings(&old).unwrap();
+        let mut draft =
+            SettingsDraft::try_from_settings(&old).expect("build draft from test settings");
         // A dump draft pointing at a nonexistent folder must fail validation.
         draft.wiiu = Some(PlatformDraft {
             dump: DumpDraft::Unpacked {
@@ -529,22 +538,27 @@ mod tests {
 
     #[test]
     fn untouched_default_draft_stays_none() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = tempfile::tempdir().expect("create temporary settings fixture directory");
         let old = test_settings(&dir);
-        let mut draft = SettingsDraft::try_from_settings(&old).unwrap();
+        let mut draft =
+            SettingsDraft::try_from_settings(&old).expect("build draft from test settings");
         // Rendering the platform section materializes a default draft; an
         // untouched one must not be validated into an error (or saved).
         let _ = draft.platform_draft_mut(Platform::WiiU);
-        let validated = draft.clone().validate(&old).unwrap();
+        let validated = draft
+            .clone()
+            .validate(&old)
+            .expect("validate draft with untouched Wii U defaults");
         assert!(validated.wiiu_config.is_none());
         assert!(!draft.differs_from(&old));
     }
 
     #[test]
     fn wipe_needed_only_on_deploy_change() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = tempfile::tempdir().expect("create temporary settings fixture directory");
         let old = test_settings(&dir);
-        let mut draft = SettingsDraft::try_from_settings(&old).unwrap();
+        let mut draft =
+            SettingsDraft::try_from_settings(&old).expect("build draft from test settings");
         assert!(!draft.wipe_needed(&old));
         draft.storage_dir = dir.path().join("elsewhere");
         assert!(
@@ -563,7 +577,7 @@ mod tests {
                 None::<&Path>,
                 Endian::Big,
             )
-            .unwrap(),
+            .expect("open unpacked Wii U dump fixture"),
         );
         let mut old = test_settings(dir);
         old.current_mode = Platform::WiiU;
@@ -581,33 +595,36 @@ mod tests {
 
     #[test]
     fn wipe_needed_keys_on_old_mode() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = tempfile::tempdir().expect("create temporary settings fixture directory");
         let old = configured_old(&dir);
         // Editing the INACTIVE platform (Switch) must not wipe the Wii U output.
-        let mut draft = SettingsDraft::try_from_settings(&old).unwrap();
+        let mut draft =
+            SettingsDraft::try_from_settings(&old).expect("build draft from test settings");
         draft
             .platform_draft_mut(Platform::Switch)
             .deploy_config
             .output = "/elsewhere".into();
         assert!(!draft.wipe_needed(&old));
         // Changing the old (active) platform's deploy output wipes.
-        let mut draft = SettingsDraft::try_from_settings(&old).unwrap();
+        let mut draft =
+            SettingsDraft::try_from_settings(&old).expect("build draft from test settings");
         draft
             .platform_draft_mut(Platform::WiiU)
             .deploy_config
             .output = dir.path().join("out2");
         assert!(draft.wipe_needed(&old));
         // Switching the platform wipes the old platform's output too.
-        let mut draft = SettingsDraft::try_from_settings(&old).unwrap();
+        let mut draft =
+            SettingsDraft::try_from_settings(&old).expect("build draft from test settings");
         draft.current_mode = Platform::Switch;
         assert!(draft.wipe_needed(&old));
     }
 
     #[test]
     fn differs_from_matches_saved() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = tempfile::tempdir().expect("create temporary settings fixture directory");
         let old = test_settings(&dir);
-        let draft = SettingsDraft::try_from_settings(&old).unwrap();
+        let draft = SettingsDraft::try_from_settings(&old).expect("build draft from test settings");
         assert!(!draft.differs_from(&old));
         let mut changed = draft.clone();
         changed.show_changelog = !old.show_changelog;

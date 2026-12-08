@@ -103,9 +103,9 @@ installation. Use it if you want, or don't; it's up to you.
   equivalent, so the window stays opaque there.
 - How opaque the window's panels are over that backdrop is a setting:
   **Settings → General → Window opacity**. It defaults to 50%, so half of
-  the frosted backdrop shows through the panels. Cards, buttons, and text
-  fields stay opaque, because they carry text.
-- The interface has two themes, chosen under **Settings → General → Theme**.
+  the frosted backdrop shows through the panels. This setting doesn't change
+  the opacity of cards, buttons, or text fields.
+- Choose a theme under **Settings → General → Theme**.
   **Fluent Dark** is the default: calm neutral surfaces with a blue accent.
   Every blue in it comes from one hue — the accent, selected rows, text
   selection, drag indicators, and chart colors — so a panel reads as one color
@@ -114,8 +114,12 @@ installation. Use it if you want, or don't; it's up to you.
   **Sheikah Slate** is modelled on the Sheikah Slate from Breath of the Wild:
   a navy ground with a faint blue grid behind the chrome, squared-off corners,
   stone hairlines between surfaces, and cyan for whatever is live — the
-  selected page, the active tab, and the accent on buttons. The theme applies
-  to every UKMM window right away and is remembered between sessions.
+  selected page, the active tab, and the accent on buttons.
+  **System** uses the desktop's light or dark palette and accent where
+  available, or a platform preset if they can't be read. It updates as the
+  desktop reports appearance changes, without changing UKMM's fonts or window
+  opacity setting. The selected theme applies to every UKMM window and is
+  remembered between sessions.
 - Most of the Packaging tab is self-explanatory if you understand [packaging
   UKMM mods](./mod_format.md).
 - Settings is not a docked tab: it opens in its own window from the gear

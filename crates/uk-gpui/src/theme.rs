@@ -1,18 +1,26 @@
 //! The GPUI frontend's themes.
 //!
-//! Two themes ship: **Fluent Dark**, the default, and **Sheikah Slate**,
-//! modelled on the Sheikah Slate from Breath of the Wild. Both paint the same
-//! set of GPUI Kit tokens, so every panel reads the same either way — only
-//! the colors, the corner radius, and the ornaments differ.
+//! **Fluent Dark** is the default, and **Sheikah Slate** is modelled on the
+//! Sheikah Slate from Breath of the Wild. **System** maps the desktop's
+//! palette to the same GPUI Kit tokens. The workbench keeps its layout, font
+//! stack and backdrop controls under every theme.
 //!
 //! The font stack is the other half of the theme: GPUI resolves an explicit
 //! fallback *chain* per family (egui picked a fallback face per codepoint), so
 //! the UI font is "Noto Sans" with the bundled JP/KR/SC faces as fallbacks.
 
 use gpui_kit::{
-    App, Font, FontFallbacks, Global, Hsla,
-    component::theme::{Theme, ThemeMode},
+    App, BackgroundExecutor, Font, FontFallbacks, Global, Hsla, Rgba, Subscription, Task, Window,
+    WindowAppearance,
+    component::theme::{Theme, ThemeMode, ThemeToken},
     font, rgb,
+};
+use native_theme_gpui::{
+    Mapped,
+    native_theme::{
+        self, Color, ResolvedTheme, Scheme, Theme as NativeTheme, watch::ThemeSubscription,
+    },
+    to_hsla,
 };
 
 use crate::backdrop;
@@ -21,17 +29,19 @@ use crate::backdrop;
 pub enum Kind {
     FluentDark,
     SheikahSlate,
+    System,
 }
 
 impl Kind {
     /// Every theme, in the order the picker lists them.
-    pub const ALL: [Kind; 2] = [Kind::FluentDark, Kind::SheikahSlate];
+    pub const ALL: [Kind; 3] = [Kind::FluentDark, Kind::SheikahSlate, Kind::System];
 
     /// The theme's English name, as the state file spells it.
     pub fn name(self) -> &'static str {
         match self {
             Kind::FluentDark => "Fluent Dark",
             Kind::SheikahSlate => "Sheikah Slate",
+            Kind::System => "System",
         }
     }
 
@@ -39,6 +49,7 @@ impl Kind {
         match self {
             Kind::FluentDark => "Settings_Theme_Fluent_Dark",
             Kind::SheikahSlate => "Settings_Theme_Sheikah_Slate",
+            Kind::System => "Settings_Theme_System",
         }
     }
 
@@ -49,35 +60,37 @@ impl Kind {
     pub fn from_name(name: &str) -> Kind {
         match name {
             "Sheikah Slate" => Kind::SheikahSlate,
+            "System" => Kind::System,
             _ => Kind::FluentDark,
         }
     }
 
+    /// System falls back to the Fluent palette if it can't be mapped.
     pub fn palette(self) -> Palette {
         match self {
-            Kind::FluentDark => FLUENT,
+            Kind::FluentDark | Kind::System => FLUENT,
             Kind::SheikahSlate => SHEIKAH,
         }
     }
 
     pub fn radius(self) -> f32 {
         match self {
-            Kind::FluentDark => 6.,
+            Kind::FluentDark | Kind::System => 6.,
             Kind::SheikahSlate => 2.,
         }
     }
 
     pub fn radius_lg(self) -> f32 {
         match self {
-            Kind::FluentDark => 10.,
+            Kind::FluentDark | Kind::System => 10.,
             Kind::SheikahSlate => 4.,
         }
     }
 
-    /// The Sheikah ground grid's color, or `None` for Fluent.
+    /// The Sheikah ground grid's color, or `None` for the other themes.
     pub fn grid(self) -> Option<Hsla> {
         match self {
-            Kind::FluentDark => None,
+            Kind::FluentDark | Kind::System => None,
             Kind::SheikahSlate => Some(color(0x1B4766)),
         }
     }
@@ -85,7 +98,7 @@ impl Kind {
     /// The theme's single blue ramp for selection and data colors.
     fn blues(self) -> Blues {
         match self {
-            Kind::FluentDark => FLUENT_BLUES,
+            Kind::FluentDark | Kind::System => FLUENT_BLUES,
             Kind::SheikahSlate => SHEIKAH_BLUES,
         }
     }
@@ -183,8 +196,11 @@ struct Blues {
     drag: u32,
 }
 
-/// Stores the active theme so its non-token ornaments remain available.
-pub struct CurrentTheme(Kind);
+/// Stores the active theme and its app-specific styling.
+pub struct CurrentTheme {
+    kind:   Kind,
+    accent: Option<Hsla>,
+}
 
 impl Global for CurrentTheme {}
 
@@ -193,8 +209,16 @@ impl Global for CurrentTheme {}
 /// A theme that was never applied reads as the default one.
 pub fn current(cx: &App) -> Kind {
     cx.try_global::<CurrentTheme>()
-        .map(|current| current.0)
+        .map(|current| current.kind)
         .unwrap_or(Kind::FluentDark)
+}
+
+/// The accent for UKMM's own labels and selection indicators. Under System, the toolkit's
+/// `Theme::accent` is a hover fill, which can be translucent or too faint for text.
+pub(crate) fn accent(cx: &App) -> Hsla {
+    cx.try_global::<CurrentTheme>()
+        .and_then(|current| current.accent)
+        .unwrap_or_else(|| Theme::global(cx).accent)
 }
 
 /// The one translucent ground wash. Root and dock tokens stay transparent so
@@ -226,19 +250,219 @@ pub fn ui_font() -> Font {
     }
 }
 
-/// Applies the palette and repaints every window.
+/// Applies a bundled palette and repaints every window. The workbench handles System separately.
 pub fn apply(kind: Kind, scale: f32, opacity: f32, cx: &mut App) {
-    // The theme's identity is recorded before anything else, because the
-    // washes below read the palette of the theme being applied.
-    cx.set_global(CurrentTheme(kind));
+    apply_palette(kind, None, scale, opacity, cx);
+}
 
-    // Switching the mode loads the registered theme for that mode, which
-    // replaces every color and font. So the mode comes first, and the
-    // palette goes on top of it in a second edit.
-    Theme::update(cx, |theme| {
-        theme.mode = ThemeMode::Dark;
+pub(crate) fn apply_system(system: Option<SystemPalette>, scale: f32, opacity: f32, cx: &mut App) {
+    apply_palette(Kind::System, system, scale, opacity, cx);
+}
+
+pub(crate) struct SystemPalette {
+    theme:  Theme,
+    accent: Hsla,
+}
+
+impl SystemPalette {
+    pub(crate) fn preset(appearance: WindowAppearance) -> Option<Self> {
+        let native = NativeTheme::for_current_platform();
+        let resolved = native.resolve(&native.context().clone().with_scheme(scheme(appearance)));
+        Self::map(&resolved)
+            .map_err(|error| {
+                log::warn!("Could not map the platform theme; using Fluent Dark: {error}")
+            })
+            .ok()
+    }
+
+    fn from_read(
+        read: native_theme::Result<NativeTheme>,
+        appearance: WindowAppearance,
+    ) -> Option<Self> {
+        match read {
+            Ok(native) => {
+                // Some Linux desktops return a preset rather than a live snapshot. Use the
+                // window's current scheme even if it was reported before System was selected.
+                let resolved = if native.system_overrides().is_some() {
+                    native.resolve_current()
+                } else {
+                    native.resolve(&native.context().clone().with_scheme(scheme(appearance)))
+                };
+                match Self::map(&resolved) {
+                    Ok(palette) => return Some(palette),
+                    Err(error) => log::warn!("Could not map the system theme: {error}"),
+                }
+            }
+            Err(error) => log::debug!("Could not read the system theme: {error}"),
+        }
+        Self::preset(appearance)
+    }
+
+    fn map(resolved: &ResolvedTheme) -> Mapped<Self> {
+        let mut theme = native_theme_gpui::to_theme(resolved)?;
+        let background = srgb(theme.colors.background.alpha(1.));
+        let colors = &mut theme.colors;
+        // A platform can intend these fills to blend with a solid window (e.g. WinUI's faint
+        // white overlay). Do that blending here so our window-opacity slider only affects the
+        // ground.
+        for surface in [
+            &mut colors.muted,
+            &mut colors.secondary,
+            &mut colors.secondary_hover,
+            &mut colors.secondary_active,
+            &mut colors.button,
+            &mut colors.button_hover,
+            &mut colors.button_active,
+            &mut colors.button_secondary,
+            &mut colors.button_secondary_hover,
+            &mut colors.button_secondary_active,
+        ] {
+            if surface.a < 1. {
+                *surface = to_hsla(srgb(*surface).composite_over(background));
+            }
+        }
+        theme.tokens = (*colors).into();
+        // Prefer the actual system accent for app text, then the platform's link color, then its
+        // regular text. Badges and selected filenames use the accent over a 16% tint of itself.
+        let surfaces = [background, srgb(theme.muted), srgb(theme.secondary)];
+        let accent = [
+            to_hsla(resolved.colors.accent.fill),
+            theme.link,
+            theme.foreground,
+        ]
+        .into_iter()
+        .map(|color| color.alpha(1.))
+        .find(|&color| {
+            let ink = srgb(color);
+            let tint = Color { a: 0.16, ..ink };
+            surfaces
+                .iter()
+                .all(|&surface| ink.contrast_ratio(tint.composite_over(surface)) >= 4.5)
+        })
+        .unwrap_or_else(|| theme.foreground.alpha(1.));
+        Ok(Self { theme, accent })
+    }
+}
+
+fn srgb(color: Hsla) -> Color {
+    let Rgba { r, g, b, a } = Rgba::from(color);
+    Color::new(r, g, b, a)
+}
+
+/// The main window owns these for as long as System is selected. Dropping the task cancels any
+/// pending palette update, including the result of a read that was already running.
+pub(crate) struct SystemThemeWatch {
+    _updates:    Task<()>,
+    _appearance: Subscription,
+}
+
+impl SystemThemeWatch {
+    pub(crate) fn start(
+        window: &mut Window,
+        cx: &mut App,
+        apply: impl Fn(Option<SystemPalette>, &mut App) + 'static,
+    ) -> Self {
+        // One pending refresh is enough: each read fetches the whole theme and scheme anew.
+        let (changed, changes) = flume::bounded(1);
+        let from_appearance = changed.clone();
+        let appearance = window.observe_window_appearance(move |_, _| {
+            let _ = from_appearance.try_send(());
+        });
+        let background = cx.background_executor().clone();
+        let updates = window.spawn(cx, async move |cx| {
+            #[cfg(not(target_os = "linux"))]
+            let _watcher = watch_native_theme(changed);
+            let mut native = read_system(&background).await;
+            #[cfg(target_os = "linux")]
+            // Read first to identify the portal backend. Hold the task (and its eventual
+            // subscription) without waiting for the D-Bus watcher to start.
+            let _watcher = background.spawn(async move { watch_native_theme(changed) });
+            loop {
+                let applied = cx.update(|window, cx| {
+                    apply(SystemPalette::from_read(native, window.appearance()), cx);
+                });
+                if applied.is_err() || changes.recv_async().await.is_err() {
+                    break;
+                }
+                native = read_system(&background).await;
+            }
+        });
+        Self {
+            _updates:    updates,
+            _appearance: appearance,
+        }
+    }
+}
+
+async fn read_system(background: &BackgroundExecutor) -> native_theme::Result<NativeTheme> {
+    let read = async {
+        // Fetch a fresh snapshot, including changes made while System wasn't selected.
+        native_theme::detect::invalidate_caches();
+        NativeTheme::from_system()
+    };
+    #[cfg(target_os = "linux")]
+    {
+        // The portal and gsettings have separate timeouts; don't wait for either in the UI.
+        background.spawn(read).await
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = background;
+        // In particular, the AppKit reader belongs on the main thread.
+        read.await
+    }
+}
+
+fn watch_native_theme(changed: flume::Sender<()>) -> Option<ThemeSubscription> {
+    native_theme::watch::on_theme_change(move |_| {
+        let _ = changed.try_send(());
+    })
+    .map_err(|error| log::debug!("Watching the window appearance instead of the OS theme: {error}"))
+    .ok()
+}
+
+fn scheme(appearance: WindowAppearance) -> Scheme {
+    match ThemeMode::from(appearance) {
+        ThemeMode::Light => Scheme::Light,
+        ThemeMode::Dark => Scheme::Dark,
+    }
+}
+
+fn apply_palette(
+    kind: Kind,
+    system: Option<SystemPalette>,
+    scale: f32,
+    opacity: f32,
+    cx: &mut App,
+) {
+    // Keep the user's choice even if the System palette could not be mapped.
+    cx.set_global(CurrentTheme {
+        kind,
+        accent: system.as_ref().map(|system| system.accent),
     });
+    // Reload even if the mode is unchanged. The built-in palettes only paint some fields, so a
+    // switch from System Dark must start from a clean GPUI Kit palette too.
+    let mode = system
+        .as_ref()
+        .map_or(ThemeMode::Dark, |system| system.theme.mode);
+    Theme::change(mode, None, cx);
 
+    if let Some(SystemPalette { theme: system, .. }) = system {
+        Theme::update(cx, |theme| {
+            theme.colors = system.colors;
+            theme.tokens = system.tokens;
+            theme.radius = system.radius;
+            theme.radius_lg = system.radius_lg;
+            theme.font_family = "Noto Sans".into();
+        });
+    } else {
+        apply_builtin_palette(kind, cx);
+    }
+    apply_window_opacity(opacity, cx);
+    apply_font_scale(scale, cx);
+}
+
+fn apply_builtin_palette(kind: Kind, cx: &mut App) {
     Theme::update(cx, |theme| {
         theme.font_family = "Noto Sans".into();
         theme.radius = gpui_kit::px(kind.radius());
@@ -263,6 +487,7 @@ pub fn apply(kind: Kind, scale: f32, opacity: f32, cx: &mut App) {
         let danger = color(palette.danger);
 
         let colors = &mut theme.colors;
+        colors.background = background;
         colors.foreground = foreground;
         colors.border = border;
         colors.accent = accent;
@@ -367,37 +592,36 @@ pub fn apply(kind: Kind, scale: f32, opacity: f32, cx: &mut App) {
         colors.description_list_label_foreground = foreground;
         colors.tab_bar_segmented = surface_alt;
     });
-
-    apply_window_opacity(opacity, cx);
-    apply_font_scale(scale, cx);
 }
 
-/// Sets the ground wash's alpha. Ground-level tokens stay transparent because
-/// Root and dock tab groups would otherwise paint a second wash. Cards and
-/// controls remain opaque; platforms without a backdrop force opacity to 1.0.
+/// Sets the ground wash's alpha. Ground-level fills stay transparent because Root and dock
+/// tab groups would otherwise paint a second wash. Platforms without a backdrop force opacity
+/// to 1.0.
 pub fn apply_window_opacity(opacity: f32, cx: &mut App) {
     // `clamp` passes NaN through, and a NaN alpha would break every wash, so
     // a non-finite value is refused and the current surfaces stay as they are.
     if !opacity.is_finite() {
         return;
     }
-    let kind = current(cx);
-    let palette = kind.palette();
     let opacity = if backdrop::available() {
         opacity.clamp(0.0, 1.0)
     } else {
         1.0
     };
-    let background = color(palette.background);
+    let background = Theme::global(cx).colors.background;
+    let clear = background.alpha(0.);
     cx.set_global(GroundWash(background.alpha(opacity)));
     Theme::update(cx, |theme| {
-        let clear = background.alpha(0.);
+        // The Root and dock paint the renderable token. In light mode Input also reads its
+        // solid color; keep that opaque so text fields don't inherit the backdrop wash.
+        let solid = if theme.is_dark() {
+            clear
+        } else {
+            background.alpha(1.)
+        };
+        theme.tokens.background = ThemeToken::new(solid, clear.into());
         let colors = &mut theme.colors;
-        // The ground-level tokens are painted on top of the root view's wash
-        // (the Root surface itself, the dock's tab groups), so they must not
-        // add a second wash: they stay transparent and the one wash shows
-        // through unchanged.
-        colors.background = clear;
+        colors.background = solid;
         colors.sidebar = clear;
         colors.list = clear;
         colors.tab = clear;
@@ -407,7 +631,7 @@ pub fn apply_window_opacity(opacity: f32, cx: &mut App) {
         // The table sits on the same ground, so it leaves the wash to the
         // root view as well; only its alternating rows keep a faint tint.
         colors.table = clear;
-        colors.table_even = color(palette.surface).alpha(0.25 * opacity);
+        colors.table_even = colors.muted.alpha(0.25 * opacity);
     });
 }
 
@@ -431,8 +655,121 @@ fn color(hex: u32) -> Hsla {
 #[cfg(test)]
 mod tests {
     use gpui_kit::{TestAppContext, px};
+    use native_theme_gpui::native_theme::{Preset, ThemeContext};
 
     use super::*;
+
+    #[gpui_kit::test]
+    fn the_system_palette_keeps_the_single_wash_and_user_font_scale(cx: &mut TestAppContext) {
+        cx.update(gpui_kit::init);
+        let preset = NativeTheme::preset(Preset::Adwaita);
+        for (context, mode) in [
+            (ThemeContext::light(), ThemeMode::Light),
+            (ThemeContext::dark(), ThemeMode::Dark),
+        ] {
+            let mapped =
+                SystemPalette::map(&preset.resolve(&context)).expect("map a bundled theme");
+            let (background, hover, foreground) = (
+                mapped.theme.background,
+                mapped.theme.accent,
+                mapped.theme.foreground,
+            );
+            cx.update(|cx| apply_system(Some(mapped), 1.25, 0.5, cx));
+            cx.update(|cx| {
+                let theme = Theme::global(cx);
+                assert_eq!(current(cx), Kind::System);
+                assert_eq!(theme.mode, mode);
+                assert_eq!(theme.tokens.accent.color, hover);
+                assert_eq!(theme.tokens.foreground.color, foreground);
+                assert_eq!(theme.font_size, px(17. * 1.25));
+                assert_eq!(theme.font_family.as_ref(), "Noto Sans");
+                assert_eq!(
+                    theme.tokens.background.background,
+                    background.alpha(0.).into()
+                );
+                assert_eq!(theme.tokens.table.background, background.alpha(0.).into());
+                assert_eq!(crate::design::modal_bg(theme), background.alpha(1.));
+                if mode == ThemeMode::Light {
+                    assert_eq!(theme.input_background(), background.alpha(1.));
+                }
+            });
+
+            cx.update(|cx| apply_window_opacity(0.75, cx));
+            cx.update(|cx| {
+                let alpha = if backdrop::available() { 0.75 } else { 1. };
+                let theme = Theme::global(cx);
+                assert_eq!(ground_wash(cx), background.alpha(alpha));
+                assert_eq!(
+                    theme.tokens.background.background,
+                    background.alpha(0.).into()
+                );
+                assert_eq!(theme.font_size, px(17. * 1.25));
+            });
+        }
+    }
+
+    #[gpui_kit::test]
+    fn switching_away_from_system_restores_each_builtin_palette(cx: &mut TestAppContext) {
+        cx.update(gpui_kit::init);
+        let native = NativeTheme::preset(Preset::Windows11).resolve(&ThemeContext::dark());
+        for kind in [Kind::FluentDark, Kind::SheikahSlate] {
+            cx.update(|cx| apply(kind, 1., 0.5, cx));
+            let before = cx.update(|cx| Theme::global(cx).tokens);
+            let mapped = SystemPalette::map(&native).expect("map a bundled theme");
+            cx.update(|cx| apply_system(Some(mapped), 1., 0.5, cx));
+            cx.update(|cx| apply(kind, 1., 0.5, cx));
+            assert_eq!(cx.update(|cx| Theme::global(cx).tokens), before);
+        }
+    }
+
+    #[gpui_kit::test]
+    fn the_system_accent_is_readable_without_changing_menu_hover(cx: &mut TestAppContext) {
+        cx.update(gpui_kit::init);
+        for (preset, context) in [
+            (Preset::Adwaita, ThemeContext::light()),
+            (Preset::Windows11, ThemeContext::dark()),
+        ] {
+            let native = NativeTheme::preset(preset).resolve(&context);
+            let raw = native_theme_gpui::to_theme(&native).expect("map the palette");
+            let mapped = SystemPalette::map(&native).expect("map the system palette");
+            cx.update(|cx| apply_system(Some(mapped), 1., 0.5, cx));
+            cx.update(|cx| {
+                let theme = Theme::global(cx);
+                assert_eq!(theme.tokens.accent.color, raw.accent);
+                let ink = srgb(accent(cx));
+                assert_eq!(ink.a, 1.);
+                assert_ne!(accent(cx), raw.accent);
+                for surface in [raw.background.alpha(1.), theme.secondary, theme.muted] {
+                    let tinted = Color { a: 0.16, ..ink }.composite_over(srgb(surface));
+                    assert!(ink.contrast_ratio(tinted) >= 4.5);
+                }
+                // These surfaces should not blend with the desktop when the ground is translucent.
+                assert_eq!(theme.secondary.a, 1.);
+                assert_eq!(theme.button.a, 1.);
+                assert_eq!(theme.button_hover.a, 1.);
+                assert_eq!(theme.muted.a, 1.);
+            });
+        }
+    }
+
+    #[test]
+    fn a_readerless_theme_starts_in_the_current_window_scheme() {
+        let native = NativeTheme::preset(Preset::Adwaita);
+        assert_eq!(native.context().scheme, Scheme::Light);
+        let palette = SystemPalette::from_read(Ok(native), WindowAppearance::Dark)
+            .expect("map the preset in the fallback scheme");
+        assert_eq!(palette.theme.mode, ThemeMode::Dark);
+    }
+
+    #[gpui_kit::test]
+    fn the_fallback_does_not_replace_the_system_preference(cx: &mut TestAppContext) {
+        cx.update(gpui_kit::init);
+        cx.update(|cx| apply_palette(Kind::System, None, 1., 0.5, cx));
+        cx.update(|cx| {
+            assert_eq!(current(cx), Kind::System);
+            assert_eq!(Theme::global(cx).accent, color(FLUENT.accent));
+        });
+    }
 
     #[gpui_kit::test]
     fn the_panel_wash_follows_the_opacity(cx: &mut TestAppContext) {

@@ -160,8 +160,8 @@ pub fn tab_pip(theme: &Theme) -> impl IntoElement {
     svg().data(DIAMOND).size(px(6.)).text_color(theme.accent)
 }
 
-pub fn tab_underline(theme: &Theme) -> Div {
-    div().h(px(2.)).w_full().bg(theme.accent)
+pub fn tab_underline(cx: &App) -> Div {
+    div().h(px(2.)).w_full().bg(crate::theme::accent(cx))
 }
 
 pub fn command_bar(theme: &Theme) -> Div {

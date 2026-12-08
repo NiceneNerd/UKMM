@@ -48,7 +48,7 @@ Unlike BCML, building from source is easy.
 
 Requirements:
 
-- Rust toolchain (MSRV 1.92)
+- Rust 1.92 or newer (1.100 or newer when building with `gui-gpui`)
 - A compiler that supports C++17
 - Modern CMake (4+)
 - On Linux, a working Vulkan driver for the GPUI frontend

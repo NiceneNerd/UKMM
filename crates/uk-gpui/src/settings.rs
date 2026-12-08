@@ -691,7 +691,7 @@ impl SettingsUi {
                     })
                     .child(button)
                     .when(self.narrow && marked, |this| {
-                        this.child(design::tab_underline(ui))
+                        this.child(design::tab_underline(cx))
                     })
             }))
     }

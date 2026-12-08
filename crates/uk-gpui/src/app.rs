@@ -408,6 +408,7 @@ pub struct App {
     settings_window_view: Option<gpui_kit::WeakEntity<settings_window::SettingsWindow>>,
     /// One subscription at a time: dropped on close so reopening cannot stack another.
     settings_window_event: Option<gpui_kit::Subscription>,
+    system_theme_watch: Option<theme::SystemThemeWatch>,
     setup: Option<Entity<SetupWizard>>,
     deferred_ipc: VecDeque<IpcMessage>,
     _tasks: Vec<Task<()>>,
@@ -478,6 +479,7 @@ impl App {
             _view_events: Subscription::new(|| {}),
             settings_window_view: None,
             settings_window_event: None,
+            system_theme_watch: None,
             setup: None,
             deferred_ipc: VecDeque::new(),
         };
@@ -498,7 +500,7 @@ impl App {
             app.spawn_update_check(cx);
         }
 
-        theme::apply(app.ui.theme(), app.ui.font_scale, app.ui.window_opacity, cx);
+        app.apply_selected_theme(window, cx);
 
         let snapshot = app.session.snapshot();
         let sort = app.ui.list_sort;
@@ -1090,7 +1092,42 @@ impl App {
         }
     }
 
-    pub fn open_settings(&mut self, cx: &mut Context<Self>) {
+    fn apply_selected_theme(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.system_theme_watch = None;
+        let kind = self.ui.theme();
+        let (scale, opacity) = (self.ui.font_scale, self.ui.window_opacity);
+        if kind != theme::Kind::System {
+            theme::apply(kind, scale, opacity, cx);
+            return;
+        }
+
+        // Show the current scheme immediately, even if reading the full palette takes time.
+        theme::apply_system(
+            theme::SystemPalette::preset(window.appearance()),
+            scale,
+            opacity,
+            cx,
+        );
+        let app = cx.weak_entity();
+        self.system_theme_watch = Some(theme::SystemThemeWatch::start(
+            window,
+            cx,
+            move |palette, cx| {
+                let _ = app.update(cx, |this, cx| {
+                    if this.ui.theme() == theme::Kind::System {
+                        theme::apply_system(
+                            palette,
+                            this.ui.font_scale,
+                            this.ui.window_opacity,
+                            cx,
+                        );
+                    }
+                });
+            },
+        ));
+    }
+
+    pub fn open_settings(&mut self, window: &Window, cx: &mut Context<Self>) {
         // Drop the handle if the window was closed.
         let windows = cx.windows();
         self.settings_window = self
@@ -1137,15 +1174,22 @@ impl App {
                 // The Settings window owns the frontend-only settings, so
                 // mirror its changes here: the main window writes the state
                 // file too, and it must not write a stale copy back.
-                self.settings_window_event = Some(cx.subscribe(&view, |this, _, event, cx| {
-                    let settings_window::SettingsWindowEvent::Frontend(frontend) = event;
-                    this.ui.font_scale = frontend.font_scale;
-                    this.ui.window_opacity = frontend.window_opacity;
-                    // The theme's name is persisted, so the main window
-                    // keeps the one the Settings window picked.
-                    this.ui.theme = frontend.theme.name().to_string();
-                    cx.notify();
-                }));
+                self.settings_window_event =
+                    Some(
+                        cx.subscribe_in(&view, window, |this, _, event, window, cx| {
+                            let settings_window::SettingsWindowEvent::Frontend(frontend) = event;
+                            let theme_changed = this.ui.theme() != frontend.theme;
+                            this.ui.font_scale = frontend.font_scale;
+                            this.ui.window_opacity = frontend.window_opacity;
+                            // The theme's name is persisted, so the main window
+                            // keeps the one the Settings window picked.
+                            this.ui.theme = frontend.theme.name().to_string();
+                            if theme_changed {
+                                this.apply_selected_theme(window, cx);
+                            }
+                            cx.notify();
+                        }),
+                    );
             }
             Err(error) => log::error!("Failed to open the Settings window: {error:#}"),
         }
@@ -1395,7 +1439,7 @@ impl App {
         cx: &mut Context<Self>,
     ) {
         if self.actions_admitted(window, cx) {
-            self.open_settings(cx);
+            self.open_settings(window, cx);
         }
     }
 
@@ -1799,7 +1843,12 @@ impl Render for App {
         }
         let (foreground, accent, border, danger) = {
             let theme = gpui_kit::component::theme::Theme::global(cx);
-            (theme.foreground, theme.accent, theme.border, theme.danger)
+            (
+                theme.foreground,
+                theme::accent(cx),
+                theme.border,
+                theme.danger,
+            )
         };
         let view = self.view.read(cx);
         let snapshot = view.snapshot();
@@ -1955,8 +2004,8 @@ impl Render for App {
                             .compact()
                             .tooltip(settings_label.clone())
                             .accessibility_label(settings_label)
-                            .on_click(move |_, _, cx| {
-                                settings_app.update(cx, |app, cx| app.open_settings(cx));
+                            .on_click(move |_, window, cx| {
+                                settings_app.update(cx, |app, cx| app.open_settings(window, cx));
                             }),
                     )
                     .child(design::pill(

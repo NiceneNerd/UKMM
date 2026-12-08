@@ -156,8 +156,11 @@ mod tests {
     use super::*;
 
     fn touch(path: &Path) {
-        fs::create_dir_all(path.parent().unwrap()).unwrap();
-        fs::write(path, b"").unwrap();
+        let parent = path
+            .parent()
+            .expect("fixture file must have a parent directory");
+        fs::create_dir_all(parent).expect("create parent directory for fixture file");
+        fs::write(path, b"").expect("write empty fixture file");
     }
 
     #[test]
@@ -170,7 +173,7 @@ mod tests {
 
     #[test]
     fn directory_mods_are_classified_by_contents() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = tempfile::tempdir().expect("create temporary mod fixture directory");
         assert_eq!(is_probably_a_mod_and_has_meta(dir.path()), (false, false));
         touch(&dir.path().join("content/a.txt"));
         assert_eq!(is_probably_a_mod_and_has_meta(dir.path()), (true, false));
@@ -180,22 +183,25 @@ mod tests {
 
     fn zip_with_entries(dir: &Path, dirs: &[&str], files: &[&str]) -> std::path::PathBuf {
         let path = dir.join("m.zip");
-        let mut zip = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
+        let mut zip =
+            zip::ZipWriter::new(std::fs::File::create(&path).expect("create ZIP fixture"));
         let opts = zip::write::SimpleFileOptions::default();
         for name in dirs {
-            zip.add_directory(*name, opts).unwrap();
+            zip.add_directory(*name, opts)
+                .expect("add directory to ZIP fixture");
         }
         for name in files {
-            zip.start_file(*name, opts).unwrap();
-            zip.write_all(b"x").unwrap();
+            zip.start_file(*name, opts)
+                .expect("start file in ZIP fixture");
+            zip.write_all(b"x").expect("write ZIP fixture entry");
         }
-        zip.finish().unwrap();
+        zip.finish().expect("finish ZIP fixture");
         path
     }
 
     #[test]
     fn zip_mods_are_classified_by_entries() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = tempfile::tempdir().expect("create temporary mod fixture directory");
         let path = zip_with_entries(dir.path(), &["content/"], &["content/a.txt", "rules.txt"]);
         assert_eq!(is_probably_a_mod_and_has_meta(&path), (true, true));
     }
@@ -204,45 +210,45 @@ mod tests {
     /// recognised — detection matches any path segment, not just `content/`.
     #[test]
     fn zip_mods_without_directory_entries_are_detected() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = tempfile::tempdir().expect("create temporary mod fixture directory");
         let path = zip_with_entries(dir.path(), &[], &["content/a.txt", "rules.txt"]);
         assert_eq!(is_probably_a_mod_and_has_meta(&path), (true, true));
     }
 
     #[test]
     fn zip_mods_with_nested_root_are_detected() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = tempfile::tempdir().expect("create temporary mod fixture directory");
         let path = zip_with_entries(dir.path(), &["MyMod/content/"], &["MyMod/rules.txt"]);
         assert_eq!(is_probably_a_mod_and_has_meta(&path), (true, true));
     }
 
     #[test]
     fn similarly_named_files_are_not_roots() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = tempfile::tempdir().expect("create temporary mod fixture directory");
         let path = zip_with_entries(dir.path(), &[], &["mycontent/a.txt", "xrules.txt"]);
         assert_eq!(is_probably_a_mod_and_has_meta(&path), (false, false));
     }
 
     fn sz_with_entries(dir: &Path, name: &str, entries: &[(&str, &str)]) -> std::path::PathBuf {
         let path = dir.join(name);
-        let mut sz = sevenz_rust::SevenZWriter::create(&path).unwrap();
+        let mut sz = sevenz_rust::SevenZWriter::create(&path).expect("create 7z fixture");
         for (entry, body) in entries {
             let src = dir.join("sz_src.tmp");
-            std::fs::write(&src, body.as_bytes()).unwrap();
-            let file = std::fs::File::open(&src).unwrap();
+            std::fs::write(&src, body.as_bytes()).expect("write source file for 7z fixture");
+            let file = std::fs::File::open(&src).expect("open source file for 7z fixture");
             sz.push_archive_entry(
                 sevenz_rust::SevenZArchiveEntry::from_path(&src, entry.to_string()),
                 Some(file),
             )
-            .unwrap();
+            .expect("add entry to 7z fixture");
         }
-        sz.finish().unwrap();
+        sz.finish().expect("finish 7z fixture");
         path
     }
 
     #[test]
     fn bnp_7z_archives_are_detected() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = tempfile::tempdir().expect("create temporary mod fixture directory");
         let path = sz_with_entries(dir.path(), "mod.bnp", &[
             ("content/Pack/foo.pack", "x"),
             ("info.json", "{}"),
@@ -253,7 +259,7 @@ mod tests {
 
     #[test]
     fn older_bnps_with_rules_and_only_logs_are_detected() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = tempfile::tempdir().expect("create temporary mod fixture directory");
         let path = sz_with_entries(dir.path(), "mod.bnp", &[
             ("logs/texts_USen.yml", "x"),
             ("rules.txt", "x"),
@@ -268,7 +274,7 @@ mod tests {
 
     #[test]
     fn sevenz_mod_archives_are_detected_without_directory_entries() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = tempfile::tempdir().expect("create temporary mod fixture directory");
         let path = sz_with_entries(dir.path(), "mod.7z", &[
             ("content/a.txt", "x"),
             ("rules.txt", "x"),
@@ -279,9 +285,9 @@ mod tests {
 
     #[test]
     fn non_7z_bnp_is_not_detected() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = tempfile::tempdir().expect("create temporary mod fixture directory");
         let path = dir.path().join("fake.bnp");
-        std::fs::write(&path, b"definitely not a 7z archive").unwrap();
+        std::fs::write(&path, b"definitely not a 7z archive").expect("write invalid BNP fixture");
         assert!(!is_probably_a_bnp(&path));
     }
 
@@ -309,7 +315,7 @@ mod tests {
 
     #[test]
     fn bnp_directory_needs_info_json() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = tempfile::tempdir().expect("create temporary mod fixture directory");
         touch(&dir.path().join("content/a.txt"));
         assert!(!is_probably_a_bnp(dir.path()));
         touch(&dir.path().join("info.json"));

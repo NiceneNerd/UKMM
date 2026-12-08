@@ -11,7 +11,7 @@
 //! - [`logging`] — the `tracing` subscriber, the `log` bridge, the log buffer.
 //! - [`localization`] — the `SharedString` cache over `uk-localization`.
 //! - [`language`] — the language picker.
-//! - [`theme`] — the Fluent Dark and Sheikah Slate themes.
+//! - [`theme`] — the built-in and System themes.
 //! - [`backdrop`] — the frosted backdrop the window asks the compositor for.
 //! - [`startup`] — the application and its window.
 

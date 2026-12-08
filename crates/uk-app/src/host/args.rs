@@ -33,18 +33,22 @@ mod tests {
 
     #[test]
     fn classifies_bcml_url() {
-        match classify_arg(Some("bcml:https://example.com/dl,mod,123".into())) {
-            ArgAction::OneClick(url) => assert_eq!(url, "https://example.com/dl,mod,123"),
-            other => panic!("expected OneClick, got {other:?}"),
-        }
+        let url = "https://example.com/dl,mod,123";
+        let action = classify_arg(Some(format!("bcml:{url}")));
+        assert!(
+            matches!(&action, ArgAction::OneClick(actual) if actual.as_str() == url),
+            "expected OneClick({url:?}), got {action:?}"
+        );
     }
 
     #[test]
     fn classifies_mod_path() {
-        match classify_arg(Some("/tmp/mod.zip".into())) {
-            ArgAction::ModPath(p) => assert_eq!(p, PathBuf::from("/tmp/mod.zip")),
-            other => panic!("expected ModPath, got {other:?}"),
-        }
+        let path = "/tmp/mod.zip";
+        let action = classify_arg(Some(path.into()));
+        assert!(
+            matches!(&action, ArgAction::ModPath(actual) if actual.as_path() == std::path::Path::new(path)),
+            "expected ModPath({path:?}), got {action:?}"
+        );
     }
 
     #[test]

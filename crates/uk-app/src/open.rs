@@ -70,13 +70,15 @@ mod tests {
 
     fn zip_with(dir: &Path, name: &str, entries: &[(&str, &str)]) -> PathBuf {
         let path = dir.join(name);
-        let mut zip = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
+        let mut zip =
+            zip::ZipWriter::new(std::fs::File::create(&path).expect("create ZIP fixture"));
         for (entry, body) in entries {
             zip.start_file(*entry, zip::write::SimpleFileOptions::default())
-                .unwrap();
-            zip.write_all(body.as_bytes()).unwrap();
+                .expect("start file in ZIP fixture");
+            zip.write_all(body.as_bytes())
+                .expect("write ZIP fixture entry");
         }
-        zip.finish().unwrap();
+        zip.finish().expect("finish ZIP fixture");
         path
     }
 
@@ -86,23 +88,25 @@ mod tests {
     }
 
     fn temp_core() -> (tempfile::TempDir, Manager) {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = tempfile::tempdir().expect("create temporary mod fixture directory");
         let settings = uk_manager::settings::Settings::load_from(
             &dir.path().join("config").join("settings.yml"),
         );
-        let core = Manager::init_with(settings).unwrap();
+        let core = Manager::init_with(settings).expect("initialize manager with test settings");
         (dir, core)
     }
 
     fn zip_owned(dir: &Path, name: &str, entries: Vec<(String, String)>) -> PathBuf {
         let path = dir.join(name);
-        let mut zip = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
+        let mut zip =
+            zip::ZipWriter::new(std::fs::File::create(&path).expect("create ZIP fixture"));
         for (entry, body) in entries {
             zip.start_file(entry, zip::write::SimpleFileOptions::default())
-                .unwrap();
-            zip.write_all(body.as_bytes()).unwrap();
+                .expect("start file in ZIP fixture");
+            zip.write_all(body.as_bytes())
+                .expect("write ZIP fixture entry");
         }
-        zip.finish().unwrap();
+        zip.finish().expect("finish ZIP fixture");
         path
     }
 
@@ -110,10 +114,14 @@ mod tests {
         let mut meta = Meta::blank(uk_mod::ModPlatform::Universal);
         meta.name = "Test Mod".into();
         zip_owned(dir, name, vec![
-            ("meta.yml".into(), uk_util::yaml::to_string(&meta).unwrap()),
+            (
+                "meta.yml".into(),
+                uk_util::yaml::to_string(&meta).expect("serialize mod metadata fixture"),
+            ),
             (
                 "manifest.yml".into(),
-                uk_util::yaml::to_string(&uk_mod::Manifest::default()).unwrap(),
+                uk_util::yaml::to_string(&uk_mod::Manifest::default())
+                    .expect("serialize mod manifest fixture"),
             ),
         ])
     }
@@ -129,10 +137,11 @@ mod tests {
     fn ukmm_zip_opens_as_mod() {
         let (dir, core) = temp_core();
         let path = ukmm_mod_zip(dir.path(), "mod.zip");
-        match open_mod(&core, &path, None).unwrap() {
-            Opened::Mod(mod_) => assert_eq!(mod_.meta.name.as_str(), "Test Mod"),
-            Opened::NeedsMeta(_) => panic!("UKMM mod should not need meta"),
-        }
+        let opened = open_mod(&core, &path, None).expect("open UKMM mod fixture");
+        assert!(
+            matches!(&opened, Opened::Mod(mod_) if mod_.meta.name.as_str() == "Test Mod"),
+            "expected a UKMM mod named Test Mod, got {opened:?}"
+        );
     }
 
     #[test]
@@ -143,10 +152,11 @@ mod tests {
             "content/a.txt".into(),
             "x".into(),
         )]);
-        match open_mod(&core, &path, None).unwrap() {
-            Opened::NeedsMeta(p) => assert_eq!(p, path),
-            Opened::Mod(_) => panic!("legacy mod should not open as UKMM mod"),
-        }
+        let opened = open_mod(&core, &path, None).expect("inspect legacy ZIP fixture");
+        assert!(
+            matches!(&opened, Opened::NeedsMeta(p) if p == &path),
+            "expected a metadata request for {path:?}, got {opened:?}"
+        );
     }
 
     #[test]
@@ -155,7 +165,7 @@ mod tests {
         // rules.txt is the legacy metadata, so no meta prompt — but conversion
         // still needs a dump, which the temp config does not have
         let path = legacy_mod_zip(dir.path(), "legacy.zip");
-        let err = open_mod(&core, &path, None).unwrap_err();
+        let err = open_mod(&core, &path, None).expect_err("legacy ZIP conversion needs a dump");
         let msg = format!("{err:?}");
         assert!(
             msg.contains("No dump available"),
@@ -168,7 +178,8 @@ mod tests {
         let (dir, core) = temp_core();
         let path = legacy_mod_zip(dir.path(), "legacy.zip");
         let meta = Meta::blank(uk_mod::ModPlatform::Universal);
-        let err = open_mod(&core, &path, Some(meta)).unwrap_err();
+        let err = open_mod(&core, &path, Some(meta))
+            .expect_err("conversion still needs a dump with supplied metadata");
         let msg = format!("{err:?}");
         assert!(
             msg.contains("No dump available"),
@@ -180,35 +191,36 @@ mod tests {
     fn junk_file_is_not_a_conversion_candidate() {
         let (dir, core) = temp_core();
         let path = dir.path().join("junk.zip");
-        std::fs::write(&path, b"not a zip at all").unwrap();
-        let err = open_mod(&core, &path, None).unwrap_err();
+        std::fs::write(&path, b"not a zip at all").expect("write invalid ZIP fixture");
+        let err = open_mod(&core, &path, None).expect_err("invalid ZIP must not open as a mod");
         assert!(!err.to_string().contains("Failed to convert"));
     }
 
     #[test]
     fn missing_path_is_not_a_ukmm_mod() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = tempfile::tempdir().expect("create temporary mod fixture directory");
         assert!(is_not_ukmm(&dir.path().join("nope")));
     }
 
     #[test]
     fn non_zip_file_is_not_a_ukmm_mod() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = tempfile::tempdir().expect("create temporary mod fixture directory");
         let path = dir.path().join("junk.zip");
-        std::fs::write(&path, b"this is not a zip archive at all").unwrap();
+        std::fs::write(&path, b"this is not a zip archive at all")
+            .expect("write invalid ZIP fixture");
         assert!(is_not_ukmm(&path));
     }
 
     #[test]
     fn zip_without_meta_is_not_a_ukmm_mod() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = tempfile::tempdir().expect("create temporary mod fixture directory");
         let path = zip_with(dir.path(), "legacy.zip", &[("content/a.txt", "x")]);
         assert!(is_not_ukmm(&path));
     }
 
     #[test]
     fn malformed_meta_is_a_real_error_not_a_conversion_candidate() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = tempfile::tempdir().expect("create temporary mod fixture directory");
         let path = zip_with(dir.path(), "broken.zip", &[("meta.yml", "name: [unclosed")]);
         assert!(!is_not_ukmm(&path));
     }

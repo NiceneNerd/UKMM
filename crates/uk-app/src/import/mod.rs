@@ -25,7 +25,7 @@ use crate::settings::{DumpDraft, SettingsDraft};
 /// editable draft, while [`import_cemu_settings`] keeps its existing
 /// save-and-reload behavior.
 pub fn preview_cemu_settings(path: &Path) -> Result<PlatformSettings> {
-    let dirs = cemu::CemuDirs::detect(path);
+    let dirs = cemu::CemuDirs::detect(path)?;
     let settings_path = cemu::find_settings_xml(&dirs)?;
     let settings_xml =
         fs::read_to_string(&settings_path).context("Failed to open Cemu settings file")?;
@@ -50,7 +50,7 @@ pub fn preview_cemu_settings(path: &Path) -> Result<PlatformSettings> {
         {
             settings_path
                 .parent()
-                .expect("We know it exists")
+                .context("Could not find the directory containing Cemu's settings file")?
                 .join("graphicPacks")
         }
         #[cfg(not(windows))]
@@ -73,7 +73,7 @@ pub fn preview_cemu_settings(path: &Path) -> Result<PlatformSettings> {
     let exe = path
         .join("Cemu.exe")
         .exists_then()
-        .map(|p| format!("\"{}\"", p.display().to_string()));
+        .map(|p| format!("\"{}\"", p.display()));
     #[cfg(not(windows))]
     let exe = path
         .join("Cemu")
@@ -97,7 +97,9 @@ pub fn preview_cemu_settings(path: &Path) -> Result<PlatformSettings> {
         if let Some(item) = base {
             let rpx = item
                 .parent()
-                .unwrap()
+                .with_context(|| {
+                    format!("Could not find the game directory for {}", item.display())
+                })?
                 .join("code")
                 .join("U-King.rpx")
                 .display()
@@ -107,7 +109,7 @@ pub fn preview_cemu_settings(path: &Path) -> Result<PlatformSettings> {
                 Some(format!(
                     "{} -g \"{}\"",
                     exe,
-                    rpx.strip_prefix(r"\\?\").unwrap()
+                    rpx.strip_prefix(r"\\?\").unwrap_or(&rpx)
                 ))
             }
             #[cfg(not(windows))]
@@ -196,7 +198,7 @@ pub fn migrate_bcml(core: &Manager) -> Result<()> {
     } else {
         dirs2::config_dir()
     }
-    .unwrap()
+    .context("Could not locate the directory for BCML settings")?
     .join("bcml/settings.json");
     let bcml_settings = parse_bcml_settings(
         &fs::read_to_string(settings_path).context("Failed to read BCML settings file")?,
@@ -327,7 +329,7 @@ mod tests {
 
     #[test]
     fn parses_bcml_settings_fixture() {
-        let settings = parse_bcml_settings(BCML_SETTINGS).unwrap();
+        let settings = parse_bcml_settings(BCML_SETTINGS).expect("parse the BCML settings fixture");
         assert_eq!(settings.lang, Language::USen);
         assert_eq!(settings.game_dir.as_deref(), Some(Path::new("/dumps/botw")));
         assert_eq!(
@@ -351,7 +353,7 @@ mod tests {
 
     #[test]
     fn bcml_settings_default_when_empty() {
-        let settings = parse_bcml_settings("{}").unwrap();
+        let settings = parse_bcml_settings("{}").expect("parse empty BCML settings");
         assert_eq!(settings.lang, Language::USen);
         assert!(settings.game_dir.is_none());
         assert!(settings.store_dir.as_os_str().is_empty());

@@ -675,21 +675,27 @@ mod tests {
     fn fake_dump(root: &Path, platform: Platform, dlc: bool) -> (PathBuf, PathBuf) {
         let base = root.join("base");
         let update = root.join("update");
-        fs::create_dir_all(base.join("Map/MainField/A-1")).unwrap();
-        fs::write(base.join(CONTENT_TEST), b"base resource").unwrap();
-        fs::create_dir_all(base.join("Actor/Pack")).unwrap();
-        fs::write(base.join(UPDATE_TEST), b"update resource").unwrap();
+        fs::create_dir_all(base.join("Map/MainField/A-1")).expect("create fixture map directory");
+        fs::write(base.join(CONTENT_TEST), b"base resource").expect("write fixture base resource");
+        fs::create_dir_all(base.join("Actor/Pack")).expect("create fixture base actor directory");
+        fs::write(base.join(UPDATE_TEST), b"update resource")
+            .expect("write update resource in fixture base");
         let language = base.join(Language::USen.bootup_path().as_str());
-        fs::create_dir_all(language.parent().unwrap()).unwrap();
-        fs::write(language, b"language").unwrap();
+        let parent = language
+            .parent()
+            .expect("fixture language file must have a parent directory");
+        fs::create_dir_all(parent).expect("create fixture language directory");
+        fs::write(language, b"language").expect("write fixture language resource");
         if platform == Platform::WiiU {
-            fs::create_dir_all(update.join("Actor/Pack")).unwrap();
-            fs::write(update.join(UPDATE_TEST), b"update resource").unwrap();
+            fs::create_dir_all(update.join("Actor/Pack"))
+                .expect("create fixture Wii U update actor directory");
+            fs::write(update.join(UPDATE_TEST), b"update resource")
+                .expect("write fixture Wii U update resource");
         }
         let dlc_dir = if dlc {
             let path = root.join("dlc");
-            fs::create_dir_all(path.join("Pack")).unwrap();
-            fs::write(path.join(AOC_TEST), b"dlc resource").unwrap();
+            fs::create_dir_all(path.join("Pack")).expect("create fixture DLC pack directory");
+            fs::write(path.join(AOC_TEST), b"dlc resource").expect("write fixture DLC resource");
             Some(path)
         } else {
             None
@@ -749,10 +755,14 @@ mod tests {
 
     #[test]
     fn a_package_dump_is_ready_and_checks_keys() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = tempfile::tempdir().expect("create temporary setup fixture directory");
         let fixture = uk_testkit::switch::switch_packages(dir.path());
         let mut draft = draft(dir.path(), Platform::Switch, false);
-        draft.switch.as_mut().unwrap().dump = DumpDraft::Packages {
+        let switch = draft
+            .switch
+            .as_mut()
+            .expect("Switch draft in setup fixture");
+        switch.dump = DumpDraft::Packages {
             base:    fixture.base_xci.clone(),
             updates: vec![fixture.update_nsp.clone()],
             dlc:     vec![fixture.dlc_nsp.clone()],
@@ -762,7 +772,11 @@ mod tests {
         assert!(report.is_ready(), "{report:?}");
         assert!(report.languages.contains(&Language::USen));
 
-        if let DumpDraft::Packages { keys, .. } = &mut draft.switch.as_mut().unwrap().dump {
+        let switch = draft
+            .switch
+            .as_mut()
+            .expect("Switch draft in setup fixture");
+        if let DumpDraft::Packages { keys, .. } = &mut switch.dump {
             *keys = dir.path().join("missing.keys");
         }
         let report = inspect_setup(&draft);
@@ -776,7 +790,7 @@ mod tests {
 
     #[test]
     fn a_complete_switch_dump_is_ready() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = tempfile::tempdir().expect("create temporary setup fixture directory");
         let draft = draft(dir.path(), Platform::Switch, false);
         let report = inspect_setup(&draft);
         assert!(report.is_ready(), "{report:?}");
@@ -787,7 +801,7 @@ mod tests {
 
     #[test]
     fn a_complete_wiiu_dump_is_ready() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = tempfile::tempdir().expect("create temporary setup fixture directory");
         let draft = draft(dir.path(), Platform::WiiU, false);
         let report = inspect_setup(&draft);
         assert!(report.is_ready(), "{report:?}");
@@ -797,16 +811,20 @@ mod tests {
 
     #[test]
     fn a_hard_link_probe_uses_the_real_deployment_paths() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = tempfile::tempdir().expect("create temporary setup fixture directory");
         let mut draft = draft(dir.path(), Platform::Switch, false);
-        draft.switch.as_mut().unwrap().deploy_config.method = DeployMethod::HardLink;
+        let switch = draft
+            .switch
+            .as_mut()
+            .expect("Switch draft in setup fixture");
+        switch.deploy_config.method = DeployMethod::HardLink;
         let report = probe_setup(&draft);
         assert!(report.is_ready(), "{report:?}");
     }
 
     #[test]
     fn multiple_platforms_are_checked_independently() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = tempfile::tempdir().expect("create temporary setup fixture directory");
         let wiiu = draft(&dir.path().join("wiiu"), Platform::WiiU, false);
         let mut draft = draft(&dir.path().join("switch"), Platform::Switch, false);
         draft.wiiu = wiiu.wiiu;
@@ -823,13 +841,19 @@ mod tests {
 
     #[test]
     fn an_optional_dlc_folder_must_be_valid_when_supplied() {
-        let dir = tempfile::tempdir().unwrap();
-        let mut draft = draft(dir.path(), Platform::Switch, true);
-        let dlc = match &mut draft.switch.as_mut().unwrap().dump {
-            DumpDraft::Unpacked { aoc_dir, .. } => aoc_dir.as_mut().unwrap(),
-            _ => unreachable!(),
-        };
-        fs::remove_file(dlc.join(AOC_TEST)).unwrap();
+        let dir = tempfile::tempdir().expect("create temporary setup fixture directory");
+        let draft = draft(dir.path(), Platform::Switch, true);
+        let switch = draft
+            .switch
+            .as_ref()
+            .expect("Switch draft in setup fixture");
+        let dlc = match &switch.dump {
+            DumpDraft::Unpacked { aoc_dir, .. } => aoc_dir.as_deref(),
+            _ => None,
+        }
+        .expect("Switch DLC fixture must use an unpacked dump with a DLC directory");
+        fs::remove_file(dlc.join(AOC_TEST))
+            .expect("remove DLC resource from unpacked dump fixture");
         let report = inspect_setup(&draft);
         assert!(
             report
@@ -841,9 +865,13 @@ mod tests {
 
     #[test]
     fn an_unavailable_game_language_is_reported() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = tempfile::tempdir().expect("create temporary setup fixture directory");
         let mut draft = draft(dir.path(), Platform::Switch, false);
-        draft.switch.as_mut().unwrap().language = Language::JPja;
+        let switch = draft
+            .switch
+            .as_mut()
+            .expect("Switch draft in setup fixture");
+        switch.language = Language::JPja;
         let report = inspect_setup(&draft);
         assert!(
             report
@@ -855,9 +883,13 @@ mod tests {
 
     #[test]
     fn wua_is_rejected_for_switch() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = tempfile::tempdir().expect("create temporary setup fixture directory");
         let mut draft = draft(dir.path(), Platform::Switch, false);
-        draft.switch.as_mut().unwrap().dump = DumpDraft::ZArchive {
+        let switch = draft
+            .switch
+            .as_mut()
+            .expect("Switch draft in setup fixture");
+        switch.dump = DumpDraft::ZArchive {
             content_dir: dir.path().join("content"),
             update_dir:  dir.path().join("update"),
             aoc_dir:     None,
@@ -874,7 +906,7 @@ mod tests {
 
     #[test]
     fn overlapping_storage_and_output_are_rejected() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = tempfile::tempdir().expect("create temporary setup fixture directory");
         let mut draft = draft(dir.path(), Platform::Switch, false);
         draft.storage_dir = dir.path().join("output");
         let report = inspect_setup(&draft);

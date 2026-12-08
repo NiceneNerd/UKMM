@@ -293,6 +293,7 @@
     "Settings_Theme_Desc": "User interface theme",
     "Settings_Theme_Fluent_Dark": "Fluent Dark",
     "Settings_Theme_Sheikah_Slate": "Sheikah Slate",
+    "Settings_Theme_System": "System",
     "Settings_UI_Scale_Decrease": "Decrease UI scale",
     "Settings_UI_Scale_Increase": "Increase UI scale",
     "Settings_UI_Scale_Value": "UI scale: {value}",

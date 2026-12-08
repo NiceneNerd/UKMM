@@ -23,15 +23,17 @@ pub struct CemuDirs {
 }
 
 impl CemuDirs {
-    pub fn detect(root: &Path) -> Self {
-        Self {
+    pub fn detect(root: &Path) -> Result<Self> {
+        Ok(Self {
             root:     root.to_path_buf(),
             portable: root.join("portable"),
-            config:   dirs2::config_dir().expect("No config dir").join("Cemu"),
-            local:    dirs2::data_local_dir()
-                .expect("No local data dir")
+            config:   dirs2::config_dir()
+                .context("Could not locate Cemu's configuration directory")?
                 .join("Cemu"),
-        }
+            local:    dirs2::data_local_dir()
+                .context("Could not locate Cemu's local data directory")?
+                .join("Cemu"),
+        })
     }
 }
 
@@ -318,7 +320,8 @@ mod tests {
 
     #[test]
     fn parses_title_cache_entries() {
-        let entries = parse_title_list(TITLE_CACHE_XML).unwrap();
+        let entries =
+            parse_title_list(TITLE_CACHE_XML).expect("parse the Cemu title cache fixture");
         assert_eq!(entries.len(), 4);
         assert_eq!(entries[0].title_id, "00050000101C9400");
         assert_eq!(entries[0].format, 1);
@@ -341,13 +344,13 @@ mod tests {
 
     #[test]
     fn resolves_dump_from_title_list_with_regions_and_formats() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = tempfile::tempdir().expect("create a temporary Cemu directory");
         let base = dir.path().join("base");
         let update = dir.path().join("update");
         let dlc = dir.path().join("dlc");
-        std::fs::create_dir_all(&base).unwrap();
-        std::fs::create_dir_all(&update).unwrap();
-        std::fs::create_dir_all(&dlc).unwrap();
+        fs::create_dir_all(&base).expect("create the base dump directory");
+        fs::create_dir_all(&update).expect("create the update dump directory");
+        fs::create_dir_all(&dlc).expect("create the DLC dump directory");
         let xml = format!(
             "<cache><title \
              titleId=\"00050000101C9400\"><format>1</format><path>{}</path></title><title \
@@ -359,11 +362,21 @@ mod tests {
             dlc.display(),
             dir.path().join("other").display(),
         );
-        let entries = parse_title_list(&xml).unwrap();
+        let entries = parse_title_list(&xml).expect("parse the generated title cache");
         let resolved = resolve_from_title_list(&dirs(dir.path()), &entries);
-        let base_canon = base.canonicalize().unwrap().join("content");
-        let update_canon = update.canonicalize().unwrap().join("content");
-        let dlc_canon = dlc.canonicalize().unwrap().join("content").join("0010");
+        let base_canon = base
+            .canonicalize()
+            .expect("canonicalize the base path")
+            .join("content");
+        let update_canon = update
+            .canonicalize()
+            .expect("canonicalize the update path")
+            .join("content");
+        let dlc_canon = dlc
+            .canonicalize()
+            .expect("canonicalize the DLC path")
+            .join("content")
+            .join("0010");
         assert_eq!(resolved.base, Some(base_canon));
         assert_eq!(resolved.update, Some(update_canon));
         assert_eq!(resolved.dlc, Some(dlc_canon));
@@ -373,11 +386,11 @@ mod tests {
 
     #[test]
     fn format_4_marks_encrypted_and_format_3_is_a_wua() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = tempfile::tempdir().expect("create a temporary Cemu directory");
         let enc = dir.path().join("enc");
         let wua = dir.path().join("game.wua");
-        std::fs::create_dir_all(&enc).unwrap();
-        std::fs::write(&wua, b"").unwrap();
+        fs::create_dir_all(&enc).expect("create the encrypted dump directory");
+        fs::write(&wua, b"").expect("write the WUA fixture");
         let xml = format!(
             "<cache><title \
              titleId=\"00050000101C9400\"><format>4</format><path>{}</path></title><title \
@@ -385,25 +398,28 @@ mod tests {
             enc.display(),
             wua.display(),
         );
-        let entries = parse_title_list(&xml).unwrap();
+        let entries = parse_title_list(&xml).expect("parse the generated title cache");
         let resolved = resolve_from_title_list(&dirs(dir.path()), &entries);
         assert!(resolved.encrypted);
-        assert_eq!(resolved.wua, Some(wua.canonicalize().unwrap()));
+        assert_eq!(
+            resolved.wua,
+            Some(wua.canonicalize().expect("canonicalize the WUA path"))
+        );
         assert!(resolved.base.is_none());
     }
 
     #[test]
     fn relative_title_paths_resolve_in_dir_order() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = tempfile::tempdir().expect("create a temporary Cemu directory");
         let root = dir.path().join("root");
         let d = dirs(&root);
         // only `local` has the relative dump, so resolution must reach it
         // after root and portable miss
-        std::fs::create_dir_all(d.local.join("rel/base")).unwrap();
+        fs::create_dir_all(d.local.join("rel/base")).expect("create the relative dump directory");
         let xml = "<cache><title \
                    titleId=\"00050000101C9400\"><format>1</format><path>rel/base</path></title></\
                    cache>";
-        let entries = parse_title_list(xml).unwrap();
+        let entries = parse_title_list(xml).expect("parse the relative-path title cache");
         let resolved = resolve_from_title_list(&d, &entries);
         assert_eq!(
             resolved.base,
@@ -413,13 +429,13 @@ mod tests {
 
     #[test]
     fn resolves_from_mlc_dir_layout() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = tempfile::tempdir().expect("create a temporary Cemu directory");
         let mlc = dir.path().join("mlc01");
         let base = mlc.join("usr/title/00050000/101C9400/content");
         let update = mlc.join("usr/title/0005000e/101C9500/content");
         let dlc = mlc.join("usr/title/0005000c/101C9300/content/0010");
-        for p in [&base, &update, &dlc] {
-            std::fs::create_dir_all(p).unwrap();
+        for path in [&base, &update, &dlc] {
+            fs::create_dir_all(path).expect("create the MLC title directory");
         }
         let resolved = resolve_from_mlc(&mlc, "<settings/>");
         assert_eq!(resolved.base, Some(base.clone()));
@@ -429,9 +445,9 @@ mod tests {
 
     #[test]
     fn mlc_falls_back_to_scraped_rpx_path() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = tempfile::tempdir().expect("create a temporary Cemu directory");
         let mlc = dir.path().join("mlc01");
-        std::fs::create_dir_all(&mlc).unwrap();
+        fs::create_dir_all(&mlc).expect("create the MLC directory");
         let xml = "<settings>\n<path>/games/BotW/code/U-King.rpx</path>\n</settings>";
         let resolved = resolve_from_mlc(&mlc, xml);
         assert_eq!(resolved.base, Some(PathBuf::from("/games/BotW/content")));
@@ -440,20 +456,21 @@ mod tests {
 
     #[test]
     fn find_settings_xml_prefers_portable() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = tempfile::tempdir().expect("create a temporary Cemu directory");
         let d = dirs(dir.path());
         let portable = d.portable.clone();
-        std::fs::create_dir_all(&portable).unwrap();
-        std::fs::write(portable.join("settings.xml"), "<settings/>").unwrap();
+        fs::create_dir_all(&portable).expect("create the portable Cemu directory");
+        fs::write(portable.join("settings.xml"), "<settings/>")
+            .expect("write the portable settings");
         assert_eq!(
-            find_settings_xml(&d).unwrap(),
+            find_settings_xml(&d).expect("find the portable settings"),
             portable.join("settings.xml")
         );
     }
 
     #[test]
     fn find_settings_xml_errors_when_missing() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = tempfile::tempdir().expect("create a temporary Cemu directory");
         let d = dirs(dir.path());
         assert!(find_settings_xml(&d).is_err());
     }

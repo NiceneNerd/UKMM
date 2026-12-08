@@ -313,7 +313,7 @@ mod tests {
             "path": "",
             "enabled": false,
         }))
-        .unwrap()
+        .expect("deserialize the mod fixture")
     }
 
     /// One instance of every variant, serde-round-tripped: this is what makes
@@ -321,7 +321,7 @@ mod tests {
     #[test]
     fn every_variant_round_trips_through_serde() {
         let id = ModId(42);
-        let profile = ProfileName::parse("Test").unwrap();
+        let profile = ProfileName::parse("Test").expect("parse the fixture profile name");
         let version = VersionResponse {
             body: "notes".into(),
             name: "v1.0.0".into(),
@@ -410,8 +410,8 @@ mod tests {
         ];
         assert_eq!(commands.len(), Command::variant_names().len());
         for cmd in commands {
-            let json = serde_json::to_string(&cmd).unwrap();
-            let back: Command = serde_json::from_str(&json).unwrap();
+            let json = serde_json::to_string(&cmd).expect("serialize the command");
+            let back: Command = serde_json::from_str(&json).expect("deserialize the command");
             assert_eq!(
                 back.variant_name(),
                 cmd.variant_name(),

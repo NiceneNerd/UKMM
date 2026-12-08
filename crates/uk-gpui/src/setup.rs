@@ -40,6 +40,7 @@ use crate::{
     settings::{
         DumpType, PickerTarget, draft_from_settings, path_text, platform_draft_ref, set_draft_path,
     },
+    theme,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -802,7 +803,7 @@ impl SetupWizard {
     }
 
     fn render_stepper(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = Theme::global(cx);
+        let underline = design::tab_underline(cx);
         let localizer = self.localizer.clone();
         let current = self.step.index();
         div()
@@ -823,7 +824,7 @@ impl SetupWizard {
                     .disabled(self.checking || (!enabled && !selected))
                     .on_click(cx.listener(move |this, _, _, cx| this.go_to(step, cx)))
             }))
-            .child(design::tab_underline(theme))
+            .child(underline)
     }
 
     fn render_welcome(&self, cx: &mut Context<Self>) -> AnyElement {
@@ -856,6 +857,7 @@ impl SetupWizard {
 
     fn render_platform(&self, cx: &mut Context<Self>) -> AnyElement {
         let theme = Theme::global(cx).clone();
+        let accent = theme::accent(cx);
         let localizer = self.localizer.clone();
         let targets = match self.editing {
             Platform::WiiU => {
@@ -948,12 +950,12 @@ impl SetupWizard {
                     .rounded(theme.radius)
                     .border_1()
                     .border_color(if self.target() == target {
-                        theme.accent
+                        accent
                     } else {
                         theme.border
                     })
                     .bg(if self.target() == target {
-                        theme.accent.alpha(0.10)
+                        accent.alpha(0.10)
                     } else {
                         theme.muted
                     })

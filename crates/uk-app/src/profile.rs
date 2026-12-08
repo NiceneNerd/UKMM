@@ -156,7 +156,8 @@ mod tests {
     #[test]
     fn ordinary_names_are_accepted() {
         for name in ["Default", "my profile 2", "100% Orange Juice", "üñïçødé"] {
-            assert_eq!(ProfileName::parse(name).unwrap().as_str(), name);
+            let parsed = ProfileName::parse(name).expect("parse valid profile name");
+            assert_eq!(parsed.as_str(), name);
         }
     }
 
@@ -181,7 +182,7 @@ mod tests {
     }
 
     fn temp_settings() -> (tempfile::TempDir, Settings) {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = tempfile::tempdir().expect("create temporary profile fixture directory");
         let settings = Settings::load_from(&dir.path().join("settings.yml"))
             .read()
             .clone();
@@ -192,14 +193,17 @@ mod tests {
     fn service_lists_and_reads_profiles() {
         let (_dir, settings) = temp_settings();
         let profiles_dir = settings.profiles_dir();
-        fs_err::create_dir_all(profiles_dir.join("Default")).unwrap();
+        fs_err::create_dir_all(profiles_dir.join("Default"))
+            .expect("create Default profile directory");
         fs_err::write(
             profiles_dir.join("Default").join("profile.yml"),
-            uk_util::yaml::to_string(&Profile::default()).unwrap(),
+            uk_util::yaml::to_string(&Profile::default())
+                .expect("serialize default profile fixture"),
         )
-        .unwrap();
+        .expect("write Default profile fixture");
         // A profile dir without profile.yml: listed, but reads as None.
-        fs_err::create_dir_all(profiles_dir.join("broken")).unwrap();
+        fs_err::create_dir_all(profiles_dir.join("broken"))
+            .expect("create incomplete profile directory");
 
         let service = ProfileService::new(&settings);
         let list = service.list();
@@ -209,19 +213,19 @@ mod tests {
         assert!(
             service
                 .read(&ProfileName::from_existing("Default"))
-                .unwrap()
+                .expect("read Default profile")
                 .is_some()
         );
         assert!(
             service
                 .read(&ProfileName::from_existing("broken"))
-                .unwrap()
+                .expect("look up profile without profile.yml")
                 .is_none()
         );
         assert!(
             service
                 .read(&ProfileName::from_existing("missing"))
-                .unwrap()
+                .expect("look up missing profile")
                 .is_none()
         );
     }
@@ -231,7 +235,8 @@ mod tests {
         let (_dir, settings) = temp_settings();
         let profiles_dir = settings.profiles_dir();
 
-        fs_err::create_dir_all(profiles_dir.join("Default")).unwrap();
+        fs_err::create_dir_all(profiles_dir.join("Default"))
+            .expect("create Default profile directory");
         fs_err::write(
             profiles_dir.join("Default").join("profile.yml"),
             concat!(
@@ -254,23 +259,24 @@ mod tests {
                 "load_order: [1, 2]\n",
             ),
         )
-        .unwrap();
+        .expect("write profile fixture with a dangling load-order entry");
         // A profile with no mods.
-        fs_err::create_dir_all(profiles_dir.join("Other")).unwrap();
+        fs_err::create_dir_all(profiles_dir.join("Other")).expect("create Other profile directory");
         fs_err::write(
             profiles_dir.join("Other").join("profile.yml"),
             "---\nmods: {}\nload_order: []\n",
         )
-        .unwrap();
+        .expect("write profile fixture without mods");
         // A profile dir without profile.yml: listed, but counts as zero.
-        fs_err::create_dir_all(profiles_dir.join("Empty")).unwrap();
+        fs_err::create_dir_all(profiles_dir.join("Empty")).expect("create Empty profile directory");
         // Malformed YAML: counts as zero without warning.
-        fs_err::create_dir_all(profiles_dir.join("Broken")).unwrap();
+        fs_err::create_dir_all(profiles_dir.join("Broken"))
+            .expect("create Broken profile directory");
         fs_err::write(
             profiles_dir.join("Broken").join("profile.yml"),
             "this: [is not valid\n",
         )
-        .unwrap();
+        .expect("write malformed profile fixture");
 
         let service = ProfileService::new(&settings);
         let counts = service.counts();

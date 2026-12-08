@@ -1,5 +1,6 @@
 use std::{path::Path, sync::Arc};
 
+use fs_err as fs;
 use roead::{byml::Byml, yaz0::decompress_if};
 use uk_content::prelude::Endian;
 use uk_manager::{
@@ -20,7 +21,7 @@ fn real_dump_pack_apply_deploy() {
     let dump = Path::new(&dump);
     assert!(dump.exists(), "dump does not exist: {}", dump.display());
     let reader = if dump.is_file() {
-        ResourceReader::from_zarchive(dump).unwrap()
+        ResourceReader::from_zarchive(dump).expect("open the WUA dump from UKMM_TEST_DUMP")
     } else {
         ResourceReader::from_unpacked_dirs(
             Some(dump.join("content")),
@@ -30,27 +31,28 @@ fn real_dump_pack_apply_deploy() {
             None::<&Path>,
             Endian::Big,
         )
-        .unwrap()
+        .expect("open the unpacked Wii U dump from UKMM_TEST_DUMP")
     };
     let reader = Arc::new(reader);
 
-    let dir = tempfile::tempdir().unwrap();
+    let dir = tempfile::tempdir().expect("create temporary directory for the real-dump test");
     let source = dir.path().join("source");
-    let mod_file = source.join("content/Actor/Info/ActorInfo.product.sbyml");
-    std::fs::create_dir_all(mod_file.parent().unwrap()).unwrap();
-    std::fs::write(mod_file, MOD_ACTOR_INFO).unwrap();
+    let actor_info_dir = source.join("content/Actor/Info");
+    fs::create_dir_all(&actor_info_dir).expect("create fixture ActorInfo directory");
+    let mod_file = actor_info_dir.join("ActorInfo.product.sbyml");
+    fs::write(mod_file, MOD_ACTOR_INFO).expect("write fixture ActorInfo file");
     let mut meta = Meta::blank(ModPlatform::Specific(Endian::Big));
     meta.name = "Real Dump E2E Mod".into();
     let mod_path = ModPacker::new(&source, dir.path().join("mod.zip"), Some(meta), vec![
         reader.clone(),
     ])
-    .unwrap()
+    .expect("initialize real-dump mod packer")
     .pack()
-    .unwrap();
+    .expect("pack fixture mod against the real dump");
 
     let out = dir.path().join("deploy");
     let settings = Settings::load_from(&dir.path().join("config/settings.yml"));
-    std::fs::create_dir_all(dir.path().join("config")).unwrap();
+    fs::create_dir_all(dir.path().join("config")).expect("create temporary config directory");
     {
         let mut settings = settings.write();
         settings.wiiu_config = Some(PlatformSettings {
@@ -66,18 +68,24 @@ fn real_dump_pack_apply_deploy() {
                 layout: DeployLayout::WithoutName,
             }),
         });
-        settings.save().unwrap();
+        settings.save().expect("save real-dump test settings");
     }
-    let core = Manager::init_with(settings).unwrap();
+    let core = Manager::init_with(settings).expect("initialize manager with the real dump");
     core.with_mod_manager(|mods| {
-        let id = mods.add(&mod_path, None).unwrap();
-        mods.set_enabled(id.as_map_id(), true, None).unwrap();
+        let id = mods
+            .add(&mod_path, None)
+            .expect("install packed fixture mod");
+        mods.set_enabled(id.as_map_id(), true, None)
+            .expect("enable packed fixture mod");
     });
-    uk_app::apply_changes(&core, vec![], None).unwrap();
-    core.with_deploy_manager(|deploy| deploy.deploy()).unwrap();
+    uk_app::apply_changes(&core, vec![], None).expect("apply fixture mod against the real dump");
+    core.with_deploy_manager(|deploy| deploy.deploy())
+        .expect("deploy the merged fixture mod");
 
-    let data = std::fs::read(out.join("content/Actor/Info/ActorInfo.product.sbyml")).unwrap();
-    let merged = Byml::from_binary(decompress_if(&data)).unwrap();
-    let expected = Byml::from_binary(decompress_if(MOD_ACTOR_INFO)).unwrap();
+    let data = fs::read(out.join("content/Actor/Info/ActorInfo.product.sbyml"))
+        .expect("read deployed ActorInfo file");
+    let merged = Byml::from_binary(decompress_if(&data)).expect("parse deployed ActorInfo BYML");
+    let expected =
+        Byml::from_binary(decompress_if(MOD_ACTOR_INFO)).expect("parse fixture ActorInfo BYML");
     assert_eq!(merged, expected);
 }

@@ -99,32 +99,50 @@ impl Fixture {
             manifest_yaml.push_str(&format!("  - {file}\n"));
         }
         manifest_yaml.push_str("aoc: []\n");
-        let manifest: Manifest = uk_util::yaml::from_str(&manifest_yaml).unwrap();
+        let manifest: Manifest =
+            uk_util::yaml::from_str(&manifest_yaml).expect("parse fixture manifest YAML");
         let path = dir.join(file_name);
-        let mut zip = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
+        let mut zip =
+            zip::ZipWriter::new(std::fs::File::create(&path).expect("create fixture mod zip"));
         let opts = zip::write::SimpleFileOptions::default();
         for (entry, body) in [
-            ("meta.yml", uk_util::yaml::to_string(&self.meta).unwrap()),
-            ("manifest.yml", uk_util::yaml::to_string(&manifest).unwrap()),
+            (
+                "meta.yml",
+                uk_util::yaml::to_string(&self.meta).expect("serialize fixture metadata"),
+            ),
+            (
+                "manifest.yml",
+                uk_util::yaml::to_string(&manifest).expect("serialize fixture manifest"),
+            ),
         ] {
-            zip.start_file(entry, opts).unwrap();
-            zip.write_all(body.as_bytes()).unwrap();
+            zip.start_file(entry, opts)
+                .expect("start fixture metadata or manifest entry");
+            zip.write_all(body.as_bytes())
+                .expect("write fixture metadata or manifest entry");
         }
         for file in &self.files {
-            zip.start_file(file.as_str(), opts).unwrap();
-            zip.write_all(b"test content").unwrap();
+            zip.start_file(file.as_str(), opts)
+                .expect("start fixture content entry");
+            zip.write_all(b"test content")
+                .expect("write fixture content entry");
         }
         for option in &self.options {
             let entry = option.manifest_path();
-            zip.start_file(entry.to_str().unwrap(), opts).unwrap();
+            zip.start_file(
+                entry
+                    .to_str()
+                    .expect("fixture option manifest path is UTF-8"),
+                opts,
+            )
+            .expect("start fixture option manifest entry");
             zip.write_all(
                 uk_util::yaml::to_string(&Manifest::default())
-                    .unwrap()
+                    .expect("serialize empty fixture option manifest")
                     .as_bytes(),
             )
-            .unwrap();
+            .expect("write fixture option manifest entry");
         }
-        zip.finish().unwrap();
+        zip.finish().expect("finish fixture mod zip");
         path
     }
 }
@@ -132,22 +150,27 @@ impl Fixture {
 /// A legacy mod: content files, but no metadata.
 fn legacy_zip(dir: &Path, file_name: &str) -> PathBuf {
     let path = dir.join(file_name);
-    let mut zip = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
+    let mut zip = zip::ZipWriter::new(std::fs::File::create(&path).expect("create legacy mod zip"));
     let opts = zip::write::SimpleFileOptions::default();
-    zip.start_file("content/legacy.txt", opts).unwrap();
-    zip.write_all(b"legacy").unwrap();
-    zip.finish().unwrap();
+    zip.start_file("content/legacy.txt", opts)
+        .expect("start legacy content entry");
+    zip.write_all(b"legacy")
+        .expect("write legacy content entry");
+    zip.finish().expect("finish legacy mod zip");
     path
 }
 
 fn temp_session() -> (tempfile::TempDir, Session) {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = tempfile::tempdir().expect("create temporary session directory");
     let settings = Settings::load_from(&dir.path().join("config").join("settings.yml"));
     // Persist the settings so `Reload` re-reads this temp file instead of
     // falling back to the real user config.
-    settings.read().save().unwrap();
-    let core = Manager::init_with(settings).unwrap();
-    let session = Session::open(Arc::new(core)).unwrap();
+    settings
+        .read()
+        .save()
+        .expect("save temporary session settings");
+    let core = Manager::init_with(settings).expect("initialize manager with temporary settings");
+    let session = Session::open(Arc::new(core)).expect("open temporary session");
     (dir, session)
 }
 
@@ -162,13 +185,17 @@ fn option_session(dir: &tempfile::TempDir) -> (PathBuf, PathBuf, Session) {
             None::<&Path>,
             Endian::Big,
         )
-        .unwrap(),
+        .expect("open synthetic dump for the option mod"),
     );
 
     let source = dir.path().join("option-mod-src");
     let base = source.join("content/base.txt");
-    std::fs::create_dir_all(base.parent().unwrap()).unwrap();
-    std::fs::write(&base, b"base").unwrap();
+    std::fs::create_dir_all(
+        base.parent()
+            .expect("base fixture file has a parent directory"),
+    )
+    .expect("create base content directory");
+    std::fs::write(&base, b"base").expect("write base content fixture");
     for (name, byte) in [("a", 0xA0_u8), ("b", 0xB0_u8)] {
         let file = source
             .join("options")
@@ -179,8 +206,12 @@ fn option_session(dir: &tempfile::TempDir) -> (PathBuf, PathBuf, Session) {
             } else {
                 "A-1.01_Clustering.blwp"
             });
-        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
-        std::fs::write(file, [byte; 20]).unwrap();
+        std::fs::create_dir_all(
+            file.parent()
+                .expect("option fixture file has a parent directory"),
+        )
+        .expect("create option content directory");
+        std::fs::write(file, [byte; 20]).expect("write option content fixture");
     }
     let options = ["a", "b"].map(|name| {
         ModOption {
@@ -201,9 +232,9 @@ fn option_session(dir: &tempfile::TempDir) -> (PathBuf, PathBuf, Session) {
     })];
     let mod_zip = dir.path().join("option-mod.zip");
     ModPacker::new(&source, &mod_zip, Some(meta), vec![dump.clone()])
-        .unwrap()
+        .expect("initialize the option mod packer")
         .pack()
-        .unwrap();
+        .expect("pack the option mod fixture");
 
     let output = dir.path().join("deploy");
     let settings = Settings::load_from(&dir.path().join("config").join("settings.yml"));
@@ -222,10 +253,10 @@ fn option_session(dir: &tempfile::TempDir) -> (PathBuf, PathBuf, Session) {
                 layout: DeployLayout::WithoutName,
             }),
         });
-        settings.save().unwrap();
+        settings.save().expect("save option mod session settings");
     }
-    let core = Manager::init_with(settings).unwrap();
-    let session = Session::open(Arc::new(core)).unwrap();
+    let core = Manager::init_with(settings).expect("initialize manager for the option mod test");
+    let session = Session::open(Arc::new(core)).expect("open option mod session");
     (mod_zip, output, session)
 }
 
@@ -359,7 +390,8 @@ fn set_enabled_flips_the_entry_and_saves_the_profile() {
     assert_eq!(snap.revision, revision + 1);
     assert!(!snap.entries[0].enabled);
     // Saved right away: the profile on disk has the new state (§22.6).
-    let saved = std::fs::read_to_string(profile_file(&session, "Default")).unwrap();
+    let saved = std::fs::read_to_string(profile_file(&session, "Default"))
+        .expect("read the saved Default profile");
     assert!(saved.contains("enabled: false"), "profile.yml: {saved}");
 }
 
@@ -385,8 +417,10 @@ fn move_to_changes_the_load_order_and_saves_it() {
     let snap = snapshot(&session);
     assert_eq!(snap.entries[0].id, second_id);
     assert_eq!(snap.entries[1].id, first_id);
-    let saved = std::fs::read_to_string(profile_file(&session, "Default")).unwrap();
-    let profile: uk_manager::mods::Profile = uk_util::yaml::from_str(&saved).unwrap();
+    let saved = std::fs::read_to_string(profile_file(&session, "Default"))
+        .expect("read the saved Default profile");
+    let profile: uk_manager::mods::Profile =
+        uk_util::yaml::from_str(&saved).expect("parse the saved Default profile");
     assert_eq!(
         profile.load_order().clone(),
         vec![second_id.0, first_id.0],
@@ -442,7 +476,8 @@ fn uninstall_removes_the_mod_and_saves_the_profile() {
             .any(|event| matches!(event, Event::Removed { ids } if ids == &vec![id]))
     );
     assert!(snapshot(&session).entries.is_empty());
-    let saved = std::fs::read_to_string(profile_file(&session, "Default")).unwrap();
+    let saved = std::fs::read_to_string(profile_file(&session, "Default"))
+        .expect("read the saved Default profile");
     assert!(!saved.contains("Test Mod"), "profile.yml: {saved}");
 }
 
@@ -562,7 +597,7 @@ fn options_prompt_gates_required_groups() {
 
 #[test]
 fn changing_options_deletes_the_previous_options_files() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = tempfile::tempdir().expect("create temporary directory for the option mod test");
     let (mod_zip, output, session) = option_session(&dir);
     let rx = session.subscribe();
 
@@ -642,7 +677,7 @@ fn install_batch_reports_progress_and_aggregates_failures() {
         .with_file("content/a.txt")
         .write(dir.path(), "good.zip");
     let junk = dir.path().join("junk.zip");
-    std::fs::write(&junk, b"not a zip file").unwrap();
+    std::fs::write(&junk, b"not a zip file").expect("write invalid zip fixture for batch install");
 
     let (events, result) = run(&session, &rx, Command::InstallBatch {
         paths:   vec![good.clone(), junk.clone()],
@@ -700,7 +735,7 @@ fn every_dispatched_command_finishes_with_a_job_done_event() {
 fn profiles_keep_their_own_pending_files() {
     let (dir, session) = temp_session();
     let rx = session.subscribe();
-    let other = ProfileName::parse("Other").unwrap();
+    let other = ProfileName::parse("Other").expect("valid Other profile name");
 
     let (_, result) = run(&session, &rx, Command::CreateProfile(other.clone()));
     result.expect("create profile succeeds");
@@ -719,7 +754,7 @@ fn profiles_keep_their_own_pending_files() {
     let (_, result) = run(
         &session,
         &rx,
-        Command::SwitchProfile(ProfileName::parse("Default").unwrap()),
+        Command::SwitchProfile(ProfileName::parse("Default").expect("valid Default profile name")),
     );
     result.expect("switch succeeds");
     assert_eq!(snapshot(&session).profile.as_str(), "Default");
@@ -738,7 +773,7 @@ fn profiles_keep_their_own_pending_files() {
 fn add_to_profile_saves_the_target_profile() {
     let (dir, session) = temp_session();
     let rx = session.subscribe();
-    let other = ProfileName::parse("Other").unwrap();
+    let other = ProfileName::parse("Other").expect("valid Other profile name");
     let path = Fixture::new("Test Mod")
         .with_file("content/a.txt")
         .write(dir.path(), "mod.zip");
@@ -750,7 +785,7 @@ fn add_to_profile_saves_the_target_profile() {
     let (_, result) = run(
         &session,
         &rx,
-        Command::SwitchProfile(ProfileName::parse("Default").unwrap()),
+        Command::SwitchProfile(ProfileName::parse("Default").expect("valid Default profile name")),
     );
     result.expect("switch succeeds");
     let (_, result) = run(&session, &rx, Command::AddToProfile {
@@ -760,7 +795,8 @@ fn add_to_profile_saves_the_target_profile() {
     result.expect("add to profile succeeds");
 
     // The target profile is saved right away (§22.31).
-    let saved = std::fs::read_to_string(profile_file(&session, "Other")).unwrap();
+    let saved = std::fs::read_to_string(profile_file(&session, "Other"))
+        .expect("read the saved Other profile");
     assert!(saved.contains("Test Mod"), "profile.yml: {saved}");
 }
 
@@ -768,7 +804,7 @@ fn add_to_profile_saves_the_target_profile() {
 fn adding_a_mod_to_another_profile_keeps_its_options() {
     let (dir, session) = temp_session();
     let rx = session.subscribe();
-    let other = ProfileName::parse("Other").unwrap();
+    let other = ProfileName::parse("Other").expect("valid Other profile name");
     let path = Fixture::new("Test Mod")
         .with_required_option("group", "a")
         .with_file("content/a.txt")
@@ -809,7 +845,7 @@ fn adding_a_mod_to_another_profile_keeps_its_options() {
     let (_, result) = run(
         &session,
         &rx,
-        Command::SwitchProfile(ProfileName::parse("Default").unwrap()),
+        Command::SwitchProfile(ProfileName::parse("Default").expect("valid Default profile name")),
     );
     result.expect("switch succeeds");
     let (_, result) = run(&session, &rx, Command::AddToProfile {
@@ -830,7 +866,7 @@ fn adding_a_mod_to_another_profile_keeps_its_options() {
 fn adding_a_mod_to_another_profile_keeps_its_state() {
     let (dir, session) = temp_session();
     let rx = session.subscribe();
-    let other = ProfileName::parse("Other").unwrap();
+    let other = ProfileName::parse("Other").expect("valid Other profile name");
     let path = Fixture::new("Test Mod")
         .with_file("content/a.txt")
         .write(dir.path(), "mod.zip");
@@ -847,7 +883,7 @@ fn adding_a_mod_to_another_profile_keeps_its_state() {
     let (_, result) = run(
         &session,
         &rx,
-        Command::SwitchProfile(ProfileName::parse("Default").unwrap()),
+        Command::SwitchProfile(ProfileName::parse("Default").expect("valid Default profile name")),
     );
     result.expect("switch succeeds");
     let (_, result) = run(&session, &rx, Command::AddToProfile {
@@ -896,7 +932,8 @@ fn update_from_path_saves_the_profile() {
     result.expect("update install succeeds");
 
     // The replacement is saved right away (§22.38).
-    let saved = std::fs::read_to_string(profile_file(&session, "Default")).unwrap();
+    let saved = std::fs::read_to_string(profile_file(&session, "Default"))
+        .expect("read the saved Default profile");
     assert!(saved.contains("2.0.0"), "profile.yml: {saved}");
     assert_eq!(snapshot(&session).entries[0].meta.version, "2.0.0");
 }
@@ -911,8 +948,8 @@ fn renaming_a_profile_moves_its_directory_and_pending_files() {
     install(&session, &rx, &path);
 
     let (_, result) = run(&session, &rx, Command::RenameProfile {
-        from: ProfileName::parse("Default").unwrap(),
-        to:   ProfileName::parse("Renamed").unwrap(),
+        from: ProfileName::parse("Default").expect("valid Default profile name"),
+        to:   ProfileName::parse("Renamed").expect("valid Renamed profile name"),
     });
     result.expect("rename succeeds");
 
@@ -930,7 +967,7 @@ fn the_active_profile_cannot_be_deleted() {
     let (_, result) = run(
         &session,
         &rx,
-        Command::DeleteProfile(ProfileName::parse("Default").unwrap()),
+        Command::DeleteProfile(ProfileName::parse("Default").expect("valid Default profile name")),
     );
     let error = result.expect_err("deleting the active profile fails");
     assert!(error.to_string().contains("active profile"), "{error}");
@@ -948,14 +985,14 @@ fn the_active_profile_cannot_be_deleted() {
 fn deleting_a_profile_removes_its_directory() {
     let (_dir, session) = temp_session();
     let rx = session.subscribe();
-    let other = ProfileName::parse("Other").unwrap();
+    let other = ProfileName::parse("Other").expect("valid Other profile name");
     let (_, result) = run(&session, &rx, Command::CreateProfile(other.clone()));
     result.expect("create profile succeeds");
     // Switch away, so the profile is not the active one any more.
     let (_, result) = run(
         &session,
         &rx,
-        Command::SwitchProfile(ProfileName::parse("Default").unwrap()),
+        Command::SwitchProfile(ProfileName::parse("Default").expect("valid Default profile name")),
     );
     result.expect("switch succeeds");
     let (_, result) = run(&session, &rx, Command::DeleteProfile(other));
@@ -980,7 +1017,7 @@ fn deleting_a_profile_removes_orphaned_mod_files() {
     let id = install(&session, &rx, &mod_zip);
     // The stored copy of the mod (name is sanitised by the core).
     let stored = std::fs::read_dir(session.core().settings().mods_dir())
-        .unwrap()
+        .expect("read the installed mods directory")
         .filter_map(|e| e.ok().map(|e| e.path()))
         .find(|p| p.extension().is_some_and(|e| e == "zip"))
         .expect("mod file stored");
@@ -988,7 +1025,7 @@ fn deleting_a_profile_removes_orphaned_mod_files() {
 
     // Copy the mod into another profile, then delete that profile: the file
     // stays, because the active profile still uses it.
-    let other = ProfileName::parse("Other").unwrap();
+    let other = ProfileName::parse("Other").expect("valid Other profile name");
     let (_, result) = run(&session, &rx, Command::CreateProfile(other.clone()));
     result.expect("create profile succeeds");
     let (_, result) = run(&session, &rx, Command::SwitchProfile(other.clone()));
@@ -996,7 +1033,7 @@ fn deleting_a_profile_removes_orphaned_mod_files() {
     let (_, result) = run(
         &session,
         &rx,
-        Command::SwitchProfile(ProfileName::parse("Default").unwrap()),
+        Command::SwitchProfile(ProfileName::parse("Default").expect("valid Default profile name")),
     );
     result.expect("switch back succeeds");
     let (_, result) = run(&session, &rx, Command::AddToProfile {
@@ -1010,7 +1047,7 @@ fn deleting_a_profile_removes_orphaned_mod_files() {
 
     // Uninstall from the active profile and delete the last referencing
     // profile: now the file is orphaned and must go.
-    let other2 = ProfileName::parse("Other2").unwrap();
+    let other2 = ProfileName::parse("Other2").expect("valid Other2 profile name");
     let (_, result) = run(&session, &rx, Command::CreateProfile(other2.clone()));
     result.expect("create second profile succeeds");
     let (_, result) = run(&session, &rx, Command::SwitchProfile(other2.clone()));
@@ -1018,7 +1055,7 @@ fn deleting_a_profile_removes_orphaned_mod_files() {
     let (_, result) = run(
         &session,
         &rx,
-        Command::SwitchProfile(ProfileName::parse("Default").unwrap()),
+        Command::SwitchProfile(ProfileName::parse("Default").expect("valid Default profile name")),
     );
     result.expect("switch back succeeds");
     let (_, result) = run(&session, &rx, Command::AddToProfile {
@@ -1183,17 +1220,18 @@ fn switching_to_a_profile_created_outside_ukmm_works() {
     // A profile directory that UKMM has never seen.
     let profiles_dir = session.core().settings().profiles_dir();
     let outside = profiles_dir.join("Outside");
-    std::fs::create_dir_all(&outside).unwrap();
+    std::fs::create_dir_all(&outside).expect("create the external profile directory");
     std::fs::write(
         outside.join("profile.yml"),
-        uk_util::yaml::to_string(&uk_manager::mods::Profile::default()).unwrap(),
+        uk_util::yaml::to_string(&uk_manager::mods::Profile::default())
+            .expect("serialize the external profile fixture"),
     )
-    .unwrap();
+    .expect("write the external profile fixture");
 
     let (_, result) = run(
         &session,
         &rx,
-        Command::SwitchProfile(ProfileName::parse("Outside").unwrap()),
+        Command::SwitchProfile(ProfileName::parse("Outside").expect("valid Outside profile name")),
     );
     result.expect("switch succeeds");
     assert_eq!(snapshot(&session).profile.as_str(), "Outside");
@@ -1207,12 +1245,12 @@ fn deleting_a_profile_created_outside_ukmm_works() {
     // A profile directory the core never loaded (it appeared after startup):
     // deleting it must not panic in `get_profile`.
     let outside = session.core().settings().profiles_dir().join("Outside");
-    std::fs::create_dir_all(&outside).unwrap();
+    std::fs::create_dir_all(&outside).expect("create the external profile directory");
 
     let (_, result) = run(
         &session,
         &rx,
-        Command::DeleteProfile(ProfileName::parse("Outside").unwrap()),
+        Command::DeleteProfile(ProfileName::parse("Outside").expect("valid Outside profile name")),
     );
     result.expect("delete succeeds");
     assert!(!outside.exists());
@@ -1225,13 +1263,14 @@ fn a_panicking_job_yields_job_done_err_and_the_session_survives() {
     // A profile directory whose profile.yml cannot be parsed: loading it
     // panics inside the core, which the worker must contain (plan §6.9).
     let broken = session.core().settings().profiles_dir().join("Broken");
-    std::fs::create_dir_all(&broken).unwrap();
-    std::fs::write(broken.join("profile.yml"), "not: [valid").unwrap();
+    std::fs::create_dir_all(&broken).expect("create the broken profile directory");
+    std::fs::write(broken.join("profile.yml"), "not: [valid")
+        .expect("write malformed profile YAML");
 
     let (events, result) = run(
         &session,
         &rx,
-        Command::DeleteProfile(ProfileName::parse("Broken").unwrap()),
+        Command::DeleteProfile(ProfileName::parse("Broken").expect("valid Broken profile name")),
     );
     let error = result.expect_err("panicking job yields JobDone(Err)");
     assert!(matches!(error, AppError::Other(_)), "{error}");
@@ -1331,7 +1370,8 @@ fn save_settings_validates_before_saving() {
     let rx = session.subscribe();
     let core = session.core();
     let old = core.settings().clone();
-    let mut draft = crate::settings::SettingsDraft::try_from_settings(&old).unwrap();
+    let mut draft = crate::settings::SettingsDraft::try_from_settings(&old)
+        .expect("build a draft from the saved settings");
     // A broken Switch config (ZArchive pointing nowhere) plus a valid scalar
     // edit: the whole save must fail, and nothing may be persisted.
     draft.switch = Some(crate::settings::PlatformDraft {
@@ -1361,7 +1401,8 @@ fn save_settings_roundtrip_and_event() {
     let rx = session.subscribe();
     let core = session.core();
     let old = core.settings().clone();
-    let mut draft = crate::settings::SettingsDraft::try_from_settings(&old).unwrap();
+    let mut draft = crate::settings::SettingsDraft::try_from_settings(&old)
+        .expect("build a draft from the saved settings");
     draft.show_changelog = !old.show_changelog;
     draft.storage_dir = _dir.path().join("storage2");
     let (events, result) = run(&session, &rx, Command::SaveSettings(draft));
@@ -1377,7 +1418,7 @@ fn save_settings_roundtrip_and_event() {
     assert_eq!(saved.storage_dir, _dir.path().join("storage2"));
     assert_eq!(saved.format_version, uk_manager::settings::FORMAT_VERSION);
     // v2 files no longer contain the legacy lang field.
-    let text = std::fs::read_to_string(saved.file_path()).unwrap();
+    let text = std::fs::read_to_string(saved.file_path()).expect("read the saved settings YAML");
     assert!(
         !text.contains("lang:"),
         "lang must be omitted in v2: {text}"
@@ -1392,12 +1433,13 @@ fn save_settings_wipe_failure_aborts_save() {
     // A valid Wii U config (fake unpacked dump) with a deploy output.
     let dump_root = dir.path().join("dump");
     let content = dump_root.join("content");
-    std::fs::create_dir_all(content.join("Map/MainField/A-1")).unwrap();
+    std::fs::create_dir_all(content.join("Map/MainField/A-1"))
+        .expect("create synthetic dump content directory");
     std::fs::write(
         content.join("Map/MainField/A-1/A-1.00_Clustering.sblwp"),
         b"",
     )
-    .unwrap();
+    .expect("write synthetic dump map file");
     let dump = Arc::new(
         uk_reader::ResourceReader::from_unpacked_dirs(
             Some(&content),
@@ -1405,7 +1447,7 @@ fn save_settings_wipe_failure_aborts_save() {
             None::<&Path>,
             Endian::Big,
         )
-        .unwrap(),
+        .expect("open synthetic dump for the wipe failure test"),
     );
     let deploy = uk_manager::settings::DeployConfig {
         output: dir.path().join("out"),
@@ -1420,15 +1462,24 @@ fn save_settings_wipe_failure_aborts_save() {
             deploy_config: Some(deploy.clone()),
         });
         *core.settings_mut() = s.clone();
-        core.settings().save().unwrap();
+        core.settings()
+            .save()
+            .expect("save the initial deploy settings");
         s
     };
     // Make the wipe fail: the content output path exists as a *file*, so
     // remove_dir_all errors.
     let (wipe_content, _wipe_aoc) = deploy.final_output_paths(Endian::Big);
-    std::fs::create_dir_all(wipe_content.parent().unwrap()).unwrap();
-    std::fs::write(&wipe_content, b"not a dir").unwrap();
-    let mut draft = crate::settings::SettingsDraft::try_from_settings(&old).unwrap();
+    std::fs::create_dir_all(
+        wipe_content
+            .parent()
+            .expect("deploy content path has a parent directory"),
+    )
+    .expect("create the parent directory for the deploy output");
+    std::fs::write(&wipe_content, b"not a dir")
+        .expect("create a file where the deploy directory should be");
+    let mut draft = crate::settings::SettingsDraft::try_from_settings(&old)
+        .expect("build a draft from the saved settings");
     draft
         .platform_draft_mut(uk_manager::settings::Platform::WiiU)
         .deploy_config
@@ -1451,10 +1502,17 @@ fn save_settings_wipe_failure_aborts_save() {
 
 /// The names of the files in a zip archive.
 fn zip_entries(path: &Path) -> Vec<String> {
-    let file = std::fs::File::open(path).unwrap();
-    let mut archive = zip::ZipArchive::new(file).unwrap();
+    let file = std::fs::File::open(path).expect("open installed mod zip");
+    let mut archive = zip::ZipArchive::new(file).expect("read installed mod zip archive");
     (0..archive.len())
-        .map(|index| archive.by_index(index).unwrap().name().unwrap().to_string())
+        .map(|index| {
+            archive
+                .by_index(index)
+                .expect("read installed mod zip entry")
+                .name()
+                .expect("installed mod zip entry has a name")
+                .to_string()
+        })
         .collect()
 }
 

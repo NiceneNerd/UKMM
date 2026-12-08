@@ -1,15 +1,21 @@
 //! Registration of the `bcml:` URL scheme so the OS can forward GameBanana
 //! one-click links to UKMM.
 
-#![allow(unused_imports)]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+use std::env;
+#[cfg(target_os = "linux")]
+use std::process::Command;
 
-use std::{env, fs, path::PathBuf, process::Command};
-
-use anyhow_ext::{Context, Result, anyhow};
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+use anyhow_ext::Context;
+use anyhow_ext::Result;
+#[cfg(target_os = "linux")]
+use fs_err as fs;
 #[cfg(target_os = "windows")]
-use winreg::RegKey;
-#[cfg(target_os = "windows")]
-use winreg::enums::*;
+use winreg::{
+    RegKey,
+    enums::{HKEY_CURRENT_USER, KEY_READ},
+};
 
 pub fn register_url_handler() -> Result<()> {
     #[cfg(target_os = "windows")]
@@ -19,14 +25,11 @@ pub fn register_url_handler() -> Result<()> {
     Ok(())
 }
 
-#[cfg(not(target_os = "windows"))]
+#[cfg(target_os = "linux")]
 fn linux_create_handler() -> Result<()> {
     let home_dir = dirs2::home_dir().context("Failed to find home directory")?;
-    let schema_file = home_dir
-        .join(".local")
-        .join("share")
-        .join("applications")
-        .join("ukmm.desktop");
+    let applications_dir = home_dir.join(".local/share/applications");
+    let schema_file = applications_dir.join("ukmm.desktop");
 
     if schema_file.exists() {
         return Ok(());
@@ -40,21 +43,21 @@ Comment=Starts U-King Mod Manager
 Exec={} %u
 StartupNotify=false
 MimeType=x-scheme-handler/bcml;",
-        env::current_exe()?.display()
+        env::current_exe()
+            .context("Failed to locate the UKMM executable")?
+            .display()
     );
 
-    fs::create_dir_all(schema_file.parent().unwrap()).context("Failed to create directories")?;
-    fs::write(&schema_file, desktop.trim()).context("Failed to write to schema file")?;
+    fs::create_dir_all(&applications_dir).context("Failed to create desktop entry directory")?;
+    fs::write(&schema_file, desktop.trim()).context("Failed to write desktop entry")?;
     Command::new("xdg-mime")
-        .args([
-            "default",
-            schema_file.to_str().unwrap(),
-            "x-scheme-handler/bcml",
-        ])
+        .arg("default")
+        .arg(&schema_file)
+        .arg("x-scheme-handler/bcml")
         .status()
         .context("Failed to execute xdg-mime command")?;
     Command::new("update-desktop-database")
-        .arg(schema_file.parent().unwrap())
+        .arg(&applications_dir)
         .status()
         .context("Failed to update desktop files database")?;
     Ok(())
@@ -66,13 +69,14 @@ fn win_create_handler() -> Result<()> {
     let bcml_key = hkcu
         .create_subkey("Software\\Classes\\bcml")
         .context("Failed to create or open bcml registry key")?;
-    let exec_path = env::current_exe().unwrap().to_string_lossy().to_string();
+    let exe = env::current_exe().context("Failed to locate the UKMM executable")?;
+    let exec_path = exe.to_string_lossy();
 
     let command_key_path = "Software\\Classes\\bcml\\shell\\open\\command";
     match hkcu.open_subkey_with_flags(command_key_path, KEY_READ) {
         Ok(okey) => {
             let value: String = okey.get_value("").context("Failed to get registry value")?;
-            if !value.contains(&exec_path) {
+            if !value.contains(exec_path.as_ref()) {
                 set_windows_registry(&bcml_key.0, &exec_path)?;
             }
         }

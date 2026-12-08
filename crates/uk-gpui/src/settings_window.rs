@@ -107,12 +107,7 @@ impl SettingsWindow {
                     this.persist(|ui| ui.window_opacity = *opacity);
                 }
                 SettingsUiEvent::Theme(kind) => {
-                    theme::apply(
-                        *kind,
-                        this.frontend.font_scale,
-                        this.frontend.window_opacity,
-                        cx,
-                    );
+                    // Let the workbench apply the choice; it owns the System watcher.
                     this.persist(|ui| ui.theme = kind.name().to_string());
                     this.frontend.theme = *kind;
                     cx.emit(SettingsWindowEvent::Frontend(this.frontend));

@@ -40,6 +40,7 @@ use crate::{
         SessionView, dispatch_command, submit_command, submit_deferred_command,
         submit_replacement_command,
     },
+    theme,
 };
 
 const COLUMN_COUNT: usize = 5;
@@ -68,15 +69,22 @@ struct DragPreview {
 }
 
 impl Render for DragPreview {
-    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let ui = Theme::global(cx);
+        let accent = theme::accent(cx);
+        let background = if theme::current(cx) == theme::Kind::System {
+            ui.muted
+        } else {
+            accent
+        };
         div()
             .px_3()
             .py_2()
-            .rounded(gpui_kit::component::theme::Theme::global(_cx).radius)
+            .rounded(ui.radius)
             .border_1()
-            .border_color(gpui_kit::component::theme::Theme::global(_cx).accent)
-            .bg(gpui_kit::component::theme::Theme::global(_cx).accent)
-            .text_color(gpui_kit::component::theme::Theme::global(_cx).foreground)
+            .border_color(accent)
+            .bg(background)
+            .text_color(ui.foreground)
             .child(self.name.clone())
     }
 }
@@ -356,7 +364,7 @@ impl ModsUi {
                     "{enabled} {active_label} / {total} {mods_label} / {displayed} \
                      {displayed_label}"
                 ),
-                ui.accent,
+                theme::accent(cx),
             ))
             .child(
                 Input::new(&self.filter)
@@ -639,7 +647,7 @@ impl TableDelegate for ModsDelegate {
             return div().id(("mod-row", row_ix));
         };
         let selected = self.view.read(cx).selected().contains(&id);
-        let accent = gpui_kit::component::theme::Theme::global(cx).accent;
+        let accent = theme::accent(cx);
 
         div()
             .id(("mod-row", id.0))
@@ -698,7 +706,7 @@ impl TableDelegate for ModsDelegate {
         );
         let drag_view = self.view.clone();
         let disabled = self.view.read(cx).is_busy() || window.has_active_dialog(cx);
-        let accent = gpui_kit::component::theme::Theme::global(cx).accent;
+        let accent = theme::accent(cx);
         let content = match col_ix {
             0 => {
                 let id = entry.id;
@@ -1574,6 +1582,7 @@ impl Render for ProfileManager {
         // targets borrows the app mutably, and a borrow of the live theme
         // would still be alive across that call.
         let theme = Theme::global(cx).clone();
+        let accent = theme::accent(cx);
         let busy = self.view.read(cx).is_busy();
 
         let (profiles, current) = {
@@ -1709,8 +1718,7 @@ impl Render for ProfileManager {
                                 )
                                 .when(in_use, |this| {
                                     this.child(
-                                        design::pill(label_in_use.clone(), theme.accent)
-                                            .flex_shrink_0(),
+                                        design::pill(label_in_use.clone(), accent).flex_shrink_0(),
                                     )
                                 });
 
@@ -1724,7 +1732,7 @@ impl Render for ProfileManager {
                                 .border_color(theme.border)
                                 .when(is_selected, |this| {
                                     this.bg(theme.selection).child(
-                                        div().w(px(2.)).h(px(24.)).flex_shrink_0().bg(theme.accent),
+                                        div().w(px(2.)).h(px(24.)).flex_shrink_0().bg(accent),
                                     )
                                 })
                                 .child(
@@ -1826,7 +1834,7 @@ impl Render for ProfileManager {
                                     .items_center()
                                     .gap_2()
                                     .when(selected_is_current, |this| {
-                                        this.child(design::pill(label_in_use.clone(), theme.accent))
+                                        this.child(design::pill(label_in_use.clone(), accent))
                                     })
                                     .when(!selected_is_current, |this| {
                                         this.child({
