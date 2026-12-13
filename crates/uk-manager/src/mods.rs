@@ -724,6 +724,9 @@ pub fn convert_gfx(
     meta: Option<Meta>,
 ) -> Result<PathBuf> {
     log::info!("Attempting to convert mod at {}", path.display());
+    // Only an archive we extracted ourselves gets a downloaded image written
+    // next to its metadata; a user's own folder is left alone.
+    let mut extracted = false;
     let path = if path.is_file() {
         let ext = path
             .extension()
@@ -765,6 +768,7 @@ pub fn convert_gfx(
                 .context("Failed to open ZIP")?
                 .extract(&*tmpdir)
                 .context("Failed to extract ZIP")?;
+            extracted = true;
             if meta.is_none() {
                 find_rules(&tmpdir).context("Could not find rules.txt in extracted mod")?
             } else {
@@ -775,6 +779,7 @@ pub fn convert_gfx(
             log::info!("Extracting 7Z file...");
             let tmpdir = util::get_temp_folder();
             extract_7z(path, &tmpdir).context("Failed to extract 7Z file")?;
+            extracted = true;
             if meta.is_none() {
                 find_rules(&tmpdir).context("Could not find rules.txt in extracted mod")?
             } else {
@@ -785,6 +790,7 @@ pub fn convert_gfx(
             log::info!("Extracting RAR file...");
             let tmpdir = util::get_temp_folder();
             extract_rar(path, tmpdir.as_path())?;
+            extracted = true;
             if meta.is_none() {
                 find_rules(&tmpdir).context("Could not find rules.txt in extracted mod")?
             } else {
@@ -806,6 +812,9 @@ pub fn convert_gfx(
     let temp = util::get_temp_folder();
     log::debug!("Temp folder: {}", temp.display());
     log::info!("Attempting to convert mod...");
+    if extracted {
+        util::fetch_remote_meta_image(&path);
+    }
     let packer = ModPacker::new(path, &*temp, meta, vec![
         core.settings()
             .dump()

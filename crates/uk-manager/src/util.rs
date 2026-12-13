@@ -130,6 +130,106 @@ pub fn clear_temp() {
 
 pub static USE_SZ: AtomicBool = AtomicBool::new(true);
 
+/// Downloads the image a mod's `info.json`/`rules.txt` points at when that
+/// reference is a URL, saving it in the mod root so the packer embeds it.
+pub fn fetch_remote_meta_image(source_dir: &Path) {
+    let Some(reference) = uk_mod::pack::meta_image_ref(source_dir) else {
+        return;
+    };
+    if !reference.starts_with("http") {
+        return;
+    }
+    match download_image(&reference) {
+        Ok((name, data)) => {
+            if let Err(error) = fs_err::write(source_dir.join(&name), &data) {
+                log::warn!("Could not save the mod image {name}: {error}");
+            }
+        }
+        Err(error) => log::warn!("Could not download the mod image {reference}: {error}"),
+    }
+}
+
+/// Fetches an image, returning the file name to save it under and its bytes.
+fn download_image(url: &str) -> anyhow_ext::Result<(String, Vec<u8>)> {
+    use std::io::Write;
+
+    const TIMEOUT: std::time::Duration = std::time::Duration::from_secs(15);
+    const LIMIT: usize = 16 * 1024 * 1024;
+
+    /// Stops the download instead of buffering an oversized image.
+    struct Capped {
+        buf:   Vec<u8>,
+        limit: usize,
+    }
+    impl Write for Capped {
+        fn write(&mut self, data: &[u8]) -> std::io::Result<usize> {
+            if self.buf.len() + data.len() > self.limit {
+                return Err(std::io::Error::other("the image is too large"));
+            }
+            self.buf.extend_from_slice(data);
+            Ok(data.len())
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    let uri = url.try_into()?;
+    let mut request = http_req::request::Request::new(&uri);
+    request
+        .header("User-Agent", "UKMM")
+        .method(http_req::request::Method::GET)
+        .timeout(TIMEOUT)
+        .redirect_policy(http_req::request::RedirectPolicy::Limit(5));
+
+    let mut body = Capped {
+        buf:   Vec::new(),
+        limit: LIMIT,
+    };
+    request
+        .send(&mut body)
+        .context("HTTP request failed")
+        .and_then(|response| {
+            if response.status_code().is_success() {
+                Ok(())
+            } else {
+                anyhow_ext::bail!("HTTP status {}", response.status_code())
+            }
+        })?;
+
+    let extension = image_extension(&body.buf).context("the download is not a supported image")?;
+    // The packer looks the file up by the name the meta file uses, so keep
+    // that name when it has a usable extension.
+    let name = uk_mod::pack::image_file_name(url)
+        .filter(|name| {
+            Path::new(name)
+                .extension()
+                .and_then(|e| e.to_str())
+                .is_some_and(|e| {
+                    matches!(
+                        e.to_ascii_lowercase().as_str(),
+                        "jpg" | "jpeg" | "png" | "svg"
+                    )
+                })
+        })
+        .map(|name| name.to_string())
+        .unwrap_or_else(|| format!("thumb.{extension}"));
+    Ok((name, body.buf))
+}
+
+/// The image format of some bytes, by signature.
+fn image_extension(data: &[u8]) -> Option<&'static str> {
+    if data.starts_with(b"\x89PNG") {
+        Some("png")
+    } else if data.starts_with(b"\xff\xd8\xff") {
+        Some("jpg")
+    } else {
+        let head = String::from_utf8_lossy(&data[..data.len().min(512)]).to_lowercase();
+        head.contains("<svg").then_some("svg")
+    }
+}
+
 pub fn extract_7z(file: &Path, folder: &Path) -> anyhow_ext::Result<()> {
     static SZ_EXISTS: LazyLock<bool> = LazyLock::new(|| {
         match std::process::Command::new("7z")

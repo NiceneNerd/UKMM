@@ -162,6 +162,39 @@ impl From<BnpGroup> for ExclusiveOptionGroup {
     }
 }
 
+/// The file name an image reference points at, without any directory or
+/// query parts.
+pub fn image_file_name(reference: &str) -> Option<&str> {
+    let name = reference.rsplit('/').next()?.trim();
+    let name = name.split('?').next().unwrap_or(name);
+    (!name.is_empty()).then_some(name)
+}
+
+/// The image a GameBanana `info.json` or BCML `rules.txt` points at, if any.
+/// A bare file name is a file in the mod root; anything else is a URL.
+pub fn meta_image_ref(source_dir: &Path) -> Option<std::string::String> {
+    #[derive(Deserialize)]
+    struct ImageRef {
+        image: Option<String>,
+    }
+    fn non_empty(value: Option<&str>) -> Option<std::string::String> {
+        let value = value?.trim();
+        (!value.is_empty()).then(|| value.to_string())
+    }
+    let info_json = source_dir.join("info.json");
+    if info_json.is_file() {
+        let info: ImageRef = serde_json::from_reader(fs::File::open(info_json).ok()?).ok()?;
+        return non_empty(info.image.as_deref());
+    }
+    let rules = source_dir.join("rules.txt");
+    if rules.is_file() {
+        let mut ini = configparser::ini::Ini::new();
+        ini.load(&rules).ok()?;
+        return non_empty(ini.get("Definition", "image").as_deref());
+    }
+    None
+}
+
 impl ModPacker {
     pub fn parse_rules(path: PathBuf) -> Result<Meta> {
         use configparser::ini::Ini;
@@ -676,6 +709,27 @@ impl ModPacker {
                 }
             }
         }
+        // GameBanana and BCML mods name their image in `info.json`/`rules.txt`
+        // instead of `thumb.*`. Pack that file when it sits in the mod root;
+        // a URL's file name is packed when the caller has downloaded it.
+        if let Some(image) = meta_image_ref(&self.source_dir)
+            && let Some(name) = image_file_name(&image)
+        {
+            let path = self.source_dir.join(name);
+            let ext = path
+                .extension()
+                .and_then(|e| e.to_str())
+                .map(str::to_ascii_lowercase)
+                .filter(|e| matches!(e.as_str(), "jpg" | "jpeg" | "png" | "svg"));
+            if path.is_file()
+                && let Some(ext) = ext
+            {
+                let mut zip = self.zip.lock();
+                zip.start_file(format!("thumb.{ext}"), self._zip_opts)?;
+                zip.write_all(&fs::read(&path)?)?;
+                return Ok(());
+            }
+        }
         Ok(())
     }
 
@@ -804,6 +858,76 @@ mod tests {
                 .get_versions(Path::new("Actor/ActorLink/Test.bxml"))
                 .is_ok(),
             "the empty member must have data in the packed mod"
+        );
+    }
+
+    /// Packs a source folder whose meta file names an image, and returns the
+    /// thumbnail the packed mod ends up with.
+    fn pack_with_meta_image(meta_file: &str, meta_contents: &str) -> Option<Vec<u8>> {
+        let dir = tempfile::tempdir().unwrap();
+        let source = dir.path().join("source");
+        fs::create_dir_all(source.join("content")).unwrap();
+        fs::write(source.join(meta_file), meta_contents).unwrap();
+        fs::write(source.join("Image - Test.png"), b"png bytes").unwrap();
+
+        let packed = ModPacker::new(
+            &source,
+            dir.path(),
+            Some(Meta::blank(ModPlatform::Specific(Endian::Big))),
+            vec![],
+        )
+        .unwrap()
+        .pack()
+        .unwrap();
+        crate::unpack::read_thumbnail(&packed).unwrap()
+    }
+
+    #[test]
+    fn the_image_an_info_json_names_is_packed_as_the_thumbnail() {
+        assert_eq!(
+            pack_with_meta_image(
+                "info.json",
+                r#"{"name": "Test", "image": "Image - Test.png"}"#,
+            ),
+            Some(b"png bytes".to_vec())
+        );
+    }
+
+    #[test]
+    fn the_image_a_rules_txt_names_is_packed_as_the_thumbnail() {
+        assert_eq!(
+            pack_with_meta_image(
+                "rules.txt",
+                "[Definition]\nname = Test\nimage = Image - Test.png\n",
+            ),
+            Some(b"png bytes".to_vec())
+        );
+    }
+
+    #[test]
+    fn an_image_url_is_left_for_the_caller_to_fetch() {
+        assert_eq!(
+            pack_with_meta_image(
+                "info.json",
+                r#"{"name": "Test", "image": "https://example.com/test.png"}"#,
+            ),
+            None
+        );
+    }
+
+    #[test]
+    fn an_image_reference_is_reduced_to_its_file_name() {
+        assert_eq!(
+            image_file_name("https://example.com/mods/test.png"),
+            Some("test.png")
+        );
+        assert_eq!(
+            image_file_name("https://example.com/mods/test.png?v=2"),
+            Some("test.png")
+        );
+        assert_eq!(
+            image_file_name("Image - Test.png"),
+            Some("Image - Test.png")
         );
     }
 }

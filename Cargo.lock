@@ -10497,6 +10497,7 @@ dependencies = [
  "dirs2",
  "fs-err",
  "glob",
+ "http_req",
  "join_str",
  "junction",
  "jwalk",
