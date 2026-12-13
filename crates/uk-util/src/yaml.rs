@@ -1,8 +1,6 @@
-//! YAML input and output with `serde_yaml` 0.9 compatibility semantics.
+//! YAML input and output with `serde_yaml` 0.9 scalar behavior.
 //!
-//! Use these helpers instead of calling `serde_ryml` directly: its default Core
-//! profile has different scalar behavior from the YAML files UKMM has
-//! historically read and written.
+//! `serde_ryml`'s default Core profile handles scalars differently.
 
 use serde::{Serialize, de::DeserializeOwned};
 

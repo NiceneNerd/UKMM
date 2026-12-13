@@ -1,6 +1,5 @@
-//! Commands: everything a frontend can ask the session to do. Data-only and
-//! serde, so a CLI or remote frontend can send the same commands. The enum
-//! grows per refactor phase.
+//! Commands a frontend sends to the session. Data-only and serde, so the CLI and remote frontends
+//! send the same commands.
 
 use std::path::PathBuf;
 
@@ -13,9 +12,8 @@ use crate::{
     session::ModId,
 };
 
-/// A mod that passed inspection and is ready to install. Constructible only
-/// through [`OptionsPrompt::resolve`] or the no-options path, so installing
-/// with an unmet required option group is unrepresentable.
+/// A mod that passed inspection and is ready to install. Only [`OptionsPrompt::resolve`] and the
+/// no-options path construct one, so an install with an unmet required option group cannot exist.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct InstallCandidate {
     pub(crate) mod_:    Mod,
@@ -48,9 +46,9 @@ pub struct OptionsPrompt {
 }
 
 impl OptionsPrompt {
+    /// A fresh install starts from the mod's default options; an update starts from the picks the
+    /// replaced mod had.
     pub(crate) fn new(mut mod_: Mod, replace: Option<ModId>, picks: Vec<ModOption>) -> Self {
-        // A fresh install starts from the mod's default options; an update
-        // starts from the picks the replaced mod had.
         let defaults = if replace.is_none() {
             mod_.enable_default_options();
             mod_.enabled_options.clone()
@@ -69,19 +67,17 @@ impl OptionsPrompt {
         &self.mod_.meta.options
     }
 
-    /// The mod's display name, for prompts that refer to this install.
+    /// The mod's display name, for prompts.
     pub fn name(&self) -> &str {
         &self.mod_.meta.name
     }
 
-    /// The pre-selected picks (defaults for a fresh install, current picks
-    /// for an update).
+    /// Defaults for a fresh install, the replaced mod's picks for an update.
     pub fn defaults(&self) -> &[ModOption] {
         &self.defaults
     }
 
-    /// Resolves the prompt with the user's picks. `None` when a required
-    /// option group has no pick — the install is refused.
+    /// Returns `None` when a required option group is still unpicked.
     pub fn resolve(self, picks: Vec<ModOption>) -> Option<InstallCandidate> {
         if !required_satisfied(&self.mod_.meta.options, &picks) {
             return None;
@@ -110,20 +106,18 @@ pub enum FolderKind {
 /// Everything a frontend can ask the session to do.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum Command {
-    /// Classify + inspect a path; never blocks on input — answers with
+    /// Classify and inspect a path without waiting for input. Answers with
     /// [`Inspection`](crate::session::Event::Inspection) events.
     Open {
         path: PathBuf,
         meta: Option<Meta>,
     },
-    /// Download a GameBanana one-click URL and inspect the result, as one
-    /// job (busy/progress come from the job lifecycle, not a stray flag).
+    /// Download a GameBanana one-click URL and inspect the result as one job.
     OneClick(String),
-    /// Install an inspected mod (from `Inspection::Ready` or a resolved
-    /// `OptionsPrompt`).
+    /// Install a mod from `Inspection::Ready` or a resolved `OptionsPrompt`.
     Install(InstallCandidate),
-    /// Inspect and install a batch of paths; per-file progress events, one
-    /// aggregated error at the end. `replace` turns installs into updates.
+    /// Inspect and install paths in order, reporting per-file progress and one aggregated error.
+    /// `replace` turns installs into updates.
     InstallBatch {
         paths:   Vec<PathBuf>,
         replace: Option<ModId>,
@@ -136,7 +130,7 @@ pub enum Command {
         id:    ModId,
         picks: Vec<ModOption>,
     },
-    /// Move `ids` so they start at load-order `index` (clamped).
+    /// Move `ids` so they start at load-order `index`, clamped to the list length.
     MoveTo {
         ids:   Vec<ModId>,
         index: usize,
@@ -180,9 +174,8 @@ pub enum Command {
         ids:  Vec<ModId>,
         dest: PathBuf,
     },
-    /// Re-read settings from disk and rebuild the managers, then refresh all
-    /// session state. The frontend saves settings itself (phase 4 owns the
-    /// settings draft) and dispatches this afterwards.
+    /// Re-read settings from disk, rebuild the managers, and refresh session state. The frontend
+    /// saves its settings draft first, then dispatches this.
     Reload,
     /// Import settings from a Cemu `settings.xml`, then reload.
     ImportCemu(PathBuf),
@@ -194,35 +187,31 @@ pub enum Command {
         dest:   PathBuf,
         meta:   Meta,
     },
-    /// Parse a meta file (`info.json` / `rules.txt` / `meta.yml`); answers
-    /// with [`Event::PackageMeta`](crate::session::Event::PackageMeta).
+    /// Parse a meta file (`info.json`, `rules.txt`, or `meta.yml`) and answer with
+    /// [`Event::PackageMeta`](crate::session::Event::PackageMeta).
     ParseMeta(PathBuf),
-    /// Check GitHub for releases; answers with
+    /// Check GitHub for releases. Answers with
     /// [`Event::UpdateAvailable`](crate::session::Event::UpdateAvailable) or
     /// [`Event::Changelog`](crate::session::Event::Changelog).
     CheckForUpdates,
-    /// Download and install a release; answers with
+    /// Download and install a release, then answer with
     /// [`Event::Restart`](crate::session::Event::Restart).
     InstallUpdate(VersionResponse),
-    /// Launch the configured emulator (deploy settings → executable). Runs on
-    /// the worker thread, never in frontend render code.
+    /// Launch the configured emulator on the worker thread, never in render code.
     LaunchEmulator,
     /// Ask the host OS to open a folder in the file manager.
     OpenFolder(FolderKind),
-    /// Register the `bcml:` URL scheme so GameBanana one-click links reach
-    /// UKMM.
+    /// Register the `bcml:` URL scheme so GameBanana one-click links reach UKMM.
     RegisterUrlHandler,
-    /// Validate and save a settings draft (wiping the old deploy output and
-    /// resetting pending when the deploy layout/method/output changed);
-    /// answers with [`Event::SettingsSaved`](crate::session::Event::SettingsSaved)
-    /// after the reload.
+    /// Validate and save a settings draft. Wipes the old deploy output and resets pending changes
+    /// when the deploy layout, method, or output changed. Answers with
+    /// [`Event::SettingsSaved`](crate::session::Event::SettingsSaved) after the reload.
     SaveSettings(crate::settings::SettingsDraft),
 }
 
 impl Command {
-    /// The variant name. Exhaustive by construction: adding a variant without
-    /// a match arm here fails to compile, which is what forces frontends
-    /// (e.g. the CLI in `uk-cli`) to cover every command.
+    /// The variant name. The match is exhaustive, so a new variant fails to compile until it is
+    /// named here, which in turn forces `uk-cli` to cover it.
     pub fn variant_name(&self) -> &'static str {
         match self {
             Self::Open { .. } => "Open",
@@ -261,7 +250,7 @@ impl Command {
         }
     }
 
-    /// All variant names, in declaration order.
+    /// All variant names, in declaration order and matching `variant_name`.
     pub fn variant_names() -> &'static [&'static str] {
         &[
             "Open",
@@ -321,8 +310,7 @@ mod tests {
         .expect("deserialize the mod fixture")
     }
 
-    /// One instance of every variant, serde-round-tripped: this is what makes
-    /// `--json` output (and remote frontends) able to carry any command.
+    /// Every variant must survive serde so `--json` output and remote frontends can carry commands.
     #[test]
     fn every_variant_round_trips_through_serde() {
         let id = ModId(42);

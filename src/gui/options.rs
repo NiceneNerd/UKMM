@@ -11,8 +11,7 @@ use uk_ui::{
 
 use super::App;
 
-/// The options modal: either resolving an install prompt (from the session)
-/// or editing an installed mod's picks (from the snapshot).
+/// The options modal for an install prompt from the session, or for editing an installed mod.
 pub enum OptionsModal {
     Install {
         prompt: Box<OptionsPrompt>,
@@ -26,7 +25,6 @@ pub enum OptionsModal {
 }
 
 impl OptionsModal {
-    /// Opens the modal to edit an installed mod's options.
     pub fn for_mod(id: ModId, groups: Vec<OptionGroup>, picks: Vec<ModOption>) -> Self {
         Self::Edit { id, groups, picks }
     }

@@ -39,14 +39,12 @@ impl VersionResponse {
     }
 }
 
-/// What the frontend should do after checking for releases.
 #[derive(Debug)]
 pub enum ReleaseCheck {
-    /// A newer release exists; offer it to the user.
     OfferUpdate(VersionResponse),
-    /// We are ahead of the newest release; show its changelog.
+    /// The running version is newer than the latest release.
     Changelog(String),
-    /// Nothing to do (up to date, or the check failed).
+    /// The running version matches the latest release, or the check failed.
     None,
 }
 
@@ -55,7 +53,6 @@ pub enum ReleaseCheck {
 /// [`ReleaseCheck::None`], never an error.
 pub fn check_releases(core: &Manager) -> ReleaseCheck {
     let url = "https://api.github.com/repos/NiceneNerd/UKMM/releases?per_page=10";
-    // Small API call: never let a stuck request hold the session worker.
     let mut releases = match http_get_with_timeout(url, API_TIMEOUT).and_then(|bytes| {
         serde_json::from_slice::<Vec<VersionResponse>>(&bytes)
             .context("Failed to parse GitHub response")
@@ -87,10 +84,8 @@ pub fn check_releases(core: &Manager) -> ReleaseCheck {
     }
 }
 
-/// What the frontend should do after installing an update.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum UpdatePlan {
-    /// The executable was swapped; restart the app.
     Restart,
 }
 
@@ -121,11 +116,8 @@ pub fn install_update(version: VersionResponse) -> Result<UpdatePlan> {
     Ok(UpdatePlan::Restart)
 }
 
-/// Extracts the release archive and installs the binary matching `exe`.
-///
-/// The replacement is staged beside the live executable so the final rename
-/// stays on one filesystem. If that final step fails, the previous executable
-/// is restored before the error is returned.
+/// Stages the replacement beside `exe` so installation uses same-filesystem
+/// renames.
 fn install_update_archive(exe: &Path, archive: &Path) -> Result<()> {
     let extracted = extract_update_binary(archive, exe)?;
     let staged = stage_replacement(exe, &extracted)?;
@@ -136,8 +128,7 @@ fn install_update_archive(exe: &Path, archive: &Path) -> Result<()> {
     result
 }
 
-/// Replaces `exe` with `replacement`, restoring `exe` if the second rename
-/// fails. The old executable remains beside the new one as `.bak` on success.
+/// Restores `exe` from its `.bak` file if installing `replacement` fails.
 fn replace_executable(exe: &Path, replacement: &Path) -> Result<()> {
     let backup = exe.with_extension("bak");
     if backup.exists() {
@@ -174,7 +165,6 @@ fn replace_executable(exe: &Path, replacement: &Path) -> Result<()> {
     }
 }
 
-/// Copies the extracted binary to a temporary sibling of the live executable.
 fn stage_replacement(exe: &Path, extracted: &Path) -> Result<PathBuf> {
     let parent = exe
         .parent()
@@ -201,7 +191,6 @@ fn stage_replacement(exe: &Path, extracted: &Path) -> Result<PathBuf> {
     Ok(staged)
 }
 
-/// The release binary corresponding to the currently running frontend.
 fn release_binary_name(exe: &Path) -> &'static str {
     if exe.file_stem().and_then(|name| name.to_str()) == Some("ukmm-legacy") {
         "ukmm-legacy"
@@ -210,7 +199,6 @@ fn release_binary_name(exe: &Path) -> &'static str {
     }
 }
 
-/// Extracts the release archive and returns the matching binary.
 #[cfg(target_os = "windows")]
 fn extract_update_binary(archive: &Path, exe: &Path) -> Result<PathBuf> {
     let temp = get_temp_folder();
@@ -223,7 +211,6 @@ fn extract_update_binary(archive: &Path, exe: &Path) -> Result<PathBuf> {
         .with_context(|| format!("The update archive does not contain {name}"))
 }
 
-/// Extracts the release archive and returns the matching binary.
 #[cfg(not(target_os = "windows"))]
 fn extract_update_binary(archive: &Path, exe: &Path) -> Result<PathBuf> {
     let temp = get_temp_folder();
@@ -246,7 +233,6 @@ fn extract_update_binary(archive: &Path, exe: &Path) -> Result<PathBuf> {
         .with_context(|| format!("The update archive does not contain {name}"))
 }
 
-/// Finds a file with the requested name below `root`.
 fn find_binary(root: &Path, name: &str) -> Option<PathBuf> {
     for entry in fs_err::read_dir(root).ok()?.flatten() {
         let path = entry.path();

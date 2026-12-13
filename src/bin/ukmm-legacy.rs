@@ -1,8 +1,4 @@
-//! The legacy EGUI frontend, as its own binary.
-//!
-//! `ukmm-legacy` always runs the EGUI frontend, so a machine without a
-//! working Vulkan driver can still use UKMM while the GPUI frontend is the
-//! default.
+//! Binary for the EGUI frontend, for machines without a working Vulkan driver.
 
 #![cfg_attr(
     all(not(debug_assertions), target_os = "windows"),

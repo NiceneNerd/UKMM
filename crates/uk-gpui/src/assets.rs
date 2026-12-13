@@ -1,7 +1,7 @@
 //! Font registration.
 //!
-//! GPUI needs the raw font data *before* the first frame, so the faces are
-//! registered in application startup rather than in a view.
+//! GPUI needs the raw font data before the first frame, so the faces are
+//! registered during application startup rather than from a view.
 
 use gpui_kit::App;
 

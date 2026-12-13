@@ -1,16 +1,10 @@
-//! Probe 6 — Markdown rendering.
-//!
-//! `egui_commonmark` is used in exactly two places in UKMM: the mod
-//! description (`src/gui/info.rs`) and the changelog (`src/gui/modals.rs`).
-//! GPUI Kit's replacement is `TextView`, which parses Markdown itself.
+//! Probe 6: renders mod descriptions and changelogs with GPUI Kit's `TextView`.
 
 use gpui_kit::component::text::TextView;
 use gpui_kit::prelude::*;
 use gpui_kit::{Context, IntoElement, Render, Window, div};
 
-/// Renders a Markdown document.
 pub struct MarkdownProbe {
-    /// The Markdown source.
     pub source: String,
 }
 
@@ -29,8 +23,7 @@ impl Render for MarkdownProbe {
     }
 }
 
-/// A representative Markdown document: headings, emphasis, a link, a list,
-/// a code fence and a table — the shapes UKMM actually renders.
+/// Sample containing the Markdown constructs used by mod descriptions and changelogs.
 pub const SAMPLE: &str = "\
 # Changelog
 

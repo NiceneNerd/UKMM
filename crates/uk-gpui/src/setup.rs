@@ -1,9 +1,8 @@
 //! The guided first-run setup flow.
 //!
 //! The wizard owns one uncommitted [`SettingsDraft`] until the user verifies
-//! the complete configuration. Ordinary settings remain available for
-//! advanced changes; this flow only asks for the choices needed to make UKMM
-//! usable.
+//! the whole configuration. Ordinary settings stay available for later changes;
+//! this flow only asks what UKMM needs to be usable.
 
 use std::{path::PathBuf, rc::Rc, sync::Arc};
 
@@ -596,7 +595,6 @@ impl SetupWizard {
         self._tasks.push(task);
     }
 
-    /// Reads a Cemu installation into the draft without saving it.
     fn pick_cemu(&mut self, cx: &mut Context<Self>) {
         let title = self
             .localizer
@@ -761,7 +759,6 @@ impl SetupWizard {
         }
     }
 
-    /// Saves a changed draft, or finishes immediately when it is unchanged.
     fn save_or_finish(&mut self, cx: &mut Context<Self>) {
         let saved = self.session.core().settings().clone();
         if !self.draft.differs_from(&saved) {
@@ -1957,7 +1954,6 @@ impl Render for SetupWizard {
     }
 }
 
-/// Asks for confirmation before closing a dirty setup flow.
 pub fn confirm_quit(window: &mut Window, cx: &mut gpui_kit::App) {
     if window.has_active_dialog(cx) {
         return;

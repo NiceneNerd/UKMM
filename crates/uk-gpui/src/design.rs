@@ -1,10 +1,5 @@
-//! The shared visual language of the GPUI workbench.
-//!
-//! The layout borrows its hierarchy from desktop mod managers such as Mod
-//! Organizer 2 and from Fluent/WinUI: calm neutral surfaces, one clear accent
-//! color for actions and selection, and cards that group related controls.
-//! Keeping those primitives here stops every panel from inventing its own
-//! spacing, radii, and accent treatment.
+//! The shared visual language of the GPUI workbench: neutral surfaces, one
+//! accent color, and the primitives every panel builds from.
 
 use gpui_kit::{
     App, BorderStyle, Bounds, Canvas, Corners, Div, Edges, ElementId, FontWeight, Hsla,

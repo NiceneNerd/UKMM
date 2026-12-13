@@ -59,9 +59,8 @@ pub fn dev_update_mod(core: &Manager, mod_: Mod, source: impl AsRef<Path>) -> Re
     Ok(dirty)
 }
 
-/// Repacks each mod in place from the loose folder at the same index in
-/// `folders` (collected by the frontend) and swaps it into the mod manager.
-/// Returns the manifest of all files affected, for the next merge.
+/// Repacks each mod from the folder at the same index in `folders`. The two
+/// vectors must have equal lengths. Returns the combined manifest for the next merge.
 pub fn dev_update_mods(core: &Manager, mods: Vec<Mod>, folders: Vec<PathBuf>) -> Result<Manifest> {
     if mods.len() != folders.len() {
         anyhow::bail!(

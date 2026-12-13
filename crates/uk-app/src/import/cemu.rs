@@ -1,6 +1,4 @@
-//! Parsing and resolution of Cemu's `settings.xml` / `title_list_cache.xml`,
-//! split from the filesystem effects in [`super::import_cemu_settings`] so the
-//! XML logic can be tested against fixtures.
+//! Parses Cemu settings and resolves game dump paths.
 
 use std::path::{Path, PathBuf};
 
@@ -63,7 +61,7 @@ pub fn find_settings_xml(dirs: &CemuDirs) -> Result<PathBuf> {
     bail!("Could not find Cemu settings file. Please run Cemu at least once to generate it.")
 }
 
-/// Pure: extracts the `mlc_path` entry from `settings.xml` text.
+/// Returns a non-empty `mlc_path`, or `None` for missing or malformed XML.
 pub fn parse_mlc_path(xml: &str) -> Option<PathBuf> {
     let tree = roxmltree::Document::parse(xml).ok()?;
     tree.descendants()
@@ -76,8 +74,8 @@ pub fn parse_mlc_path(xml: &str) -> Option<PathBuf> {
         .flatten()
 }
 
-/// Pure: scrapes the unpacked game's `content` dir from a `<path>` entry in
-/// `settings.xml` that points at `U-King.rpx` (i.e. `<game root>/code/U-King.rpx`).
+/// Finds the game's `content` directory from a `<path>` entry pointing to
+/// `<game root>/code/U-King.rpx`.
 pub fn scrape_game_content_dir(xml: &str) -> Option<PathBuf> {
     xml.lines().map(str::trim).find_map(|line| {
         let inner = line.strip_prefix("<path>")?.strip_suffix("</path>")?;
@@ -95,7 +93,6 @@ pub fn scrape_game_content_dir(xml: &str) -> Option<PathBuf> {
     })
 }
 
-/// One entry of Cemu's `title_list_cache.xml`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TitleEntry {
     pub title_id: String,

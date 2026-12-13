@@ -19,11 +19,7 @@ use uk_util::PathExt;
 
 use crate::settings::{DumpDraft, SettingsDraft};
 
-/// Reads the Cemu configuration and returns the platform settings it implies.
-///
-/// This does not save anything. A guided setup flow can apply the result to an
-/// editable draft, while [`import_cemu_settings`] keeps its existing
-/// save-and-reload behavior.
+/// Reads and validates Cemu configuration without saving settings.
 pub fn preview_cemu_settings(path: &Path) -> Result<PlatformSettings> {
     let dirs = cemu::CemuDirs::detect(path)?;
     let settings_path = cemu::find_settings_xml(&dirs)?;
@@ -79,7 +75,7 @@ pub fn preview_cemu_settings(path: &Path) -> Result<PlatformSettings> {
         .join("Cemu")
         .exists_then()
         .or_else(|| {
-            // glob lists in alphabetical order, so we can just return the last one
+            // glob returns sorted paths, so the last path has the highest AppImage name
             glob::glob(&path.join("Cemu-*-*.AppImage").to_string_lossy())
                 .ok()?
                 .filter_map(Result::ok)
@@ -155,7 +151,6 @@ pub fn cemu_settings_draft(draft: &SettingsDraft, path: &Path) -> Result<Setting
     Ok(draft)
 }
 
-/// Imports the Cemu configuration into the saved settings.
 pub fn import_cemu_settings(core: &Manager, path: &Path) -> Result<()> {
     let imported = preview_cemu_settings(path)?;
     let mut settings = core.settings_mut();
@@ -185,7 +180,7 @@ pub struct BcmlSettings {
     pub store_dir: PathBuf,
 }
 
-/// Pure: parses BCML's `settings.json`.
+/// Parses BCML settings, applying defaults for missing fields.
 pub fn parse_bcml_settings(text: &str) -> Result<BcmlSettings> {
     serde_json::from_str(text).context("Failed to parse BCML settings file")
 }

@@ -1,12 +1,9 @@
 //! Localization.
 //!
-//! `uk-localization` hands out `Cow<'static, str>`, but GPUI wants retained
-//! text as `SharedString`: a `Cow` borrowed from the localization table is
-//! cheap, but the fallback path allocates on every call, and calling
-//! `.localize()` inside `render()` would do that every frame.
-//!
-//! [`Localizer`] caches the localized strings as `SharedString`s and is
-//! rebuilt when the language changes.
+//! GPUI wants retained text as `SharedString`, which allocates, so calling
+//! `.localize()` inside `render()` would allocate for every label on every frame.
+//! A [`Localizer`] caches each resolved key and drops the cache on a language
+//! change.
 
 use std::collections::HashMap;
 

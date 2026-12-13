@@ -1,14 +1,6 @@
 //! Changelog and update dialog.
 //!
-//! # Stable test ids
-//!
-//! - `changelog-dialog-content` — the dialog's content container.
-//! - `changelog-markdown` — the Markdown view holding the changelog text.
-//! - `changelog-patreon` — the Patreon subscription button.
-//! - `changelog-bitcoin` — the Bitcoin copy button.
-//! - `changelog-update` — the update button (only when an update is offered).
-//! - `changelog-cancel` — the cancel button (only when an update is offered).
-//! - `changelog-ok` — the OK button (only when no update is offered).
+//! The `changelog-*` element ids are part of the headless test contract.
 
 use std::{cell::Cell, rc::Rc, sync::Arc};
 

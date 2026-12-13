@@ -1,12 +1,9 @@
 //! The frosted backdrop the window asks the platform for.
 //!
-//! GPUI's [`WindowBackgroundAppearance::Blurred`] hands the window's
-//! backdrop to the platform: macOS puts a `NSVisualEffectView` behind the
-//! content, Windows draws its acrylic backdrop, and Wayland compositors blur
-//! through `ext-background-effect-v1` (COSMIC's Frosted Glass) or the older
-//! KDE blur protocol. The platform owns the effect — the app only says
-//! *where* to blur, and paints its own surfaces translucent enough to let it
-//! through.
+//! The platform owns the effect: macOS uses `NSVisualEffectView`, Windows draws
+//! acrylic, and Wayland compositors blur through `ext-background-effect-v1` or
+//! the KDE blur protocol. The app keeps its surfaces translucent enough to let
+//! the blur show through.
 
 use gpui_kit::WindowBackgroundAppearance;
 

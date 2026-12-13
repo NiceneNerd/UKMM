@@ -79,8 +79,6 @@ impl App {
                                     if config.executable.is_some() {
                                         ui.add_space(4.);
                                         if ui.button("Deploy_OpenEmu".localize()).clicked() {
-                                            // Runs on the session worker, not in
-                                            // render code (GUI_REF §22.16).
                                             self.session.dispatch(uk_app::Command::LaunchEmulator);
                                         }
                                     }

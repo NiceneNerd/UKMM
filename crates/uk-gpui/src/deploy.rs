@@ -1,8 +1,6 @@
-//! The Deploy panel.
-//!
-//! Deployment configuration remains in the core settings. This panel renders
-//! the active platform's configuration and dispatches the same commands as
-//! the legacy frontend.
+//! The Deploy panel. Deployment configuration stays in the core settings; the
+//! panel renders the active platform's configuration and dispatches the same
+//! commands as the legacy frontend.
 
 use std::sync::Arc;
 
@@ -44,7 +42,6 @@ impl DeployUi {
         }
     }
 
-    /// Dispatches a deployment command when the frontend is idle.
     fn dispatch(&self, command: Command, cx: &mut Context<Self>) -> bool {
         if self.view.read(cx).is_busy() {
             return false;

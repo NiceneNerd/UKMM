@@ -17,12 +17,10 @@ pub const INTERFACE: ssilide::Interface = ssilide::Interface::new(6666);
 /// [`start_listener`].
 pub static ONECLICK_SENDER: OnceLock<flume::Sender<IpcMessage>> = OnceLock::new();
 
-/// A message received over the one-click channel.
 #[derive(Debug, Clone, serde::Deserialize, serde::Serialize)]
 pub enum IpcMessage {
     OpenMod(PathBuf),
-    /// A raw `bcml:` URL; the receiving instance downloads and installs it
-    /// itself, as a session job with proper busy/progress reporting.
+    /// The receiving instance downloads and installs this URL as a session job.
     OneClick(String),
     Error(String),
 }
@@ -33,10 +31,8 @@ impl IpcMessage {
     }
 }
 
-/// Claims the one-click port and forwards every incoming message to the
-/// returned channel. Call this before [`oneclick`] / [`open_mod_arg`]; the
-/// frontend should drain the receiver and map [`IpcMessage`] to its own
-/// message type.
+/// Claims the one-click port and forwards messages to the returned channel.
+/// Call this before [`oneclick`] or [`open_mod_arg`].
 pub fn start_listener() -> flume::Receiver<IpcMessage> {
     let (tx, rx) = flume::unbounded();
     ONECLICK_SENDER.set(tx).unwrap_or(());
@@ -85,8 +81,7 @@ pub fn start_listener() -> flume::Receiver<IpcMessage> {
     rx
 }
 
-/// Resolves the display name of the mod a `bcml:` URL points at (best
-/// effort — falls back to a generic name).
+/// Returns the GameBanana display name, or `oneclick_mod` if lookup fails.
 fn mod_name_for(url: &str) -> String {
     let mut parts = url.split(',');
     parts.next();
@@ -103,9 +98,8 @@ fn mod_name_for(url: &str) -> String {
     .unwrap_or_else(|_| "oneclick_mod".into())
 }
 
-/// Downloads the mod a `bcml:` URL points at to a temp file. Returns the
-/// temp path and the mod's display name. Runs as a session job, so busy and
-/// progress are reported through the normal job lifecycle.
+/// Downloads a one-click mod to a temporary file and returns its path and
+/// display name.
 pub fn download_oneclick(url: &str) -> Result<(PathBuf, String)> {
     let url = url.split(',').next().unwrap_or_default().to_owned();
     if url.is_empty() {
@@ -130,9 +124,8 @@ pub fn download_oneclick(url: &str) -> Result<(PathBuf, String)> {
     Ok((tmp.to_path_buf(), mod_name))
 }
 
-/// Handles a `bcml:` URL from the command line: if another UKMM instance is
-/// running, the URL is forwarded to it and this process exits; otherwise the
-/// URL is queued for the instance being started via [`start_listener`].
+/// Forwards a one-click URL to a running instance and exits, or queues it on
+/// the channel from [`start_listener`] when no instance is running.
 pub fn oneclick(url: &str) {
     match INTERFACE.connect() {
         Ok(client) => {
@@ -159,8 +152,7 @@ pub fn oneclick(url: &str) {
     }
 }
 
-/// Queues a mod path from the command line (file drop / OS "open with") for
-/// the running instance.
+/// Queues an existing mod path for this instance; nonexistent paths are ignored.
 pub fn open_mod_arg(path: PathBuf) {
     if path.exists() {
         std::thread::spawn(move || {

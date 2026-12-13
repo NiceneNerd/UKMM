@@ -1,4 +1,4 @@
-//! Pure option-gating logic, shared by all frontends.
+//! Checks required mod options.
 
 use uk_mod::{ModOption, ModOptionGroup, OptionGroup};
 
@@ -66,7 +66,7 @@ mod tests {
         let groups = vec![exclusive(true, vec![opt("a"), opt("b")])];
         assert!(!required_satisfied(&groups, &[]));
         assert!(required_satisfied(&groups, &[opt("b")]));
-        // a pick from another group does not count
+        // An option outside the required group does not satisfy it.
         assert!(!required_satisfied(&groups, &[opt("c")]));
     }
 

@@ -1,5 +1,5 @@
-//! Headless session tests: temp config, no GUI, no game dump (except where a
-//! test explicitly builds a synthetic one).
+//! Headless session tests. Each test gets a temp config and no game dump, except where it builds
+//! a synthetic one.
 
 use std::{
     io::Write,
@@ -29,7 +29,7 @@ use crate::{
 
 // ---------------------------------------------------------------- fixtures
 
-/// A mod fixture: metadata plus the files it contains.
+/// Mod metadata plus the files the fixture writes.
 struct Fixture {
     meta:    Meta,
     files:   Vec<String>,
@@ -69,7 +69,7 @@ impl Fixture {
         self
     }
 
-    /// Adds a required option group with a single option.
+    /// Writes a required exclusive group holding a single option.
     fn with_required_option(mut self, group: &str, option: &str) -> Self {
         let opt = ModOption {
             name: option.into(),
@@ -92,8 +92,7 @@ impl Fixture {
 
     /// Writes the mod as a UKMM zip.
     fn write(self, dir: &Path, file_name: &str) -> PathBuf {
-        // The manifest is built through YAML so the string types line up with
-        // the ones the mod format uses.
+        // Build the manifest through YAML so its string types match the mod format.
         let mut manifest_yaml = String::from("content:\n");
         for file in &self.files {
             manifest_yaml.push_str(&format!("  - {file}\n"));
@@ -147,7 +146,7 @@ impl Fixture {
     }
 }
 
-/// A legacy mod: content files, but no metadata.
+/// A mod with content files and no metadata.
 fn legacy_zip(dir: &Path, file_name: &str) -> PathBuf {
     let path = dir.join(file_name);
     let mut zip = zip::ZipWriter::new(std::fs::File::create(&path).expect("create legacy mod zip"));
@@ -163,8 +162,7 @@ fn legacy_zip(dir: &Path, file_name: &str) -> PathBuf {
 fn temp_session() -> (tempfile::TempDir, Session) {
     let dir = tempfile::tempdir().expect("create temporary session directory");
     let settings = Settings::load_from(&dir.path().join("config").join("settings.yml"));
-    // Persist the settings so `Reload` re-reads this temp file instead of
-    // falling back to the real user config.
+    // Save once so `Reload` reads this temp file instead of the user's config.
     settings
         .read()
         .save()
@@ -260,7 +258,7 @@ fn option_session(dir: &tempfile::TempDir) -> (PathBuf, PathBuf, Session) {
     (mod_zip, output, session)
 }
 
-/// Dispatches a command and collects the events up to its `JobDone`.
+/// Dispatches `cmd` and returns the events up to its `JobDone`.
 fn run(
     session: &Session,
     rx: &flume::Receiver<Event>,
@@ -314,7 +312,7 @@ fn ready_candidate(events: &[Event]) -> crate::session::InstallCandidate {
         .expect("Ready inspection")
 }
 
-/// Opens a mod and installs it, returning its id.
+/// Opens and installs a mod, returning its id.
 fn install(session: &Session, rx: &flume::Receiver<Event>, path: &Path) -> ModId {
     let (events, result) = run(session, rx, Command::Open {
         path: path.to_path_buf(),
@@ -389,7 +387,7 @@ fn set_enabled_flips_the_entry_and_saves_the_profile() {
     let snap = snapshot(&session);
     assert_eq!(snap.revision, revision + 1);
     assert!(!snap.entries[0].enabled);
-    // Saved right away: the profile on disk has the new state (§22.6).
+    // The profile on disk is saved immediately.
     let saved = std::fs::read_to_string(profile_file(&session, "Default"))
         .expect("read the saved Default profile");
     assert!(saved.contains("enabled: false"), "profile.yml: {saved}");
@@ -441,7 +439,7 @@ fn apply_without_a_dump_fails_and_keeps_the_pending_files() {
     let (_, result) = run(&session, &rx, Command::Apply);
     let error = result.expect_err("apply without a dump fails");
     assert!(matches!(error, AppError::Other(_)), "{error:?}");
-    // The staged files are not lost by the failed merge.
+    // A failed merge must not drop the staged files.
     assert_eq!(snapshot(&session).pending.files(), 1);
 }
 
@@ -551,7 +549,7 @@ fn open_reports_missing_master_mods_without_blocking() {
         }),
         "expected MissingMasters, got {inspection:?}"
     );
-    // Missing masters do not stop the install.
+    // Missing masters are advisory and the install still proceeds.
     assert!(
         inspection.iter().any(|i| matches!(i, Inspection::Ready(_))),
         "expected Ready, got {inspection:?}"
@@ -582,7 +580,7 @@ fn options_prompt_gates_required_groups() {
         .expect("NeedsOptions inspection");
     assert_eq!(prompt.groups().len(), 1);
 
-    // A required group without a pick cannot be resolved.
+    // Resolving without a pick must be refused.
     assert!(prompt.clone().resolve(vec![]).is_none());
 
     let pick = prompt.groups()[0].options()[0].clone();
@@ -595,8 +593,8 @@ fn options_prompt_gates_required_groups() {
     assert_eq!(snapshot(&session).entries.len(), 1);
 }
 
-/// A mod that needs option picks must not fail the batch: its prompt is
-/// emitted, and resolving it installs the mod afterwards.
+/// A batch must not fail on a mod that needs option picks: it emits the prompt, and resolving the
+/// prompt installs the mod afterwards.
 #[test]
 fn install_batch_prompts_for_options_instead_of_failing() {
     let (dir, session) = temp_session();
@@ -737,7 +735,7 @@ fn install_batch_reports_progress_and_aggregates_failures() {
         paths:   vec![good.clone(), junk.clone()],
         replace: None,
     });
-    // The good mod is installed, the junk file is reported as an error.
+    // The good mod was installed; only the junk file failed.
     assert!(result.is_err(), "the junk file must fail the batch");
     let installed = events
         .iter()
@@ -750,7 +748,7 @@ fn install_batch_reports_progress_and_aggregates_failures() {
             .any(|event| matches!(event, Event::Progress { .. })),
         "the batch must report progress"
     );
-    // The queue is empty again (§22.36).
+    // The batch finished and released the session.
     assert_eq!(snapshot(&session).installing, 0);
     assert!(snapshot(&session).busy.is_none());
     assert_eq!(snapshot(&session).entries.len(), 1);
@@ -765,7 +763,7 @@ fn every_dispatched_command_finishes_with_a_job_done_event() {
         .write(dir.path(), "mod.zip");
     let id = install(&session, &rx, &path);
 
-    // Fire a batch of commands without waiting in between (§22.8).
+    // Dispatch without waiting, so commands queue behind each other.
     for enabled in [false, true, false] {
         session.dispatch(Command::SetEnabled {
             ids: vec![id],
@@ -793,7 +791,7 @@ fn profiles_keep_their_own_pending_files() {
 
     let (_, result) = run(&session, &rx, Command::CreateProfile(other.clone()));
     result.expect("create profile succeeds");
-    // A new profile starts empty — no fallback to another profile's files.
+    // A new profile starts empty instead of falling back to another profile's files.
     assert_eq!(snapshot(&session).profile, other);
     assert_eq!(snapshot(&session).pending.files(), 0);
     assert!(snapshot(&session).entries.is_empty());
@@ -804,7 +802,7 @@ fn profiles_keep_their_own_pending_files() {
     let id = install(&session, &rx, &path);
     assert_eq!(snapshot(&session).pending.files(), 1);
 
-    // Switching back shows the other profile's state.
+    // Switching back restores the first profile's state.
     let (_, result) = run(
         &session,
         &rx,
@@ -815,7 +813,7 @@ fn profiles_keep_their_own_pending_files() {
     assert!(snapshot(&session).entries.is_empty());
     assert_eq!(snapshot(&session).pending.files(), 0);
 
-    // The staged files are still there for the profile they belong to.
+    // Each profile keeps its own staged files.
     let (_, result) = run(&session, &rx, Command::SwitchProfile(other.clone()));
     result.expect("switch succeeds");
     assert_eq!(snapshot(&session).entries.len(), 1);
@@ -835,7 +833,7 @@ fn add_to_profile_saves_the_target_profile() {
 
     let (_, result) = run(&session, &rx, Command::CreateProfile(other.clone()));
     result.expect("create profile succeeds");
-    // Back to the profile the mod lives in.
+    // Back to the profile that holds the mod.
     let (_, result) = run(
         &session,
         &rx,
@@ -848,7 +846,7 @@ fn add_to_profile_saves_the_target_profile() {
     });
     result.expect("add to profile succeeds");
 
-    // The target profile is saved right away (§22.31).
+    // The target profile was saved immediately.
     let saved = std::fs::read_to_string(profile_file(&session, "Other"))
         .expect("read the saved Other profile");
     assert!(saved.contains("Test Mod"), "profile.yml: {saved}");
@@ -985,7 +983,7 @@ fn update_from_path_saves_the_profile() {
     let (_, result) = run(&session, &rx, Command::Install(candidate));
     result.expect("update install succeeds");
 
-    // The replacement is saved right away (§22.38).
+    // The replacement was saved immediately.
     let saved = std::fs::read_to_string(profile_file(&session, "Default"))
         .expect("read the saved Default profile");
     assert!(saved.contains("2.0.0"), "profile.yml: {saved}");
@@ -1042,7 +1040,7 @@ fn deleting_a_profile_removes_its_directory() {
     let other = ProfileName::parse("Other").expect("valid Other profile name");
     let (_, result) = run(&session, &rx, Command::CreateProfile(other.clone()));
     result.expect("create profile succeeds");
-    // Switch away, so the profile is not the active one any more.
+    // Switch away so the profile is no longer active.
     let (_, result) = run(
         &session,
         &rx,
@@ -1069,7 +1067,7 @@ fn deleting_a_profile_removes_orphaned_mod_files() {
         .with_file("content/a.txt")
         .write(dir.path(), "orphan.zip");
     let id = install(&session, &rx, &mod_zip);
-    // The stored copy of the mod (name is sanitised by the core).
+    // The core sanitises the stored file name.
     let stored = std::fs::read_dir(session.core().settings().mods_dir())
         .expect("read the installed mods directory")
         .filter_map(|e| e.ok().map(|e| e.path()))
@@ -1077,8 +1075,8 @@ fn deleting_a_profile_removes_orphaned_mod_files() {
         .expect("mod file stored");
     assert!(stored.exists(), "mod file stored at {}", stored.display());
 
-    // Copy the mod into another profile, then delete that profile: the file
-    // stays, because the active profile still uses it.
+    // Copy the mod into another profile, then delete that profile. The file stays because the
+    // active profile still uses it.
     let other = ProfileName::parse("Other").expect("valid Other profile name");
     let (_, result) = run(&session, &rx, Command::CreateProfile(other.clone()));
     result.expect("create profile succeeds");
@@ -1099,8 +1097,8 @@ fn deleting_a_profile_removes_orphaned_mod_files() {
     result.expect("delete succeeds");
     assert!(stored.exists(), "still used by the active profile");
 
-    // Uninstall from the active profile and delete the last referencing
-    // profile: now the file is orphaned and must go.
+    // Uninstall from the active profile and delete the last profile that referenced the mod, which
+    // leaves the file orphaned.
     let other2 = ProfileName::parse("Other2").expect("valid Other2 profile name");
     let (_, result) = run(&session, &rx, Command::CreateProfile(other2.clone()));
     result.expect("create second profile succeeds");
@@ -1129,9 +1127,8 @@ fn deleting_a_profile_removes_orphaned_mod_files() {
 fn one_click_job_has_a_proper_busy_lifecycle() {
     let (_dir, session) = temp_session();
     let rx = session.subscribe();
-    // An empty URL fails before any network access; what matters is the job
-    // lifecycle: JobStarted → JobDone(Err), and busy cleared afterwards
-    // (GUI_REF §22.26 — no stray flag).
+    // An empty URL fails before any network access. The job lifecycle still has to run:
+    // JobStarted, then JobDone(Err), with `busy` cleared afterwards.
     let (events, result) = run(&session, &rx, Command::OneClick(String::new()));
     assert!(result.is_err());
     assert!(events.iter().any(|e| matches!(e, Event::JobStarted(_))));
@@ -1174,8 +1171,7 @@ fn every_subscriber_sees_every_event() {
     });
     result.expect("open succeeds");
 
-    // The second subscriber gets the same events — they are broadcast, not
-    // shared between receivers.
+    // Events are broadcast, so the second subscriber sees the same stream.
     let mut events = vec![];
     loop {
         let event = second
@@ -1219,7 +1215,7 @@ fn display_rows_map_back_to_load_order_ids() {
     assert_eq!(visible, vec![ModId(10), ModId(30), ModId(20)]);
     let filtered = filter_entries(&visible, &entries, "a");
     assert_eq!(filtered, visible);
-    // …but commands use load-order indices (§22.1).
+    // Sorting changes only the displayed order; commands still take load-order indices.
     assert_eq!(load_index_of(&entries, ModId(30)), Some(2));
     assert_eq!(load_index_of(&entries, ModId(10)), Some(0));
 
@@ -1253,7 +1249,7 @@ fn update_from_path_replaces_the_installed_file() {
     let (_, result) = run(&session, &rx, Command::Install(candidate));
     result.expect("update install succeeds");
 
-    // The installed file is the new one, not just the new metadata.
+    // The installed archive is the new one, not just its metadata.
     let installed = snapshot(&session).entries[0].path.clone();
     assert!(
         zip_entries(&installed)
@@ -1271,7 +1267,7 @@ fn update_from_path_replaces_the_installed_file() {
 fn switching_to_a_profile_created_outside_ukmm_works() {
     let (_dir, session) = temp_session();
     let rx = session.subscribe();
-    // A profile directory that UKMM has never seen.
+    // A profile directory UKMM did not create.
     let profiles_dir = session.core().settings().profiles_dir();
     let outside = profiles_dir.join("Outside");
     std::fs::create_dir_all(&outside).expect("create the external profile directory");
@@ -1296,8 +1292,8 @@ fn switching_to_a_profile_created_outside_ukmm_works() {
 fn deleting_a_profile_created_outside_ukmm_works() {
     let (_dir, session) = temp_session();
     let rx = session.subscribe();
-    // A profile directory the core never loaded (it appeared after startup):
-    // deleting it must not panic in `get_profile`.
+    // The core never loaded this profile because it appeared after startup. Deleting it must not
+    // panic in `get_profile`.
     let outside = session.core().settings().profiles_dir().join("Outside");
     std::fs::create_dir_all(&outside).expect("create the external profile directory");
 
@@ -1315,7 +1311,7 @@ fn a_panicking_job_yields_job_done_err_and_the_session_survives() {
     let (_dir, session) = temp_session();
     let rx = session.subscribe();
     // A profile directory whose profile.yml cannot be parsed: loading it
-    // panics inside the core, which the worker must contain (plan §6.9).
+    // Loading this profile panics inside the core, and the worker has to contain it.
     let broken = session.core().settings().profiles_dir().join("Broken");
     std::fs::create_dir_all(&broken).expect("create the broken profile directory");
     std::fs::write(broken.join("profile.yml"), "not: [valid")
@@ -1340,9 +1336,8 @@ fn a_panicking_job_yields_job_done_err_and_the_session_survives() {
 fn a_background_job_runs_without_setting_busy() {
     let (_dir, session) = temp_session();
     let rx = session.subscribe();
-    // OneClick with an empty URL fails fast, but a blocking job emits a
-    // Progress event first (the handler reads `busy` for progress); a
-    // background job must not.
+    // A blocking job emits a Progress event because its handler reads `busy`; a background job
+    // must not, even when it fails fast.
     let job = session.dispatch_background(Command::OneClick(String::new()));
     let mut saw_progress = false;
     let mut saw_background_start = false;
@@ -1426,8 +1421,8 @@ fn save_settings_validates_before_saving() {
     let old = core.settings().clone();
     let mut draft = crate::settings::SettingsDraft::try_from_settings(&old)
         .expect("build a draft from the saved settings");
-    // A broken Switch config (ZArchive pointing nowhere) plus a valid scalar
-    // edit: the whole save must fail, and nothing may be persisted.
+    // A broken Switch config (ZArchive pointing nowhere) plus a valid scalar edit must fail the
+    // whole save without persisting anything.
     draft.switch = Some(crate::settings::PlatformDraft {
         dump: crate::settings::DumpDraft::ZArchive {
             content_dir: Default::default(),
@@ -1484,7 +1479,7 @@ fn save_settings_wipe_failure_aborts_save() {
     let (dir, session) = temp_session();
     let rx = session.subscribe();
     let core = session.core();
-    // A valid Wii U config (fake unpacked dump) with a deploy output.
+    // A valid Wii U config with a fake unpacked dump and a deploy output.
     let dump_root = dir.path().join("dump");
     let content = dump_root.join("content");
     std::fs::create_dir_all(content.join("Map/MainField/A-1"))
@@ -1521,8 +1516,7 @@ fn save_settings_wipe_failure_aborts_save() {
             .expect("save the initial deploy settings");
         s
     };
-    // Make the wipe fail: the content output path exists as a *file*, so
-    // remove_dir_all errors.
+    // The content output path exists as a file, so the wipe's remove_dir_all fails.
     let (wipe_content, _wipe_aoc) = deploy.final_output_paths(Endian::Big);
     std::fs::create_dir_all(
         wipe_content
@@ -1539,7 +1533,7 @@ fn save_settings_wipe_failure_aborts_save() {
         .deploy_config
         .output = dir.path().join("out2");
     let (events, result) = run(&session, &rx, Command::SaveSettings(draft));
-    // The wipe must fail and therefore abort the save (GUI_REF §22.37).
+    // A failed wipe must abort the save.
     assert!(result.is_err(), "wipe failure must abort the save");
     assert!(
         !events

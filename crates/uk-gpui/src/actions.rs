@@ -24,10 +24,8 @@ gpui_kit::actions!(uk_gpui, [
     CloseMenu,
 ]);
 
-/// Binds the workbench's common commands to the primary modifier.
-///
-/// GPUI's `cmd` spelling means Command on macOS and Control on the other
-/// desktop platforms.
+/// Binds the workbench's common commands to the primary modifier. In GPUI, `cmd`
+/// is Command on macOS and Control elsewhere.
 pub fn bind_keys(cx: &mut App) {
     cx.bind_keys([
         KeyBinding::new("cmd-o", OpenFile, None),
@@ -42,7 +40,7 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("cmd-5", ToggleInstall, None),
         KeyBinding::new("cmd-6", ToggleDeploy, None),
         KeyBinding::new("cmd-7", ToggleLog, None),
-        // Escape closes an open menu-bar menu while focus is on a menu root.
+        // Escape closes an open menu while focus is inside the menu bar.
         KeyBinding::new("escape", CloseMenu, Some("MenuBar")),
     ]);
 }

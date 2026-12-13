@@ -1,8 +1,6 @@
-//! The architecture test for the CLI frontend: every [`Command`] variant
-//! must be exercised by a CLI subcommand. `Command::variant_names()` is an
-//! exhaustive match, so adding a variant breaks the uk-app build until it is
-//! named; this test then fails until `COMMAND_COVERAGE` (and a subcommand)
-//! covers it.
+//! Every [`Command`] variant must have a CLI subcommand. `Command::variant_names()` is an
+//! exhaustive match, so a new variant breaks the uk-app build until it is named; this test then
+//! fails until `COMMAND_COVERAGE` and a subcommand cover it.
 
 use uk_app::Command;
 use uk_cli::COMMAND_COVERAGE;
@@ -18,7 +16,7 @@ fn every_command_variant_has_a_subcommand() {
         "Command variants without a CLI subcommand: {missing:?}. Add a subcommand to uk-cli and \
          an entry to COMMAND_COVERAGE."
     );
-    // And no stale entries: every table row names a real variant.
+    // No stale rows: every entry names a real variant.
     let stale: Vec<_> = covered.iter().filter(|v| !variants.contains(v)).collect();
     assert!(
         stale.is_empty(),
@@ -28,9 +26,8 @@ fn every_command_variant_has_a_subcommand() {
 
 #[test]
 fn subcommand_list_covers_the_coverage_table() {
-    // Every subcommand named in COMMAND_COVERAGE must be in SUBCOMMANDS (the
-    // list may additionally contain read-only subcommands like `list` that
-    // dispatch no Command, and aliases like `disable`).
+    // Every subcommand in COMMAND_COVERAGE must also be in SUBCOMMANDS. SUBCOMMANDS may hold more:
+    // read-only subcommands such as `list`, which dispatch no Command.
     for (_, sub) in uk_cli::COMMAND_COVERAGE {
         let name = sub.split_whitespace().next().unwrap();
         assert!(

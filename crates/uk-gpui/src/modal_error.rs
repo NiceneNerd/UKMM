@@ -1,20 +1,6 @@
-//! Error dialog.
-//!
-//! Renders an [`uk_app::error::AppError`] as a GPUI Kit dialog: the error's
-//! head is shown prominently, the full debug representation lives in a
-//! collapsible section, and a button copies that representation to the
-//! clipboard.
-//!
-//! # Stable test IDs
-//!
-//! - `error-dialog-content` — the dialog's content container.
-//! - `error-head` — the prominent head line.
-//! - `error-details` — the toggle button for the collapsible details section (labeled with the
-//!   localized `Error_Details` string).
-//! - `error-details-content` — the container holding the full debug text.
-//! - `error-copy` — the copy-to-clipboard button (labeled `Generic_Copy`, or `Generic_Copied` after
-//!   a successful copy).
-//! - `error-ok` — the button that closes the dialog (labeled `Generic_OK`).
+//! Error dialog: the error's head line, its full debug chain in a collapsible
+//! section, and a button that copies the chain plus any context data. The
+//! `error-*` element ids are the contract for headless tests.
 
 use std::{cell::Cell, rc::Rc};
 
@@ -41,16 +27,14 @@ pub struct ErrorDialog {
     localizer: Entity<Localizer>,
     details_open: bool,
     copied: bool,
-    /// Called exactly once when the dialog closes.
+    /// Called once when the dialog closes.
     on_close: Rc<dyn Fn(&mut App)>,
-    /// Guards the close callback against duplicate OK/Escape notifications.
+    /// Guards `on_close` against duplicate OK and Escape notifications.
     closed: Rc<Cell<bool>>,
 }
 
-/// Splits an error's debug chain into individual messages.
-///
-/// The app's status line uses the first message as a concise summary, while
-/// the error dialog displays the complete chain.
+/// Splits an error's debug chain into individual messages. The status line
+/// shows only the first; the dialog shows the whole chain.
 pub(crate) fn error_chain(error: &AppError) -> Vec<String> {
     match error {
         AppError::Other(text) | AppError::WithContext { message: text, .. } => {

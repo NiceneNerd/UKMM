@@ -1,13 +1,6 @@
-//! The Noto faces UKMM ships.
+//! Shared Noto font data for the EGUI and GPUI frontends.
 //!
-//! The faces live in their own crate so that both frontends can use them
-//! without embedding a second copy: the legacy EGUI frontend registers them
-//! with egui, the GPUI frontend registers them with GPUI's text system, and
-//! the release build ships both frontends in one binary.
-//!
-//! The font data is deflate-compressed at build time by `include-flate` and
-//! inflated on first use, which keeps the shipped binary about 20 MiB smaller
-//! than the raw TrueType files.
+//! `include-flate` compresses the font data at build time and inflates it on first use.
 
 use std::borrow::Cow;
 
@@ -24,9 +17,6 @@ flate!(pub static NOTO_SANS_SC_BOLD: [u8] from "fonts/NotoSansSC-Bold.ttf");
 flate!(pub static NOTO_SANS_ARABIC_REGULAR: [u8] from "fonts/NotoSansArabic-Regular.ttf");
 flate!(pub static NOTO_SANS_ARABIC_BOLD: [u8] from "fonts/NotoSansArabic-Bold.ttf");
 
-/// Every bundled face, in the order the frontends register them.
-///
-/// The bytes are inflated lazily, the first time this is called.
 pub fn faces() -> Vec<Cow<'static, [u8]>> {
     vec![
         Cow::Borrowed(NOTO_SANS_REGULAR.as_slice()),
@@ -42,10 +32,7 @@ pub fn faces() -> Vec<Cow<'static, [u8]>> {
     ]
 }
 
-/// The family names of the bundled faces, in the same order as [`faces`].
-///
-/// GPUI resolves a fallback *chain* per family, so the frontend needs the
-/// names to build one.
+/// Family names in the same order as [`faces`], for GPUI's fallback chain.
 pub const FAMILY_NAMES: [&str; 10] = [
     "Noto Sans",
     "Noto Sans",

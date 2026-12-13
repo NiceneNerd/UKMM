@@ -238,8 +238,7 @@ pub enum UpdatePreference {
     Beta,
 }
 
-/// Current `settings.yml` format version. v1 had the UI language (`lang`)
-/// inside; v2 moves it to the per-frontend state file and omits it here.
+/// Version 2 moves the UI language from `settings.yml` to per-frontend state files.
 pub const FORMAT_VERSION: u32 = 2;
 
 #[inline(always)]
@@ -256,8 +255,7 @@ fn default_lang() -> LocLang {
 #[serde(default)]
 #[serde_as]
 pub struct Settings {
-    /// Format version of `settings.yml`. Old files (no field) read as 1;
-    /// saves always write [`FORMAT_VERSION`].
+    /// Missing values default to 1; saves write [`FORMAT_VERSION`].
     #[serde(default = "default_format_version")]
     pub format_version: u32,
     pub current_mode: Platform,
@@ -270,14 +268,11 @@ pub struct Settings {
     pub last_version: Option<String>,
     pub wiiu_config: Option<PlatformSettings>,
     pub switch_config: Option<PlatformSettings>,
-    /// Legacy v1 field: the UI language used to live in `settings.yml`. Still
-    /// read from old files (frontends seed their state file from it once),
-    /// never written — v2+ keeps language in the frontend state file.
+    /// Reads the version 1 UI language so frontends can migrate it to their state files.
+    /// Never serialized.
     #[serde(default = "default_lang", skip_serializing)]
     pub lang: LocLang,
-    /// The file this instance is loaded from and saved to. Not serialized;
-    /// defaults to [`Settings::path`]. Use [`Settings::load_from`] to point a
-    /// settings instance at a different file (e.g. a temp dir in tests).
+    /// Settings load from and save to this path. Custom paths come from [`Settings::load_from`].
     #[serde(skip, default = "default_file_path")]
     file_path: PathBuf,
 }
@@ -312,8 +307,6 @@ impl Settings {
             if let Ok(dir) = std::env::var("UKMM_CONFIG_DIR")
                 && !dir.is_empty()
             {
-                // Explicit override (used by tests and CI fixtures); wins over
-                // everything else.
                 PathBuf::from(dir)
             } else if std::env::args().any(|a| a == "--portable") {
                 std::env::current_exe()
@@ -328,7 +321,6 @@ impl Settings {
         PATH.as_path()
     }
 
-    /// The file this settings instance was loaded from and saves to.
     #[inline]
     pub fn file_path(&self) -> &Path {
         &self.file_path
@@ -338,10 +330,8 @@ impl Settings {
         Self::load_from(Self::path())
     }
 
-    /// Loads settings from `path` instead of the default config location. If
-    /// the file is missing or invalid, defaults are used with `storage_dir`
-    /// redirected next to `path`, so loading a custom config (e.g. a temp dir
-    /// in tests) never reads or writes the real user directories.
+    /// Loads from `path`. Missing or invalid settings use defaults and place `storage_dir`
+    /// beside `path`, keeping custom configurations out of the user's data directories.
     pub fn load_from(path: &Path) -> Arc<RwLock<Settings>> {
         let mut settings = match Settings::read(path) {
             Ok(settings) => settings,
@@ -400,7 +390,6 @@ impl Settings {
             std::sync::atomic::Ordering::Relaxed,
             std::sync::atomic::Ordering::Relaxed,
         );
-        // Always write the current format version (v2 drops the legacy `lang`).
         let mut serialized = self.clone();
         serialized.format_version = FORMAT_VERSION;
         fs::write(&self.file_path, uk_util::yaml::to_string(&serialized)?)?;
@@ -525,16 +514,13 @@ impl Settings {
             .map(|c| c.output.as_ref())
     }
 
-    /// The per-frontend UI state file (`ui-<frontend>.json`). Each frontend
-    /// keeps its own theme/layout/language here, so two frontends never
-    /// overwrite each other.
+    /// Returns `ui-<frontend>.json` in the config directory, keeping frontend state independent.
     #[inline]
     pub fn frontend_state_file(frontend: &str) -> PathBuf {
         Self::config_dir().join(format!("ui-{frontend}.json"))
     }
 
-    /// The legacy shared UI state file (`ui.json`, pre per-frontend files).
-    /// Read once for migration, then ignored.
+    /// Returns the legacy shared `ui.json` path used to migrate frontend state.
     #[inline]
     pub fn legacy_state_file() -> PathBuf {
         Self::config_dir().join("ui.json")

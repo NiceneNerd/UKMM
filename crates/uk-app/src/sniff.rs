@@ -3,10 +3,10 @@ use std::{io::BufReader, path::Path};
 use anyhow::Context;
 use fs_err as fs;
 
-/// Content folder names that mark an archive/directory as a BotW mod.
+/// Folder names that mark an archive or directory as a BotW mod.
 const MOD_ROOTS: &[&str] = &["content", "aoc", "01007EF00011E000", "01007EF00011F001"];
 
-/// BNP archives additionally keep their logs at the root.
+/// BNP archives also keep their logs at the root.
 const BNP_ROOTS: &[&str] = &[
     "content",
     "aoc",
@@ -15,15 +15,14 @@ const BNP_ROOTS: &[&str] = &[
     "logs",
 ];
 
-/// True if any `/`-separated segment of an archive entry name is one of
-/// `roots`. This matches explicit directory entries (`content/`), plain files
-/// inside them (`content/a.txt`, including archives written without directory
-/// entries), and nested roots (`MyMod/content/…`).
+/// Matches any `/`-separated segment of `name` against `roots`. This catches explicit directory
+/// entries (`content/`), files inside them written without directory entries (`content/a.txt`),
+/// and nested roots (`MyMod/content/...`).
 fn has_root_segment(name: &str, roots: &[&str]) -> bool {
     name.split('/').any(|seg| roots.contains(&seg))
 }
 
-/// True if the final `/`-separated segment of an archive entry name is `file`.
+/// Matches the final `/`-separated segment of `name` against `file`.
 fn has_file_segment(name: &str, file: &str) -> bool {
     name.rsplit('/').next() == Some(file)
 }
@@ -206,8 +205,8 @@ mod tests {
         assert_eq!(is_probably_a_mod_and_has_meta(&path), (true, true));
     }
 
-    /// Archives written without explicit directory entries must still be
-    /// recognised — detection matches any path segment, not just `content/`.
+    /// Archives written without directory entries are still detected, because matching looks at
+    /// any path segment.
     #[test]
     fn zip_mods_without_directory_entries_are_detected() {
         let dir = tempfile::tempdir().expect("create temporary mod fixture directory");

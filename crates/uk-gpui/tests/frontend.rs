@@ -1,8 +1,8 @@
 //! The GPUI frontend's behavior, driven through a headless window.
 //!
-//! These tests exercise the real components in a real GPUI window: the clicks
-//! are synthetic, but the rendering, the focus, and the event plumbing are
-//! the production ones.
+//! Synthetic clicks drive the real components, so rendering, focus, and event
+//! plumbing are production code. The tests share process-wide state (the log
+//! buffer, GPUI's initialization) and run serially with `--test-threads=1`.
 
 use std::{
     cell::{Cell, RefCell},
@@ -300,8 +300,8 @@ fn write_test_mod(path: &std::path::Path, meta: &Meta, manifest: &Manifest) {
     zip.finish().expect("finish mod archive");
 }
 
-/// Writes a UKMM mod with one required exclusive option group, including the
-/// option's manifest so the mod can be installed once a pick is made.
+/// Writes a mod with one required exclusive group and the option manifest, so
+/// installation can finish once a pick is made.
 fn write_required_option_mod(path: &std::path::Path, name: &str) {
     let opt = ModOption {
         name: "Fast".into(),
@@ -342,7 +342,7 @@ fn write_required_option_mod(path: &std::path::Path, name: &str) {
     zip.finish().expect("finish mod archive");
 }
 
-/// Pumps the app until `ready` holds, so worker-thread events land.
+/// Pumps frames until `ready` holds, giving worker-thread events up to 10 s.
 fn pump_until(
     cx: &mut TestAppContext,
     window: WindowHandle<Root>,
@@ -1061,7 +1061,6 @@ fn the_info_panel_scrolls_with_its_scrollbar(cx: &mut TestAppContext) {
             "the Info panel's content fits, so there is nothing to scroll: columns {columns:?} \
              panel {panel:?}"
         );
-        // The scrollbar sits over the panel it belongs to.
         assert_eq!(
             bar.origin.y, panel.origin.y,
             "the scrollbar does not cover the Info panel: {bar:?} vs {panel:?}"
@@ -1082,13 +1081,10 @@ fn the_info_panel_scrolls_with_its_scrollbar(cx: &mut TestAppContext) {
         let columns_after = window.find("info-columns").bounds();
         let bar_after = window.find(bar_id.clone()).bounds();
 
-        // The content moved up...
         assert!(
             columns_after.origin.y < columns.origin.y,
             "the Info panel did not scroll: {columns_after:?} vs {columns:?}"
         );
-        // ...but the scrollbar stayed with the panel instead of travelling
-        // with the content.
         assert_eq!(
             bar_after.origin.y, panel_after.origin.y,
             "the scrollbar drifted away from the Info panel: {bar_after:?} vs {panel_after:?}"
@@ -1098,9 +1094,8 @@ fn the_info_panel_scrolls_with_its_scrollbar(cx: &mut TestAppContext) {
             "the scrollbar travelled with the content: {bar_after:?} vs {columns_after:?}"
         );
 
-        // Clicking the end of the track scrolls the panel to its end: the
-        // thumb's center lands under the pointer, so this only reaches the
-        // end if the thumb's geometry is right.
+        // Clicking the end of the track puts the thumb's center under the
+        // pointer, so reaching the end depends on the thumb's geometry.
         window.click_at(
             bar_id,
             gpui_kit::point(bar.size.width - px(4.), bar.size.height - px(4.)),
@@ -1254,7 +1249,7 @@ fn the_deploy_card_fits_a_narrow_dock_split(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().expect("temp dir");
     let session = session_with_wiiu_deploy(&dir);
 
-    // 380x300 mimics the Deploy panel's bottom split in the 380 px side column.
+    // 380x240 mimics the Deploy panel's bottom split in the 380 px side column.
     let view = cx.update(|cx| cx.new(|_| SessionView::new(snapshot(Vec::new()))));
     let localizer = cx.update(|cx| cx.new(|_| Localizer::new(LocLang::English)));
     let (window, _deploy) = open_window(cx, Some(size(px(380.), px(240.))), move |_, cx| {
@@ -1593,8 +1588,6 @@ fn the_settings_panel_fits_a_narrow_window(cx: &mut TestAppContext) {
             "the path field needs room to be usable: {path:?}"
         );
 
-        // The platform pages hold the widest controls, so they get checked
-        // too.
         window.click("settings-nav-wiiu", cx);
         window.render_frame(cx);
         for id in [
@@ -1622,8 +1615,6 @@ fn the_narrow_settings_navigation_wraps_instead_of_clipping(cx: &mut TestAppCont
 
     cx.update_window(window.into(), |_, window, cx| {
         window.render_frame(cx);
-        // Double the UI scale, so the tab labels need more room than the
-        // window's minimum width gives them.
         window.click("settings-zoom-value", cx);
         for _ in 0..3 {
             window.press("backspace", cx);
@@ -2263,8 +2254,6 @@ fn a_rejected_metadata_submission_stays_open_and_retryable(cx: &mut TestAppConte
     );
 }
 
-/// A batch install must not fail when a mod needs options: it asks, then
-/// installs the mod with the chosen picks.
 #[gpui_kit::test]
 fn a_batch_install_prompts_for_options_instead_of_failing(cx: &mut TestAppContext) {
     cx.update(gpui_kit::init);
@@ -2337,7 +2326,6 @@ fn a_batch_install_prompts_for_options_instead_of_failing(cx: &mut TestAppContex
     assert_eq!(entries, 1, "the chosen mod should be installed");
 }
 
-/// A mod whose option prompt is cancelled is skipped, not installed.
 #[gpui_kit::test]
 fn cancelling_a_batch_options_prompt_skips_the_mod(cx: &mut TestAppContext) {
     cx.update(gpui_kit::init);
@@ -2397,7 +2385,6 @@ fn cancelling_a_batch_options_prompt_skips_the_mod(cx: &mut TestAppContext) {
     assert_eq!(entries, 0, "a cancelled prompt must not install the mod");
 }
 
-/// The option picker blocks required groups and dispatches accepted picks.
 #[gpui_kit::test]
 fn the_option_picker_gates_required_groups_and_dispatches(cx: &mut TestAppContext) {
     cx.update(gpui_kit::init);
@@ -3075,8 +3062,8 @@ fn stale_package_metadata_is_ignored(cx: &mut TestAppContext) {
         });
     });
 
-    // The obsolete result consumed the first request. Reconcile its completed
-    // job before dispatching the newer pending request, as the root does.
+    // The stale result consumed the first request; reconcile its job before
+    // the pending one dispatches, as the root does.
     cx.update(|cx| {
         view.update(cx, |view, cx| view.job_finished(first_job, cx));
         package.update(cx, |package, cx| package.dispatch_pending_parse(cx));
@@ -3556,8 +3543,6 @@ fn ipc_errors_open_the_error_dialog(cx: &mut TestAppContext) {
     .expect("show the IPC error dialog");
 }
 
-/// A multiline failure is logged once, summarized in the status bar, and kept
-/// inside the fixed-height bar instead of painting over the log panel.
 #[gpui_kit::test]
 fn multiline_errors_stay_in_the_status_bar_and_log_once(cx: &mut TestAppContext) {
     let _guard = lock_log_tests();
@@ -3621,7 +3606,6 @@ fn multiline_errors_stay_in_the_status_bar_and_log_once(cx: &mut TestAppContext)
     assert!(errors[0].message.contains("File exists (os error 17)"));
 }
 
-/// Distinct IPC failures are retained in FIFO order behind the error dialog.
 #[gpui_kit::test]
 fn distinct_ipc_errors_open_one_at_a_time_in_fifo_order(cx: &mut TestAppContext) {
     cx.update(gpui_kit::init);
@@ -3824,8 +3808,7 @@ fn a_deferred_command_drains_once_the_running_job_finishes(cx: &mut TestAppConte
         });
     });
 
-    // While the job runs, the drain keeps the command queued (temporary
-    // contention), so the frontend stays busy.
+    // The job is still running, so the command stays queued.
     cx.update_window(window.into(), |_, window, cx| window.render_frame(cx))
         .expect("render while busy");
     cx.update(|cx| {
@@ -3838,8 +3821,7 @@ fn a_deferred_command_drains_once_the_running_job_finishes(cx: &mut TestAppConte
         });
     });
 
-    // Once the job is done, the drain starts the command instead of
-    // requeueing it: the queue is empty and a new job is outstanding.
+    // The job finished, so the drain starts the command instead of requeueing.
     cx.update_window(window.into(), |_, window, cx| window.render_frame(cx))
         .expect("render after the job finished");
     cx.update(|cx| {
@@ -3942,8 +3924,7 @@ fn dock_panels_fill_their_dock_area(cx: &mut TestAppContext) {
     })
     .expect("render the default workbench");
 
-    // Render the Install panel as the only dock tab, through the same
-    // `WorkbenchPanel` wrapper the real shell uses.
+    // Each panel is also checked alone, through the production wrapper.
     let (_dir_install, session) = temp_session();
     let (install_window, _area) = open_single_panel_window(cx, session, PanelKind::Install);
     cx.update_window(install_window.into(), |_, window, cx| {
@@ -3957,8 +3938,6 @@ fn dock_panels_fill_their_dock_area(cx: &mut TestAppContext) {
     })
     .expect("render the Install panel");
 
-    // Same for Package: its scroll area must be bounded to the dock panel
-    // instead of growing past it.
     let (_dir_package, session) = temp_session();
     let (package_window, _area) = open_single_panel_window(cx, session, PanelKind::Package);
     cx.update_window(package_window.into(), |_, window, cx| {
@@ -4028,8 +4007,6 @@ fn the_dock_layout_survives_a_restart(cx: &mut TestAppContext) {
     cx.update_window(window.into(), |_, window, cx| {
         window.render_frame(cx);
         dismiss_startup_intro(window, cx);
-        // The Window menu's Reset action restores the default arrangement and
-        // writes the current dock layout to the frontend state file.
         window.click("menu-window", cx);
         window.within("popup-menu").click(0usize, cx);
     })
@@ -4038,8 +4015,6 @@ fn the_dock_layout_survives_a_restart(cx: &mut TestAppContext) {
     let saved: UiState = state::load_from(&state_path);
     assert!(!saved.dock.center.panel_name.is_empty());
 
-    // A new application instance loads the saved layout through GPUI Kit's
-    // panel registry and still renders the live Mods panel.
     let (_dir2, session2) = temp_session();
     let (_tx2, ipc2) = unbounded();
     let (window2, _app2) = open_window(cx, Some(size(px(800.), px(600.))), move |window, cx| {
@@ -4074,7 +4049,6 @@ fn the_window_menu_toggles_the_log_panel(cx: &mut TestAppContext) {
         dismiss_startup_intro(window, cx);
         assert!(window.try_find("log-panel").is_some());
 
-        // The Log item follows the separator in the Window menu.
         window.click("menu-window", cx);
         window.within("popup-menu").click(8usize, cx);
     })
@@ -4086,7 +4060,6 @@ fn the_window_menu_toggles_the_log_panel(cx: &mut TestAppContext) {
         window.render_frame(cx);
         assert!(window.try_find("log-panel").is_none());
 
-        // Opening it again restores the panel in its remembered dock position.
         window.click("menu-window", cx);
         window.within("popup-menu").click(8usize, cx);
     })
@@ -4095,7 +4068,6 @@ fn the_window_menu_toggles_the_log_panel(cx: &mut TestAppContext) {
     assert!(cx.read(|cx| app.read_with(cx, |app, cx| { app.panel_is_open(PanelKind::Log, cx) })));
     assert!(cx.read(|cx| app.read_with(cx, |app, _| app.show_log())));
 
-    // The panel's state is persisted, so the next run opens it too.
     let saved: UiState = state::load_from(&state_path);
     assert!(saved.show_log);
     assert!(!saved.closed_panels.iter().any(|name| name == "log"));
@@ -4250,8 +4222,6 @@ fn switching_the_language_saves_the_state(cx: &mut TestAppContext) {
     cx.update_window(window.into(), |_, window, cx| {
         window.render_frame(cx);
         dismiss_startup_intro(window, cx);
-        // The toolbar gear opens the standalone Settings window; its language
-        // dropdown is the one place the interface language changes.
         window.click("toolbar-settings", cx);
     })
     .expect("open the Settings window");

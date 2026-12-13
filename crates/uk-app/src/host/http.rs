@@ -10,8 +10,8 @@ const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(5 * 60);
 /// Overall timeout for small API calls (release list, mod name lookup).
 pub const API_TIMEOUT: Duration = Duration::from_secs(10);
 
-/// GETs `url`, following redirects, and returns the response body. Bounded by
-/// [`DOWNLOAD_TIMEOUT`] so a stuck request cannot hog the caller forever.
+/// GETs `url`, following redirects, with [`DOWNLOAD_TIMEOUT`] as the overall
+/// request timeout.
 pub fn http_get(url: &str) -> Result<Vec<u8>> {
     http_get_with_timeout(url, DOWNLOAD_TIMEOUT)
 }

@@ -39,9 +39,7 @@ use uk_content::{
 use uk_reader::{ResourceLoader, ResourceReader};
 use uk_util::PathExt as UkPathExt;
 
-/// Why a path could not be opened as a UKMM mod, as opposed to any other I/O or
-/// parse failure. Callers use this to decide whether trying a legacy-format
-/// conversion is worthwhile.
+/// Identifies containers that are not UKMM mods so callers can try legacy conversion.
 #[derive(Debug, thiserror::Error)]
 pub enum OpenError {
     #[error("Mod missing meta file")]
@@ -51,8 +49,7 @@ pub enum OpenError {
 }
 
 impl OpenError {
-    /// True if `err` came from the container step of opening a UKMM mod (no
-    /// `meta.yml`, or not a zip at all) rather than from a malformed UKMM mod.
+    /// Returns true for a missing `meta.yml` or an invalid ZIP archive.
     pub fn is_not_ukmm_mod(err: &anyhow_ext::Error) -> bool {
         err.downcast_ref::<Self>().is_some()
             || matches!(
@@ -422,8 +419,6 @@ impl ModReader {
         &self.manifest
     }
 
-    /// The mod's thumbnail image bytes (`thumb.{jpg,jpeg,png,svg}`), if it has
-    /// one. See [`read_thumbnail`].
     pub fn thumbnail(&self) -> Result<Option<Vec<u8>>> {
         read_thumbnail(&self.path)
     }
@@ -853,11 +848,8 @@ impl ModUnpacker {
     }
 }
 
-/// Read a mod's thumbnail image bytes (`thumb.{jpg,jpeg,png,svg}`) straight
-/// from its path, without parsing the mod's metadata. Thumbnails are stored
-/// uncompressed in the archive (`Stored` zip entries, no zstd layer), so the
-/// raw bytes are the image; loose (directory) mods read the file from disk.
-/// Frontends turn the bytes into their own image type.
+/// Reads thumbnail bytes without parsing mod metadata. Archive thumbnails use uncompressed ZIP
+/// entries; directory mods read the thumbnail from disk.
 pub fn read_thumbnail(path: impl AsRef<Path>) -> Result<Option<Vec<u8>>> {
     let path = path.as_ref();
     let zip = path

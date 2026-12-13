@@ -1,6 +1,4 @@
-//! A validated profile name plus the profile store: listing profiles and
-//! reading their `profile.yml` data, so frontends never do raw fs ops under
-//! the profiles dir themselves.
+//! Validates profile names and reads profiles from the settings store.
 
 use std::fmt;
 
@@ -101,12 +99,8 @@ impl<'a> ProfileService<'a> {
         }
     }
 
-    /// Reads `name` exactly like [`ProfileService::read`], but silently.
-    ///
-    /// A missing or unparsable `profile.yml` yields `None` without a log
-    /// warning. Intended for derived UI such as mod counts, where re-reading
-    /// every profile on every snapshot reload would otherwise spam the log
-    /// with one warning per incomplete profile.
+    /// Returns `None` for a missing `profile.yml` without logging a warning.
+    /// Malformed YAML returns an error.
     fn read_quiet(&self, name: &ProfileName) -> Result<Option<Profile>> {
         let path = self
             .settings
@@ -119,14 +113,8 @@ impl<'a> ProfileService<'a> {
         uk_util::yaml::from_str(&text).map(Some).map_err(Into::into)
     }
 
-    /// Every profile on disk paired with the number of mods it actually
-    /// contains.
-    ///
-    /// A profile's count is the number of entries in its load order that
-    /// still resolve to a saved mod — the same rule the detail view uses — so
-    /// dangling hashes don't inflate the number. Every profile is read
-    /// quietly ([`ProfileService::read_quiet`]); an unreadable profile counts
-    /// as zero.
+    /// Pairs each profile directory with its number of load-order entries that
+    /// resolve to saved mods. Missing or unreadable profiles count as zero.
     pub fn counts(&self) -> Vec<(ProfileName, usize)> {
         let mut out = Vec::new();
         for name in self.list() {
@@ -201,7 +189,7 @@ mod tests {
                 .expect("serialize default profile fixture"),
         )
         .expect("write Default profile fixture");
-        // A profile dir without profile.yml: listed, but reads as None.
+        // A directory without profile.yml remains listed but reads as None.
         fs_err::create_dir_all(profiles_dir.join("broken"))
             .expect("create incomplete profile directory");
 

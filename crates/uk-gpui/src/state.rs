@@ -1,13 +1,9 @@
 //! The persisted per-frontend state.
 //!
-//! The GPUI frontend keeps its own file (`ui-gpui.json`) next to the EGUI
-//! frontend's (`ui-egui.json`), so the two never overwrite each other.
-//!
-//! When the file does not exist yet, the language is seeded from the older
-//! state files: the EGUI frontend's `ui-egui.json` (the per-frontend files
-//! are newer than the shared `ui.json` v2), then that shared `ui.json`, and
-//! finally the v1 `lang` field in `settings.yml`. Everything else starts at
-//! its default.
+//! The GPUI frontend keeps its own `ui-gpui.json` beside the EGUI frontend's, so
+//! neither overwrites the other. A new file seeds its language from
+//! `ui-egui.json`, then the shared `ui.json`, then the v1 `lang` in
+//! `settings.yml`.
 
 use std::{
     io::Write,
@@ -27,9 +23,7 @@ use crate::{backdrop, theme::Kind as ThemeKind};
 pub struct UiState {
     pub theme: String,
     pub lang: LocLang,
-    /// The font scale, where 1.0 is the default size.
     pub font_scale: f32,
-    /// How opaque the window's surfaces are, where 1.0 is fully opaque.
     pub window_opacity: f32,
     pub list_sort: Sort,
     pub list_descending: bool,
@@ -45,24 +39,18 @@ pub struct UiState {
 }
 
 impl UiState {
-    /// Keeps the legacy log flag and the closed-panel list in sync.
-    ///
-    /// Older files have `show_log` but no `closed_panels`, so a closed log
-    /// migrates into the list; newer files keep the two representations
-    /// consistent.
+    /// Keeps the legacy log flag and `closed_panels` in agreement, migrating
+    /// files that carry only one of them.
     fn reconcile_log_visibility(&mut self) {
         let log_is_closed = self.closed_panels.iter().any(|name| name == "log");
         if log_is_closed {
-            // The panel list is the source of truth. This also repairs files
-            // written by older builds whose compatibility flag was stale.
+            // The panel list is authoritative; this repairs a stale flag.
             self.show_log = false;
         } else if !self.show_log {
-            // Older files only have the compatibility flag.
             self.closed_panels.push("log".to_string());
         }
     }
 
-    /// Records a panel's open state in both persisted representations.
     pub fn set_panel_open(&mut self, id: &str, open: bool) {
         if open {
             self.closed_panels.retain(|name| name != id);
@@ -173,9 +161,9 @@ pub fn save(state: &UiState) -> Result<()> {
 
 /// Writes the state to `path`.
 ///
-/// The replacement is prepared in the destination directory, flushed to disk,
-/// and then renamed over the previous state. A failed write therefore leaves
-/// the last complete state file intact instead of truncating it.
+/// The replacement is written to a temporary file in the same directory,
+/// flushed, and renamed over the old state, so a failed write leaves the last
+/// complete file intact instead of truncating it.
 pub fn save_to(path: &Path, state: &UiState) -> Result<()> {
     let text =
         serde_json::to_vec_pretty(state).context("Failed to serialize the frontend state")?;

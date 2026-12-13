@@ -1,8 +1,8 @@
 //! The language picker.
 //!
-//! The language is frontend state (it lives in `ui-gpui.json`), and switching
-//! it rebuilds the [`Localizer`](crate::localization::Localizer)'s cache and
-//! redraws the window.
+//! The language is frontend state in `ui-gpui.json`. Switching it rebuilds the
+//! [`Localizer`](crate::localization::Localizer)'s cache and redraws the
+//! window.
 
 use gpui_kit::{
     Anchor, Context, IntoElement, ParentElement, Render, Styled, Window,
@@ -27,7 +27,6 @@ impl LanguagePicker {
         self.lang
     }
 
-    /// Sets the language, without touching the menu's open state.
     pub fn set_lang(&mut self, lang: LocLang, cx: &mut Context<Self>) {
         if self.lang == lang {
             return;

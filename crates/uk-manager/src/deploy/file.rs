@@ -48,9 +48,6 @@ impl File {
         if !old.exists() {
             Ok(false)
         } else if !new.exists() || old.metadata()?.modified()? != new.metadata()?.modified()? {
-            //else if old.metadata()?.created()? > new.metadata()?.created()? {
-            //    Ok(true)
-            //}
             Ok(true)
         } else {
             Ok(false)

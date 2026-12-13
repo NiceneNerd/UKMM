@@ -1,23 +1,8 @@
-//! Install and edit option pickers.
-//!
-//! Opens a modal that resolves an install-time [`uk_app::session::OptionsPrompt`]
-//! or edits an installed mod's option picks. The dialog is built around a
-//! persistent [`OptionsDialog`] entity created before `window.open_dialog`, so
-//! its picks and focus survive re-renders.
-//!
-//! # Stable test IDs
-//!
-//! These ids are part of the dialog's public contract for headless tests:
-//!
-//! - `options-dialog-content` — the outer dialog body container.
-//! - `options-group-{n}` is exposed as `("options-group", n)` — per-group container.
-//! - `options-none-{n}` is exposed as `("options-none", n)` — the "None" radio of an optional
-//!   exclusive group `n`.
-//! - `options-option-{n}` is exposed as `("options-option", n)` — the radio/checkbox for the `n`-th
-//!   option in document order (groups, then options within a group).
-//! - `options-required` — the red "required options missing" message.
-//! - `options-cancel` — the cancel button.
-//! - `options-ok` — the OK button (disabled until required groups are satisfied).
+//! Install and edit option pickers. The modal resolves an install-time
+//! [`uk_app::session::OptionsPrompt`] or edits an installed mod's option picks;
+//! its [`OptionsDialog`] entity is created before `window.open_dialog` so picks
+//! and focus survive re-renders. The `options-*` element ids are the contract
+//! for headless tests.
 
 use std::sync::Arc;
 
@@ -355,8 +340,8 @@ pub fn show_install(
                 let dialog = dialog_entity.clone();
                 move |_, _window, cx| submit_dialog(&dialog, cx)
             })
-            // A skipped prompt leaves the mod uninstalled, which matters most
-            // during a batch where the user expects every mod to be added.
+            // A skipped prompt leaves the mod uninstalled, which matters in a
+            // batch where the user expects every mod to be added.
             .on_cancel({
                 let skipped = skipped.clone();
                 let dialog = dialog_entity.clone();

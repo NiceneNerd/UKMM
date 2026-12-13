@@ -80,8 +80,7 @@ mod tests {
 
     #[test]
     fn legacy_raw_text_controls_deserialize() {
-        // BCML BNP text logs use Serde's externally tagged representation for
-        // raw controls. Keep accepting it across msyt upgrades.
+        // BCML BNP text logs use Serde's externally tagged representation for raw controls.
         let json = r##"{
             "USen": {
                 "StaticMsg/SpecialStatus.msyt": {

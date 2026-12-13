@@ -1,28 +1,22 @@
-//! Process and file-manager interactions: opening folders/URLs in the OS
-//! shell, launching the emulator, and restarting the app after a self-update.
-//! None of this depends on a GUI toolkit; frontends dispatch the matching
-//! [`Command`](crate::session::Command)s (or call the helpers directly for
-//! plain links, which change no session state).
+//! Opens paths and URLs, launches the emulator, and restarts the app after a
+//! self-update.
 
 use std::{path::Path, time::Duration};
 
 use anyhow_ext::{Context, Result};
 
-/// Open a path (file or folder) with the OS default handler. Failures are
-/// ignored, matching the previous `open::that(..).unwrap_or(())` behaviour.
+/// Opens a path with the OS default handler and ignores launch failures.
 pub fn open_path(path: impl AsRef<Path>) {
     let _ = open::that(path.as_ref());
 }
 
-/// Open a URL in the default browser. Failures are ignored.
+/// Opens a URL in the default browser and ignores launch failures.
 pub fn open_url(url: &str) {
     let _ = open::that(url);
 }
 
-/// Launch the emulator from its configured command string. Runs the child for
-/// about a second and reports a non-zero exit as an error (a crashed emulator
-/// should be visible), but a still-running emulator is fine. Intended to run
-/// on a worker thread, never inside a render closure.
+/// Launches the configured emulator on a worker thread. After one second, a
+/// non-zero exit becomes an error; a running child keeps running.
 pub fn launch_emulator(command: &str) -> Result<()> {
     let mut iter = shlex::split(&command.replace('\\', "/"))
         .unwrap_or_default()
@@ -52,9 +46,8 @@ pub fn launch_emulator(command: &str) -> Result<()> {
     Ok(())
 }
 
-/// Restart the app: spawn the current executable (a `.bak` extension from the
-/// self-update is stripped) in its own process group on unix. The frontend
-/// closes its window after calling this.
+/// Spawns the current executable without a `.bak` extension. On Unix, the child
+/// gets its own process group. The caller closes its window after this returns.
 pub fn restart() -> Result<()> {
     let mut exe = std::env::current_exe()?;
     if exe

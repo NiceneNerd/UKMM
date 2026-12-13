@@ -1,4 +1,4 @@
-//! Identity and view types: [`ModId`], [`JobId`], [`ModEntry`], [`Snapshot`].
+//! Identity and view types for the session snapshot.
 
 use std::path::PathBuf;
 
@@ -8,8 +8,8 @@ use uk_mod::{Manifest, Meta, ModOption};
 
 use crate::profile::ProfileName;
 
-/// Stable identity of an installed mod: the mod's content hash. Selection,
-/// drag, and commands carry these — never row indices or `Mod` clones.
+/// A mod's content hash. Selection, drag, and commands carry these, never row indices or `Mod`
+/// clones.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct ModId(pub usize);
 
@@ -39,7 +39,7 @@ impl ModEntry {
     }
 }
 
-/// Pending (staged for the next merge) state of the current profile.
+/// Files staged for the next merge in the current profile.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PendingSummary {
     pub manifest: Manifest,
@@ -56,22 +56,17 @@ impl PendingSummary {
     }
 }
 
-/// Immutable, revisioned view of the session state. The worker rebuilds and
-/// republishes it after every job; frontends read it via
-/// [`Session::snapshot`](crate::session::Session::snapshot).
+/// Immutable view of the session state, rebuilt after every job.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Snapshot {
     pub revision: u64,
     pub profile: ProfileName,
-    /// All profiles on disk (for profile pickers); rebuilt per publish, not
-    /// per frame (GUI_REF §22.25).
+    /// All profiles on disk, for profile pickers.
     pub profiles: Vec<ProfileName>,
-    /// All mods of the current profile; vec order IS load order.
+    /// Mods of the current profile. Vector order is load order.
     pub entries: Vec<ModEntry>,
     pub pending: PendingSummary,
-    /// The currently running *blocking* job, if any. Background jobs
-    /// ([`Session::dispatch_background`](crate::session::Session::dispatch_background))
-    /// never set this.
+    /// The running blocking job, if any. Background jobs never set this.
     pub busy: Option<JobId>,
     /// Latest progress text of the running job (for busy overlays).
     pub progress: Option<String>,

@@ -1,19 +1,10 @@
 //! Logging.
 //!
-//! GPUI Kit installs no logging subscriber of its own, so the application
-//! owns one. The domain crates log through `log`, GPUI through `tracing`, and
-//! this module joins the two:
-//!
-//! - `tracing-subscriber`'s `tracing-log` feature forwards every `log` record to `tracing`, so the
-//!   domain crates keep using `log` unchanged.
-//! - A subscriber with an `EnvFilter` writes to stderr.
-//! - [`LogBuffer`] keeps the most recent records for the Log panel, including debug and trace
-//!   records from application targets.
-//! - A file layer appends to `<config>/log.txt`, like the EGUI frontend did.
-//!
-//! The console is quiet by default (warnings and errors); the log file keeps
-//! everything at `info` and above. `RUST_LOG` overrides both. The in-memory
-//! panel always captures every level for its application targets.
+//! GPUI Kit installs no subscriber, so the application owns one. `tracing-log`
+//! forwards every `log` record to `tracing`, keeping the domain crates unchanged.
+//! Layers write to stderr, append to `<config>/log.txt`, and copy application
+//! records into [`LogBuffer`] for the Log panel. The console defaults to
+//! warnings and the file to `info`; `RUST_LOG` overrides both.
 
 use std::{fmt::Write as _, fs::OpenOptions, io::Write as _, path::PathBuf, sync::LazyLock};
 
@@ -27,15 +18,12 @@ use uk_app::model::Settings;
 
 const BUFFER_CAPACITY: usize = 1024;
 
-/// The targets the in-app log panel shows.
-///
-/// The EGUI frontend showed only the application's own records; the framework's
-/// chatter belongs in the log file, not in a panel the user reads.
+/// The targets the in-app Log panel shows. Framework chatter belongs in the log
+/// file, not in a panel the user reads.
 const PANEL_TARGET_PREFIX: &str = "uk";
 
-/// The target the `log` bridge gives to every record it forwards.
-///
-/// The original target travels in the `log.target` field instead.
+/// The target `tracing-log` gives every record it forwards; the original target
+/// moves to the `log.target` field.
 const LOG_TARGET: &str = "log";
 
 #[derive(Debug, Clone)]
@@ -49,13 +37,12 @@ pub struct LogLine {
 #[derive(Default)]
 pub struct LogBuffer {
     lines: Mutex<Vec<LogLine>>,
-    /// The latest legacy `PROGRESS` message.
     progress: Mutex<Option<String>>,
     subscribers: Mutex<Vec<Sender<()>>>,
 }
 
 impl LogBuffer {
-    /// Appends a record, dropping the oldest one when the buffer is full.
+    /// Appends a record, evicting the oldest when the buffer is full.
     fn push(&self, line: LogLine) {
         let mut lines = self.lines.lock();
         if lines.len() >= BUFFER_CAPACITY {
@@ -81,8 +68,7 @@ impl LogBuffer {
 
     fn wake(&self) {
         // The channels are unbounded, so this never blocks the thread that
-        // logged. Every subscriber has its own channel and therefore sees
-        // every update.
+        // logged, and each subscriber sees every update.
         for subscriber in self.subscribers.lock().iter() {
             let _ = subscriber.send(());
         }
@@ -113,19 +99,15 @@ pub fn init_at(path: PathBuf) {
     init_at_with_debug(path, false);
 }
 
-/// Installs the subscriber, the `log` bridge, and a file sink at `path`.
-///
-/// `debug` lowers the default console and file filters when the application
-/// was launched with `--debug`. `RUST_LOG` still takes precedence.
+/// `debug` lowers the default console and file filters; `RUST_LOG` wins.
 fn init_at_with_debug(path: PathBuf, debug: bool) {
     let console_default = if debug { "debug" } else { "warn" };
     let file_default = if debug { "debug" } else { "info" };
     let console =
         EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new(console_default));
     let file = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new(file_default));
-    // The Log panel exposes Debug and Trace filters, so the in-memory buffer
-    // must receive every level. The target-prefix check in `BufferLayer`
-    // keeps framework chatter out of the panel.
+    // The Log panel exposes Debug and Trace filters, so the buffer must receive
+    // every level. `BufferLayer` drops framework targets instead.
     let panel = EnvFilter::new("trace");
 
     let sink = LogFile::open(path);
@@ -148,7 +130,7 @@ fn debug_requested() -> bool {
     std::env::args_os().any(|argument| argument == "--debug")
 }
 
-/// A layer that copies the application's own records into the in-memory buffer.
+/// Copies application records into [`LOG_BUFFER`].
 struct BufferLayer;
 
 impl<S> Layer<S> for BufferLayer
@@ -159,8 +141,8 @@ where
         let mut visitor = MessageVisitor::default();
         event.record(&mut visitor);
 
-        // The `log` bridge normalizes every `log` record to the target `log`
-        // and keeps the original target in the `log.target` field.
+        // The `log` bridge normalizes every forwarded record to the target
+        // `log` and keeps the original target in the `log.target` field.
         let target = match event.metadata().target() {
             LOG_TARGET => visitor.log_target.as_deref().unwrap_or(LOG_TARGET),
             target => target,
@@ -169,8 +151,8 @@ where
             return;
         }
 
-        // Preserve the legacy logger's progress protocol for operations that
-        // do not publish a `Snapshot::progress` value.
+        // Keep the legacy logger's progress protocol for operations that do
+        // not publish a `Snapshot::progress` value.
         if visitor.message == "CLEARPROGRESS" {
             LOG_BUFFER.set_progress(None);
             return;
@@ -275,7 +257,6 @@ impl Visit for MessageVisitor {
     }
 }
 
-/// The current time, as `YYYY-MM-DD HH:MM:SS`.
 fn now() -> String {
     let mut out = String::new();
     let now = std::time::SystemTime::now()

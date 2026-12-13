@@ -1,6 +1,5 @@
-//! Host-environment interactions for frontends: HTTP, update checks,
-//! GameBanana one-click IPC, `bcml:` URL-handler registration, and bare CLI
-//! argument classification. None of this depends on a GUI toolkit.
+//! HTTP, updates, GameBanana one-click IPC, URL-handler registration, and
+//! command-line argument classification.
 
 pub mod args;
 pub mod handlers;

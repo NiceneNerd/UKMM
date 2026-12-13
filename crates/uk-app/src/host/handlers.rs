@@ -1,5 +1,4 @@
-//! Registration of the `bcml:` URL scheme so the OS can forward GameBanana
-//! one-click links to UKMM.
+//! Registers the `bcml:` URL scheme so the OS forwards GameBanana one-click links to UKMM.
 
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 use std::env;

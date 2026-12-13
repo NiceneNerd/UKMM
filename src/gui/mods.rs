@@ -293,7 +293,6 @@ impl App {
             if let (Some(dragged), Some(hovered)) = (self.drag, self.hover)
                 && dragged != hovered
             {
-                // The destination is a load-order index, not a row index.
                 let index = self.drag_dest(hovered);
                 let ids = self.selected.clone();
                 self.session.dispatch(Command::MoveTo { ids, index });
@@ -329,7 +328,6 @@ impl App {
         let Some(entry) = self.snap.entries.iter().find(|e| e.id == id).cloned() else {
             return;
         };
-        // The Priority column shows the load-order index (GUI_REF §22.1).
         let load_index = load_index_of(&self.snap.entries, id).unwrap_or(0);
         let selected = self.selected.contains(&id);
         let mut clicked = false;
@@ -387,8 +385,6 @@ impl App {
             );
         }
         if let Some(action) = ctx_action {
-            // Context-menu actions target the clicked mod, or the whole
-            // selection when the clicked mod is part of it.
             let ids = self.context_target(id);
             match action {
                 ContextMenuMessage::CopyToProfile(profile) => {
@@ -428,8 +424,8 @@ impl App {
                     }
                 }
                 ContextMenuMessage::DevUpdate => {
-                    // Pick the source folder for each target mod here in render
-                    // code; the worker stays dialog-free.
+                    // The render thread owns the dialogs, so it picks the folders and the worker
+                    // receives plain paths.
                     let mut folders = Vec::with_capacity(ids.len());
                     let mut aborted = false;
                     for target in &ids {

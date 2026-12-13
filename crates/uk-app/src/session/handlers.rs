@@ -1,9 +1,7 @@
-//! Command handlers: the worker's actual work, one function per command.
+//! One handler per command, all running on the session worker thread.
 //!
-//! Every handler runs on the session worker thread. Handlers never block on
-//! user input — questions ("which options?", "which metadata?") are answered
-//! with [`Event::Inspection`] and the frontend dispatches a follow-up
-//! command.
+//! Handlers never wait for user input. A question ("which options?", "which metadata?") is emitted
+//! as [`Event::Inspection`], and the frontend answers with a follow-up command.
 
 use std::{
     path::{Path, PathBuf},
@@ -29,8 +27,7 @@ use crate::{
     },
 };
 
-/// What the frontend has to do with an opened mod. `MissingMasters` is not
-/// part of this: it is reported separately and does not block the install.
+/// An opened mod, minus missing masters, which are reported separately and do not block install.
 enum Classified {
     Ready(InstallCandidate),
     NeedsOptions(OptionsPrompt),
@@ -38,8 +35,7 @@ enum Classified {
 }
 
 impl State {
-    /// Runs one command. Errors are reported to the frontend as
-    /// `JobDone(Err(..))`; panics are caught by the worker.
+    /// Errors go to the frontend as `JobDone(Err(..))`; the worker catches panics.
     pub(super) fn handle(&mut self, cmd: Command) -> Result<()> {
         match cmd {
             Command::Open { path, meta } => self.inspect_path(&path, meta, None),
@@ -78,10 +74,9 @@ impl State {
         }
     }
 
-    /// Validates the draft, wipes the old deploy output when the deploy
-    /// config changed, saves, reloads, and resets the staged state — all in
-    /// one job so events stay consistent. A failed wipe **aborts the save**
-    /// (GUI_REF §22.37: never save settings while leaving a stale output).
+    /// Validates the draft, wipes the old deploy output if the deploy config changed, saves,
+    /// reloads, and resets the staged state in one job. A failed wipe aborts the save, so a stale
+    /// output is never left behind by a successful save.
     fn save_settings(&mut self, draft: crate::settings::SettingsDraft) -> Result<()> {
         let core = Arc::clone(&self.core);
         let (new_settings, wipe, storage_changed) = {
@@ -123,8 +118,7 @@ impl State {
         Ok(())
     }
 
-    /// Launches the configured emulator on the worker thread (never in
-    /// frontend render code — GUI_REF §22.16).
+    /// Runs on the worker thread, never in render code.
     fn launch_emulator(&mut self) -> Result<()> {
         let exe = self
             .core
@@ -136,7 +130,6 @@ impl State {
         crate::host::shell::launch_emulator(&exe)
     }
 
-    /// Resolves a [`FolderKind`] to a path and asks the OS to open it.
     fn open_folder(&mut self, kind: FolderKind) -> Result<()> {
         use crate::host::shell::open_path;
         let path = match kind {
@@ -176,7 +169,7 @@ impl State {
         Ok(())
     }
 
-    /// Downloads a one-click URL, then inspects the downloaded file like
+    /// Downloads the one-click mod, then inspects it like
     /// [`Command::Open`](crate::session::Command::Open).
     fn one_click(&mut self, url: &str) -> Result<()> {
         if let Some(job) = self.busy {
@@ -189,8 +182,7 @@ impl State {
         self.inspect_path(&path, None, None)
     }
 
-    /// Opens a path and classifies it. The verdict is data, not control flow:
-    /// the frontend gets an [`Event::Inspection`] and answers with a command.
+    /// Emits the verdict as an [`Event::Inspection`]; the frontend replies with a command.
     fn inspect_path(
         &mut self,
         path: &Path,
@@ -222,8 +214,8 @@ impl State {
         Ok(())
     }
 
-    /// Classifies an opened mod: missing masters first (they do not block the
-    /// install), then the platform, then the options.
+    /// Reports missing masters first (they do not block the install), then the platform, then the
+    /// options.
     fn classify(&mut self, mod_: Mod, replace: Option<ModId>) -> Classified {
         let missing: Vec<MasterRef> = mod_
             .meta
@@ -266,9 +258,8 @@ impl State {
         }
     }
 
-    /// Installs a staged mod, either as a new mod or as a replacement for an
-    /// installed one. The profile is saved right away, so the change survives
-    /// a restart even if the user never applies.
+    /// Installs a new mod or replaces an installed one. The profile is saved immediately, so the
+    /// change survives a restart even without an apply.
     fn install(&mut self, candidate: InstallCandidate) -> Result<()> {
         let InstallCandidate {
             mod_,
@@ -285,11 +276,11 @@ impl State {
                     .cloned()
                     .with_context(|| format!("Mod {} is not installed", old.0))?;
                 let mut dirty = Manifest::default();
-                // The files the old mod had, before it is replaced.
+                // The files the old mod supplied, before it is replaced.
                 if let Ok(manifest) = old_mod.manifest() {
                     dirty.extend(&manifest);
                 }
-                // The staged file takes the place of the installed one.
+                // The staged file takes the installed file's place.
                 if mod_.path != old_mod.path {
                     fs_err::copy(&mod_.path, &old_mod.path)
                         .with_context(|| format!("Failed to replace {}", old_mod.path.display()))?;
@@ -338,12 +329,10 @@ impl State {
         Ok(())
     }
 
-    /// Installs a list of paths, one after the other. Per-file progress is
-    /// reported; all failures are collected and reported together.
+    /// Installs paths in order, reporting per-file progress and collecting failures.
     ///
-    /// A mod that needs option picks does not fail the batch: its
-    /// [`OptionsPrompt`] is emitted as an inspection and the frontend answers
-    /// with [`Command::Install`] once the user has chosen. Only real failures
+    /// A mod that needs option picks does not fail the batch: its [`OptionsPrompt`] is emitted as
+    /// an inspection and the frontend answers with [`Command::Install`]. Only real failures
     /// (unreadable archive, wrong platform, conversion error) are aggregated.
     fn install_batch(&mut self, paths: Vec<PathBuf>, replace: Option<ModId>) -> Result<()> {
         let total = paths.len();
@@ -381,9 +370,8 @@ impl State {
                 match self.classify(*mod_, replace) {
                     Classified::Ready(candidate) => self.install(candidate),
                     Classified::NeedsOptions(prompt) => {
-                        // The frontend resolves the prompt and dispatches an
-                        // `Install` command; the session queue runs it as soon
-                        // as this batch job finishes.
+                        // The frontend resolves the prompt with an `Install` command, which the
+                        // session queue runs after this batch job finishes.
                         log::info!(
                             "{} needs options — asking the frontend before installing",
                             path.display()
@@ -408,8 +396,7 @@ impl State {
         }
     }
 
-    /// Enables or disables mods. Saved immediately, so the enabled state is
-    /// never lost.
+    /// Saves the change immediately.
     fn set_enabled(&mut self, ids: Vec<ModId>, enabled: bool) -> Result<()> {
         if ids.is_empty() {
             return Ok(());
@@ -430,7 +417,6 @@ impl State {
         Ok(())
     }
 
-    /// Sets the enabled options of a mod. Saved immediately.
     fn set_options(&mut self, id: ModId, picks: Vec<ModOption>) -> Result<()> {
         let core = Arc::clone(&self.core);
         // Stage the old manifest too so removed option files become orphans in
@@ -455,8 +441,7 @@ impl State {
         Ok(())
     }
 
-    /// Moves mods to a load-order index. `index` is always a load-order
-    /// index, never a row index.
+    /// `index` is a load-order index, never a row index.
     fn move_to(&mut self, ids: Vec<ModId>, index: usize) -> Result<()> {
         if ids.is_empty() {
             return Ok(());
@@ -485,8 +470,7 @@ impl State {
         Ok(())
     }
 
-    /// Commits the staged changes and re-merges. A failed merge keeps the
-    /// staged files, so nothing is lost.
+    /// A failed merge restores the staged files, so nothing is lost.
     fn apply(&mut self) -> Result<()> {
         let mods = self.mods.clone();
         let dirty = std::mem::take(self.dirty_current_mut());
@@ -504,7 +488,7 @@ impl State {
         }
     }
 
-    /// Discards the pending files of the current profile.
+    /// Discards the current profile's pending files.
     fn cancel_pending(&mut self) -> Result<()> {
         self.dirty_current_mut().clear();
         self.refresh_mods();
@@ -527,7 +511,6 @@ impl State {
         Ok(())
     }
 
-    /// Resets the deployment pending log.
     fn reset_pending(&mut self) -> Result<()> {
         let core = Arc::clone(&self.core);
         core.with_deploy_manager(|manager| -> Result<()> {
@@ -537,7 +520,7 @@ impl State {
         })
     }
 
-    /// Removes mods from the current profile. Saved immediately.
+    /// Removes mods from the current profile and saves immediately.
     fn uninstall(&mut self, ids: Vec<ModId>) -> Result<()> {
         if ids.is_empty() {
             return Ok(());
@@ -559,14 +542,12 @@ impl State {
         Ok(())
     }
 
-    /// Adds mods to another profile. The target profile is saved right away,
-    /// so the addition is not lost on reload.
+    /// Saves the target profile immediately, so the addition survives a reload.
     fn add_to_profile(&mut self, ids: Vec<ModId>, profile: &ProfileName) -> Result<()> {
         if ids.is_empty() {
             return Ok(());
         }
         let core = Arc::clone(&self.core);
-        // Make sure the profile exists on disk and in the core.
         core.with_mod_manager(|mm| mm.create_profile_if(profile.as_str()))?;
         let name = profile.as_str().to_owned();
         let mut dirty = Manifest::default();
@@ -593,8 +574,7 @@ impl State {
         Ok(())
     }
 
-    /// Switches to another profile. The selection lives in the frontend and
-    /// is cleared there.
+    /// The selection lives in the frontend, which clears it.
     fn switch_profile(&mut self, profile: ProfileName) -> Result<()> {
         let core = Arc::clone(&self.core);
         self.ensure_profile_known(&profile)?;
@@ -606,9 +586,8 @@ impl State {
         Ok(())
     }
 
-    /// Teaches the core about a profile whose directory exists but was never
-    /// loaded — without it, switching to such a profile would leave the core
-    /// without a profile to work with.
+    /// Registers a profile whose directory exists but was never loaded. Without that, switching to
+    /// it would leave the core without a profile to work with.
     fn ensure_profile_known(&self, profile: &ProfileName) -> Result<()> {
         let core = Arc::clone(&self.core);
         let dir = core.settings().profiles_dir().join(profile.as_str());
@@ -627,13 +606,12 @@ impl State {
         Ok(())
     }
 
-    /// Creates a profile and switches to it.
+    /// Switching creates the profile when it does not exist yet.
     fn create_profile(&mut self, profile: ProfileName) -> Result<()> {
-        // `change_profile` creates the profile when it does not exist yet.
         self.switch_profile(profile)
     }
 
-    /// Copies a profile, including its mods and its pending files.
+    /// Copies a profile with its mods and pending files.
     fn duplicate_profile(&mut self, profile: ProfileName) -> Result<()> {
         let core = Arc::clone(&self.core);
         let profiles_dir = core.settings().profiles_dir();
@@ -648,7 +626,7 @@ impl State {
             counter += 1;
         }
         uk_manager::util::copy_dir(&source, profiles_dir.join(&new_name))?;
-        // The core needs a profile file to load the copy from.
+        // The core needs a profile file to load the copy.
         let profile_file = profiles_dir.join(&new_name).join("profile.yml");
         if !profile_file.exists() {
             fs_err::write(
@@ -662,7 +640,7 @@ impl State {
         Ok(())
     }
 
-    /// Renames a profile. The pending files move with it.
+    /// Renames a profile and carries its pending files along.
     fn rename_profile(&mut self, from: ProfileName, to: ProfileName) -> Result<()> {
         let core = Arc::clone(&self.core);
         let profiles_dir = core.settings().profiles_dir();
@@ -675,7 +653,7 @@ impl State {
             bail!("Profile {} already exists", to.as_str());
         }
         fs_err::rename(&source, &target)?;
-        // The core keeps its profiles in a map — teach it the new name.
+        // The core keeps profiles in a map, which needs the new name.
         core.with_mod_manager(|mm| mm.add_profile(to.as_str().to_owned().into()));
         if self.current_profile_name().as_str() == from.as_str() {
             core.change_profile(to.as_str())?;
@@ -691,8 +669,8 @@ impl State {
         Ok(())
     }
 
-    /// Deletes a profile, plus any mod files no remaining profile uses. The
-    /// active profile cannot be deleted — switch away from it first.
+    /// Deletes a profile and any mod files no remaining profile uses. The active profile cannot be
+    /// deleted.
     fn delete_profile(&mut self, profile: ProfileName) -> Result<()> {
         let core = Arc::clone(&self.core);
         if self.current_profile_name().as_str() == profile.as_str() {
@@ -703,10 +681,10 @@ impl State {
         if !dir.is_dir() {
             bail!("Profile {} does not exist", profile.as_str());
         }
-        // The profile may have appeared on disk after the core was built;
-        // teach the core about it so `get_profile` below cannot panic.
+        // The profile may have appeared on disk after the core was built. Register it, or
+        // `get_profile` below panics.
         self.ensure_profile_known(&profile)?;
-        // The deleted profile's mods, captured while it is still loadable.
+        // Capture the deleted profile's mods while it is still loadable.
         let deleted_mods: Vec<(usize, PathBuf)> = core.with_mod_manager(|manager| {
             manager
                 .get_profile(Some(&profile.as_str().into()))
@@ -716,7 +694,7 @@ impl State {
                 .collect()
         });
         fs_err::remove_dir_all(&dir)?;
-        // Remove the mod files no remaining profile still references.
+        // Remove mod files that no remaining profile references.
         let mut assigned = FxHashSet::default();
         for other in core.settings().profiles() {
             core.with_mod_manager(|manager| {
@@ -726,8 +704,7 @@ impl State {
         for (hash, path) in deleted_mods {
             if !assigned.contains(&hash) {
                 log::info!("Removing orphaned mod file {}", path.display());
-                // A failed cleanup must not fail the profile delete, but it
-                // must not be silent either (GUI_REF §22.3).
+                // Cleanup failure must not fail the delete, but it must be logged.
                 let result = if path.is_dir() {
                     fs_err::remove_dir_all(&path)
                 } else {
@@ -747,7 +724,6 @@ impl State {
         Ok(())
     }
 
-    /// Repacks mods in place from loose folders.
     fn dev_update(&mut self, ids: Vec<ModId>, folders: Vec<PathBuf>) -> Result<()> {
         let mods = self.mods_for(&ids)?;
         let core = Arc::clone(&self.core);
@@ -759,7 +735,6 @@ impl State {
         Ok(())
     }
 
-    /// Unpacks mods into a folder.
     fn extract(&mut self, ids: Vec<ModId>, dest: PathBuf) -> Result<()> {
         let mods = self.mods_for(&ids)?;
         let core = Arc::clone(&self.core);
@@ -767,8 +742,7 @@ impl State {
         Ok(())
     }
 
-    /// Re-reads settings from disk, rebuilds the managers, and refreshes all
-    /// session state (mods, per-profile pending entries).
+    /// Rebuilds the managers and refreshes mods and per-profile pending entries.
     fn reload(&mut self) -> Result<()> {
         let core = Arc::clone(&self.core);
         core.reload()?;
@@ -784,21 +758,20 @@ impl State {
         Ok(())
     }
 
-    /// Imports Cemu settings, then reloads like [`State::reload`].
+    /// Imports Cemu settings, then reloads.
     fn import_cemu(&mut self, path: PathBuf) -> Result<()> {
         let core = Arc::clone(&self.core);
         crate::import_cemu_settings(&core, &path)?;
         self.reload()
     }
 
-    /// Migrates a BCML installation, then reloads like [`State::reload`].
+    /// Migrates a BCML installation, then reloads.
     fn migrate_bcml(&mut self) -> Result<()> {
         let core = Arc::clone(&self.core);
         crate::migrate_bcml(&core)?;
         self.reload()
     }
 
-    /// Packages a mod zip from a loose source folder.
     fn package(&mut self, source: PathBuf, dest: PathBuf, meta: Meta) -> Result<()> {
         let core = Arc::clone(&self.core);
         crate::package::package_mod(&core, source, dest, meta)?;
@@ -806,14 +779,14 @@ impl State {
         Ok(())
     }
 
-    /// Parses a meta file and reports it back as an event.
+    /// Reports the parsed metadata as an event.
     fn parse_meta(&mut self, path: PathBuf) -> Result<()> {
         let meta = crate::package::parse_meta(&path)?;
         self.emit(Event::PackageMeta(meta));
         Ok(())
     }
 
-    /// Checks GitHub for releases; the verdict comes back as events.
+    /// The outcome arrives as `UpdateAvailable`, `Changelog`, or no event.
     fn check_for_updates(&mut self) -> Result<()> {
         use crate::host::updates::ReleaseCheck;
         match crate::host::updates::check_releases(&self.core) {
@@ -824,14 +797,14 @@ impl State {
         Ok(())
     }
 
-    /// Installs a self-update; the frontend restarts on [`Event::Restart`].
+    /// The frontend restarts the process on [`Event::Restart`].
     fn install_update(&mut self, version: VersionResponse) -> Result<()> {
         crate::host::updates::install_update(version)?;
         self.emit(Event::Restart);
         Ok(())
     }
 
-    /// The installed mods with the given ids, in the order of the ids.
+    /// Returns the mods in the order of `ids`.
     fn mods_for(&self, ids: &[ModId]) -> Result<Vec<Mod>> {
         ids.iter()
             .map(|id| {
@@ -844,8 +817,7 @@ impl State {
             .collect()
     }
 
-    /// Writes a profile's data to disk. The core only saves the active
-    /// profile, so other profiles are written here.
+    /// The core only saves the active profile, so other profiles are written here.
     fn save_profile_named(&self, name: &str) -> Result<()> {
         let core = Arc::clone(&self.core);
         let yaml = core.with_mod_manager(|manager| -> Result<String> {

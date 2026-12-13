@@ -107,10 +107,8 @@ fn current_year() -> i64 {
     year_from_unix_days(seconds.div_euclid(86_400))
 }
 
-/// Converts Unix days to a Gregorian calendar year.
-///
-/// This is the civil-calendar conversion from Howard Hinnant's `chrono`
-/// algorithm, adapted to return only the year.
+/// Converts days since the Unix epoch to a Gregorian year, using the
+/// civil-calendar conversion from Howard Hinnant's `chrono` article.
 fn year_from_unix_days(days: i64) -> i64 {
     let z = days + 719_468;
     let era = z.div_euclid(146_097);

@@ -1,7 +1,5 @@
-//! The Settings panel.
-//!
-//! The panel edits a frontend-owned [`SettingsDraft`]. The domain session
-//! validates and saves that draft through [`Command::SaveSettings`], so the
+//! The Settings panel edits a frontend-owned [`SettingsDraft`]. The domain
+//! session validates and saves it through [`Command::SaveSettings`], so the
 //! panel never mutates the core settings directly.
 
 use std::{
@@ -122,9 +120,9 @@ impl SettingsUi {
         });
         observers.push(scale_subscription);
         let window_opacity = frontend.window_opacity.clamp(0.0, 1.0);
-        // On a platform without a frosted backdrop the theme forces fully
-        // opaque surfaces, so the slider shows and edits the effective value
-        // (100%) instead of a number the window cannot honor.
+        // Without a frosted backdrop the theme forces opaque surfaces, so the
+        // slider shows the effective value instead of one the window cannot
+        // honor.
         let opacity_supported = backdrop::available();
         let shown_opacity = if opacity_supported {
             window_opacity
@@ -370,8 +368,8 @@ impl SettingsUi {
 
     fn set_font_scale(&mut self, scale: f32, cx: &mut Context<Self>) {
         // `f32::from_str` accepts "NaN" and "inf", and neither rounding nor
-        // `clamp` rejects them — a non-finite scale would poison every font
-        // size in every window, so it is refused before anything changes.
+        // `clamp` rejects them: a non-finite scale would poison every window's
+        // font size.
         if !scale.is_finite() {
             return;
         }
@@ -385,12 +383,9 @@ impl SettingsUi {
         cx.notify();
     }
 
-    /// Changes the opacity of the window's surfaces.
-    ///
-    /// A drag emits `Change` per step and one final `Release`: the visual
-    /// value follows every `Change` at once, but only the `Release` commits
-    /// the value, so dragging does not write the state file (with its fsyncs)
-    /// on every 5% step.
+    /// A drag emits `Change` per step and one final `Release`: the visual value
+    /// follows every `Change`, but only the `Release` commits it, so a drag
+    /// does not fsync the state file on every 5% step.
     fn set_window_opacity(&mut self, opacity: f32, commit: bool, cx: &mut Context<Self>) {
         if !opacity.is_finite() {
             return;
@@ -430,9 +425,8 @@ impl SettingsUi {
     ) -> AnyElement {
         let open = self.language_menu_open;
         let toggle_panel = panel.clone();
-        // The popover owns the open state: it toggles on the trigger's press
-        // and reports the change back. A handler on the trigger would toggle
-        // the same state a second time and close the menu again.
+        // The popover owns the open state; a handler on the trigger would
+        // toggle it a second time and close the menu again.
         let trigger = Button::new("settings-language-trigger")
             .label(current.to_str())
             .dropdown_caret(true)
@@ -639,9 +633,8 @@ impl SettingsUi {
                 |this| {
                     this.w_full()
                         .flex()
-                        // The strip wraps instead of clipping: a longer
-                        // translation (or a bigger UI scale) takes a second
-                        // row rather than running off the window's edge.
+                        // The strip wraps instead of clipping, so a longer
+                        // translation takes a second row.
                         .flex_row()
                         .flex_wrap()
                         .gap_1()
@@ -664,8 +657,8 @@ impl SettingsUi {
             )
             .children(entries.into_iter().map(|(page, id, label)| {
                 let selected = self.page == page;
-                // The Sheikah Slate marks the current page: a cyan rule under
-                // the tab strip, a cyan bracket beside the sidebar entry.
+                // Sheikah Slate marks the current page: a rule under the tab
+                // strip, a bracket beside the sidebar entry.
                 let marked = selected && theme::current(cx) == ThemeKind::SheikahSlate;
                 let button = Button::new(id)
                     .label(label)
@@ -735,9 +728,8 @@ impl SettingsUi {
             "value",
             format!("{font_scale:.1}"),
         )]);
-        // On a platform without a frosted backdrop the theme forces fully
-        // opaque surfaces, so the readout shows the effective opacity, not a
-        // value the window cannot honor.
+        // Without a frosted backdrop the theme forces opaque surfaces, so the
+        // readout shows the effective opacity.
         let effective_opacity = if backdrop::available() {
             self.window_opacity.clamp(0.0, 1.0)
         } else {
@@ -810,7 +802,6 @@ impl SettingsUi {
                         ui,
                         zoom,
                         Some(zoom_desc.clone()),
-                        // One unambiguous stepper: −, an editable value, +.
                         div()
                             .flex()
                             .items_center()
@@ -862,8 +853,6 @@ impl SettingsUi {
                                     div()
                                         .id("settings-window-opacity-slider")
                                         .test_support()
-                                        // The slider takes the room it can get in
-                                        // a narrow window.
                                         .when_else(
                                             self.narrow,
                                             |this| this.w_full(),
@@ -871,9 +860,8 @@ impl SettingsUi {
                                         )
                                         .child(
                                             Slider::new(&self.opacity_slider)
-                                                // Without a frosted backdrop the
-                                                // window stays opaque, so there is
-                                                // nothing to slide.
+                                                // There is nothing to slide
+                                                // without a frosted backdrop.
                                                 .disabled(!opacity_supported)
                                                 .accessibility_label(opacity_value),
                                         ),
@@ -1333,8 +1321,8 @@ impl SettingsUi {
                                 dlc_desc.clone(),
                                 true,
                                 false,
-                                // The DLC folder is optional; only warn when
-                                // it is set but does not exist.
+                                // The DLC folder is optional; only warn when it
+                                // is set but missing.
                                 optional_path_warning(
                                     dump_dlc_path(&config),
                                     ("settings-dump-dlc-warning", platform_index),
@@ -1800,9 +1788,8 @@ impl Render for SettingsUi {
         // A narrow window cannot hold a label column beside its controls, so
         // the rows stack and the navigation becomes a strip of tabs.
         self.narrow = window.viewport_size().width < px(NARROW_WIDTH);
-        // Keep the scale stepper's text in step with the effective value when
-        // the change came from the −/+ buttons; while the user is typing in
-        // the input, leave its text alone.
+        // Keep the stepper's text in step with the value when the change came
+        // from the −/+ buttons; leave it alone while the user is typing.
         let input_focused = self
             .scale_input
             .read(cx)
@@ -1829,7 +1816,6 @@ impl Render for SettingsUi {
         let wiiu = self.draft.platform_draft_mut(Platform::WiiU).clone();
         let switch = self.draft.platform_draft_mut(Platform::Switch).clone();
         let panel = cx.entity();
-        // One page renders at a time; the sidebar switches between them.
         let page_content: AnyElement = match self.page {
             SettingsPage::General => self.render_general(cx).into_any_element(),
             SettingsPage::WiiU => {
@@ -1856,8 +1842,7 @@ impl Render for SettingsUi {
                     .flex_1()
                     .min_h_0()
                     .flex()
-                    // A narrow window puts the navigation above the page, so
-                    // the page keeps the window's full width.
+                    // A narrow window puts the navigation above the page.
                     .when(self.narrow, |this| this.flex_col())
                     .child(self.render_nav(cx))
                     .child(
@@ -1959,8 +1944,7 @@ fn path_ok(path: Option<&Path>) -> bool {
     path.is_some_and(|path| !path.as_os_str().is_empty() && path.exists())
 }
 
-/// The warning for a dump path row: required when empty, invalid when the
-/// path does not exist. `None` when the path is fine.
+/// The warning for a dump path row: required when empty or missing on disk.
 fn dump_path_warning(path: Option<&Path>, localizer: &Localizer) -> Option<SharedString> {
     match path {
         None => Some(localizer.get("Settings_Path_Required")),
@@ -2054,7 +2038,6 @@ fn package_list_warning(
         })
 }
 
-/// The labels of the required dump paths that are missing or invalid.
 fn dump_problems(
     config: &PlatformDraft,
     platform: Platform,

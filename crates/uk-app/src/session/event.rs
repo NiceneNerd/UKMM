@@ -1,5 +1,4 @@
-//! Events: everything the session emits. Frontends drain all of them per
-//! frame.
+//! Events the session emits. Frontends drain every pending event each frame.
 
 use std::path::PathBuf;
 
@@ -20,22 +19,22 @@ pub struct MasterRef {
     pub version: String,
 }
 
-/// Input the session needs from the user, returned as data. The frontend
-/// answers with a follow-up [`Command`](crate::session::Command).
+/// Input the session needs from the user, returned as data. The frontend answers with a follow-up
+/// [`Command`](crate::session::Command).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum Inspection {
     /// The path opened cleanly and can be installed as-is.
     Ready(InstallCandidate),
-    /// The mod has option groups; resolve them via [`OptionsPrompt::resolve`].
+    /// The mod has option groups; resolve them with [`OptionsPrompt::resolve`].
     NeedsOptions(OptionsPrompt),
-    /// A legacy mod without metadata; ask for a `Meta` and re-`Open`.
+    /// A legacy mod without metadata: collect a `Meta` and open the path again.
     NeedsMeta {
         path: PathBuf,
         suggested_name: String,
     },
-    /// The mod targets another platform; do not install.
+    /// The mod targets another platform and must not be installed.
     WrongPlatform { mod_is: String, current: String },
-    /// Non-blocking: required master mods are not installed.
+    /// Required master mods are missing. This does not block the install.
     MissingMasters(Vec<MasterRef>),
 }
 
@@ -49,8 +48,7 @@ pub enum Event {
     Installed {
         id: ModId,
     },
-    /// A mod was replaced by an update; `from` is the old id (its hash
-    /// changed), `to` the new one.
+    /// A mod was replaced by an update. `from` is the old id, whose hash changed.
     Updated {
         from: ModId,
         to:   ModId,
@@ -80,7 +78,7 @@ pub enum Event {
     SettingsChanged,
     /// Result of [`Command::SaveSettings`](crate::session::Command::SaveSettings).
     SettingsSaved {
-        /// The old deploy output was wiped because layout/method/output changed.
+        /// Layout, method, or output changed and the old deploy output was wiped.
         output_wiped:  bool,
         /// The deployment pending log was reset after the wipe.
         pending_reset: bool,

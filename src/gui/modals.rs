@@ -33,8 +33,7 @@ impl MetaInputModal {
 
     pub fn open(&mut self, path: PathBuf, platform: Platform, suggested_name: &str) {
         let mut meta = Meta::blank(ModPlatform::Specific(platform.into()));
-        // Prefill from the session's suggestion (the file stem); fall back
-        // to the stem ourselves if it was empty.
+        // Prefer the session's suggested name (the file stem) and fall back to the path's stem.
         let name = if suggested_name.is_empty() {
             path.file_stem()
                 .map(|stem| stem.to_string_lossy().into_owned())
@@ -271,8 +270,6 @@ impl App {
     }
 
     pub fn render_busy(&self, ctx: &egui::Context, _frame: &eframe::Frame) {
-        // The busy overlay reads straight from the session snapshot — the
-        // frontend never sets its own busy flag.
         if self.snap.busy.is_some() {
             egui::Window::new("Busy_Working".localize())
                 .default_size([240., 80.])
@@ -370,8 +367,6 @@ impl App {
                     ComboBox::from_id_salt("profiles")
                         .selected_text(&current_profile)
                         .show_ui(ui, |ui| {
-                            // The profile list comes from the snapshot, not a
-                            // per-frame fs read (GUI_REF §22.25).
                             self.snap.profiles.iter().for_each(|profile| {
                                 if ui
                                     .selectable_label(

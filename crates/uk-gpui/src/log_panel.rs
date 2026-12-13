@@ -1,9 +1,8 @@
 //! The application log panel.
 //!
-//! [`LogUi`] owns the panel's filters and renders the process-wide
-//! [`LOG_BUFFER`]. The buffer's wake-up channel keeps the panel current
-//! without polling, while the bounded copy in the entity makes rendering and
-//! clipboard access independent of the logging thread.
+//! [`LogUi`] filters the process-wide [`LOG_BUFFER`] and keeps its own copy of
+//! the records, so rendering and clipboard export never touch the logging
+//! thread. A wake-up channel refreshes that copy without polling.
 
 use gpui_kit::{
     AnyElement, App, ClickEvent, ClipboardItem, Context, Entity, FollowMode, Half, Hsla,
@@ -33,8 +32,8 @@ const LEVEL_WIDTH: f32 = 56.;
 
 const TARGET_WIDTH: f32 = 180.;
 
-/// The line height of one log row, shared by the fixed columns so their first
-/// line aligns with the first wrapped line of the message.
+/// Row line height, shared by the fixed columns so their first line aligns with
+/// the message's first line.
 const LINE_HEIGHT: f32 = 18.;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -241,12 +240,9 @@ impl LogUi {
         }
     }
 
-    /// Keeps the virtualized list's item count in sync with the visible rows.
-    ///
-    /// Appends splice in unmeasured items at the end; anything else (filters
-    /// changed, buffer cleared) resets the measurement tree. Rows render by
-    /// index every frame, so content changes need no notification — only the
-    /// count does.
+    /// Keeps the list's item count current. Appends splice in unmeasured rows;
+    /// anything else resets the measurement tree. Rows render by index every
+    /// frame, so content changes need no notification, only the count.
     fn sync_list_state(&mut self, count: usize) {
         if count == self.listed {
             return;
@@ -303,10 +299,8 @@ impl LogUi {
             .join("\n")
     }
 
-    /// Copies every buffered record to the system clipboard.
-    ///
-    /// The legacy logger exports the complete buffer, not only the records
-    /// currently passing the on-screen filters.
+    /// Copies the whole buffer to the clipboard. The legacy logger exported
+    /// every buffered record, not only the rows passing the filters.
     pub fn copy_all(&self, cx: &App) {
         cx.write_to_clipboard(ClipboardItem::new_string(self.all_text()));
     }
@@ -590,12 +584,9 @@ fn level_color(line: &LogLine, cx: &App) -> Hsla {
     }
 }
 
-/// Renders one virtualized log row.
-///
-/// Rows are variable-height: the message wraps inside the flexible last
-/// column, so multi-line records (stack traces, dumped manifests) render in
-/// full instead of being clipped to one line. The fixed columns truncate and
-/// align with the first message line. Clicking a row copies its full text.
+/// One log row. The message wraps in the flexible column, so stack traces and
+/// dumped manifests render in full; the fixed columns truncate and align with
+/// the message's first line.
 fn render_row(
     line: LogLine,
     index: usize,

@@ -1,29 +1,19 @@
-//! Probe 3 — the session event bridge.
+//! Probe 3: forwards `uk-app` session events to GPUI.
 //!
-//! `uk-app` publishes events on a `flume::Receiver`. The EGUI frontend drains
-//! that channel once per frame and calls `request_repaint()`. GPUI has no
-//! frame loop to poll from, so the bridge has to be a foreground task that
-//! awaits the channel and pokes the UI entity when something arrives.
+//! A foreground task awaits the `flume::Receiver` and calls `cx.notify()` after each event.
 
 use gpui_kit::prelude::*;
 use gpui_kit::{Context, IntoElement, Render, Task, Window, div};
 
-/// Receives events on a flume channel and pushes them into the UI entity.
 pub struct BridgeProbe {
-    /// The sender half, so a test (or the IPC thread) can feed the channel.
     pub sender: flume::Sender<String>,
-    /// Everything the bridge has delivered so far.
     pub received: Vec<String>,
-    /// Held so the task is not cancelled when the constructor returns.
+    /// Keeps the drain loop alive after the constructor returns.
     _task: Task<()>,
 }
 
 impl BridgeProbe {
-    /// Starts the bridge.
-    ///
-    /// `cx.spawn` runs the drain loop on GPUI's foreground executor, so
-    /// `flume::Receiver::recv_async` is awaited there directly — no polling,
-    /// no per-frame drain, and `cx.notify()` is what schedules the repaint.
+    /// Runs the drain loop on GPUI's foreground executor and schedules a repaint after each event.
     pub fn new(cx: &mut Context<Self>) -> Self {
         let (sender, receiver) = flume::unbounded::<String>();
         let task = cx.spawn(async move |weak, cx| {
@@ -39,12 +29,10 @@ impl BridgeProbe {
         Self { sender, received: Vec::new(), _task: task }
     }
 
-    /// The number of events delivered so far.
     pub fn len(&self) -> usize {
         self.received.len()
     }
 
-    /// Whether the bridge has delivered nothing yet.
     pub fn is_empty(&self) -> bool {
         self.received.is_empty()
     }

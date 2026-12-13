@@ -1,9 +1,6 @@
-//! The Mods panel.
-//!
-//! This module owns the frontend-only state for the installed-mod workflow:
-//! the filter, multi-selection, table sorting and widths, row drag-reorder,
-//! context-menu commands, pending changes, and dropped files. Domain state
-//! remains in `uk-app`; every mutation is sent through a [`Command`].
+//! The Mods panel owns the frontend-only state for the installed-mod list:
+//! filter, selection, sorting, drag-reorder, and pending changes. Domain state
+//! stays in `uk-app`; every mutation goes through a [`Command`].
 
 use std::{cell::Cell, path::PathBuf, rc::Rc, sync::Arc};
 
@@ -47,20 +44,15 @@ const COLUMN_COUNT: usize = 5;
 
 const DEFAULT_COLUMN_WIDTHS: [f32; COLUMN_COUNT] = [40., 280., 120., 100., 90.];
 
-/// The legacy destination used by the "Move to End" context action.
-///
-/// The domain clamps the destination to the list length, but retaining the
-/// legacy value keeps the frontend command equivalent as well.
+/// The legacy destination for "Move to End"; the domain clamps it to the list
+/// length.
 const MOVE_END_INDEX: usize = 9999;
 
 #[derive(Clone)]
 struct DragItem {
     id: ModId,
-    /// Whether this gesture is allowed to reorder the load order.
-    ///
-    /// The legacy frontend does not start a reorder while Control or Shift is
-    /// held. The flag is set when the drag actually begins, so releasing a
-    /// modifier before the drop does not accidentally enable reordering.
+    /// Whether this gesture may reorder. It is set when the drag begins, so
+    /// releasing Control or Shift before the drop cannot enable reordering.
     reorder: Rc<Cell<bool>>,
 }
 
@@ -551,7 +543,6 @@ impl ModsDelegate {
         }
     }
 
-    /// Applies the legacy sort-header behavior.
     fn toggle_sort(&mut self, column: usize, cx: &mut Context<TableState<Self>>) {
         let sort = Self::sort_for_column(column);
         let (current, descending) = {
@@ -561,8 +552,8 @@ impl ModsDelegate {
         let descending = if current == sort {
             !descending
         } else {
-            // The legacy frontend preserves the current direction when the
-            // user chooses a different column.
+            // A different column keeps the current direction, as the legacy
+            // frontend does.
             descending
         };
         let view = self.view.clone();
@@ -1112,10 +1103,8 @@ impl TableDelegate for ModsDelegate {
     }
 }
 
-/// The ids affected by a context-menu action.
-///
-/// A clicked row is part of the current selection, so the action applies to
-/// the whole selection. Otherwise it applies only to the clicked row.
+/// The ids a context action applies to: the whole selection when the clicked
+/// row is part of it, otherwise just the clicked row.
 fn context_target(selected: &[ModId], clicked: ModId) -> Vec<ModId> {
     if selected.contains(&clicked) {
         selected.to_vec()
@@ -1124,10 +1113,8 @@ fn context_target(selected: &[ModId], clicked: ModId) -> Vec<ModId> {
     }
 }
 
-/// Builds the command for a row reorder.
-///
-/// The destination is always the target's load-order index, never its display
-/// row index. A selected dragged row moves the whole selection.
+/// The reorder destination is the target's load-order index, never its display
+/// row. A selected dragged row moves the whole selection.
 fn reorder_command(
     entries: &[ModEntry],
     selected: &[ModId],
@@ -1146,10 +1133,8 @@ fn reorder_command(
     Some(Command::MoveTo { ids, index })
 }
 
-/// The command for one or more dropped or picked paths.
-///
-/// One path gets the full inspection flow; multiple paths are installed as a
-/// batch with their default options.
+/// One path gets the full inspection flow; several install as a batch with
+/// their default options.
 fn command_for_paths(paths: &[PathBuf]) -> Option<Command> {
     match paths {
         [path] => {
@@ -1283,7 +1268,6 @@ fn pick_extract_folder(
     task.detach();
 }
 
-/// Opens a confirmation dialog and dispatches `command` only after approval.
 fn confirm_command(
     view: &Entity<SessionView>,
     session: &Arc<Session>,
@@ -1356,7 +1340,6 @@ fn confirm_command(
     });
 }
 
-/// Submits a confirmation exactly once.
 fn submit_confirmation(
     view: &Entity<SessionView>,
     session: &Arc<Session>,
@@ -1461,7 +1444,6 @@ fn show_new_profile(
     });
 }
 
-/// Submits the New Profile dialog exactly once.
 fn submit_new_profile(
     input: &Entity<InputState>,
     view: &Entity<SessionView>,
@@ -1484,11 +1466,8 @@ fn submit_new_profile(
     true
 }
 
-/// Stable focus targets for the sheet's action buttons and the "New Profile"
-/// button.
-///
-/// Kept on the manager for the sheet's entire lifetime, so the tab order of
-/// the action bar survives the selection changing in the rail.
+/// Stable focus targets for the sheet's action buttons. They are kept for the
+/// sheet's lifetime so the tab order survives a change of selection.
 #[derive(Clone)]
 struct ProfileFocus {
     new_profile: FocusHandle,
@@ -1578,9 +1557,6 @@ impl ProfileManager {
 
 impl Render for ProfileManager {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        // The theme is cloned out of the app on purpose: refreshing the focus
-        // targets borrows the app mutably, and a borrow of the live theme
-        // would still be alive across that call.
         let theme = Theme::global(cx).clone();
         let accent = theme::accent(cx);
         let busy = self.view.read(cx).is_busy();
@@ -2211,7 +2187,6 @@ fn show_rename_profile(
     });
 }
 
-/// Submits the Rename Profile dialog exactly once.
 fn submit_rename_profile(
     input: &Entity<InputState>,
     view: &Entity<SessionView>,

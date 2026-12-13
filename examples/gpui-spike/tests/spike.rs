@@ -1,7 +1,6 @@
-//! Headless verification of the Stage 0 spike questions.
+//! Headless checks for the numbered GPUI feasibility probes.
 //!
-//! Each test maps to a numbered question in the spike checklist. Run them
-//! with:
+//! Run with:
 //!
 //! ```sh
 //! cargo test -p gpui-spike
@@ -28,7 +27,6 @@ use gpui_spike::file_drop::DropProbe;
 use gpui_spike::markdown::{MarkdownProbe, SAMPLE};
 use gpui_spike::table_drag::{DropRecord, ModsDelegate, RowId};
 
-/// Opens a window the way the application would, and returns its handle.
 fn open_window<V: Render>(
     cx: &mut TestAppContext,
     build: impl FnOnce(&mut Window, &mut App) -> Entity<V>,
@@ -47,12 +45,8 @@ fn open_window<V: Render>(
     })
 }
 
-// ---------------------------------------------------------------------------
-// Probe 3 — session event bridge
-// ---------------------------------------------------------------------------
+// Probe 3: session event bridge
 
-/// A `flume::Receiver` drained by a foreground task must deliver events to the
-/// UI entity without anything polling a frame loop.
 #[gpui_kit::test]
 async fn session_events_arrive_without_a_frame_poll(cx: &mut TestAppContext) {
     cx.update(gpui_kit::init);
@@ -71,11 +65,8 @@ async fn session_events_arrive_without_a_frame_poll(cx: &mut TestAppContext) {
     assert_eq!(received, vec!["job finished".to_string()]);
 }
 
-// ---------------------------------------------------------------------------
-// Probe 4 — per-row drag and drop in a DataTable
-// ---------------------------------------------------------------------------
+// Probe 4: per-row drag and drop in a DataTable
 
-/// The table under test.
 struct TableView {
     table: Entity<TableState<ModsDelegate>>,
 }
@@ -86,9 +77,6 @@ impl Render for TableView {
     }
 }
 
-/// The go/no-go for the mod-list reorder design: a `DataTable` row must be able
-/// to be a drag source *and* a drop target, and the drop must identify the
-/// row it landed on.
 #[gpui_kit::test]
 fn data_table_rows_can_be_dragged_onto_each_other(cx: &mut TestAppContext) {
     cx.update(gpui_kit::init);
@@ -115,12 +103,8 @@ fn data_table_rows_can_be_dragged_onto_each_other(cx: &mut TestAppContext) {
     assert_eq!(recorded[0].target, RowId(4), "the drop names the row it landed on");
 }
 
-/// A row must also be able to say "no" to a payload it does not accept, so
-/// the table can distinguish a mod reorder from an unrelated drag.
-///
-/// The foreign payload here is an OS file drop: `ExternalPaths` rather than
-/// `RowId`. The rows only register a `RowId` drop handler, so the file drop
-/// must not reach them.
+/// `ExternalPaths` is a foreign payload for rows that accept only `RowId`, so their drop handlers
+/// must not run.
 #[gpui_kit::test]
 fn a_row_ignores_a_drop_of_a_foreign_payload_type(cx: &mut TestAppContext) {
     cx.update(gpui_kit::init);
@@ -156,11 +140,8 @@ fn a_row_ignores_a_drop_of_a_foreign_payload_type(cx: &mut TestAppContext) {
     );
 }
 
-// ---------------------------------------------------------------------------
-// Probe 5 — OS file drop
-// ---------------------------------------------------------------------------
+// Probe 5: OS file drop
 
-/// Dropping files on the window must deliver their paths, in order.
 #[gpui_kit::test]
 fn dropping_files_on_the_window_yields_their_paths(cx: &mut TestAppContext) {
     cx.update(gpui_kit::init);
@@ -194,12 +175,8 @@ fn dropping_files_on_the_window_yields_their_paths(cx: &mut TestAppContext) {
     assert_eq!(content.read_with(cx, |view, _| view.count), 1);
 }
 
-// ---------------------------------------------------------------------------
-// Probe 6 — Markdown
-// ---------------------------------------------------------------------------
+// Probe 6: Markdown
 
-/// `TextView` must render the Markdown UKMM actually shows: a mod
-/// description and a changelog.
 #[gpui_kit::test]
 fn markdown_renders_the_document_text(cx: &mut TestAppContext) {
     cx.update(gpui_kit::init);
@@ -234,12 +211,8 @@ fn markdown_renders_the_document_text(cx: &mut TestAppContext) {
     );
 }
 
-// ---------------------------------------------------------------------------
-// Probe 9 — dock layout persistence
-// ---------------------------------------------------------------------------
+// Probe 9: dock layout persistence
 
-/// The dock layout has to survive a JSON round trip, because it is persisted
-/// in `ui-gpui.json`.
 #[test]
 fn dock_area_state_round_trips_through_json() {
     let state = DockAreaState {
@@ -269,12 +242,8 @@ fn dock_area_state_round_trips_through_json() {
     assert!(json.contains("\"placement\": \"left\""), "{json}");
 }
 
-// ---------------------------------------------------------------------------
-// Probe 2 — native file dialog
-// ---------------------------------------------------------------------------
+// Probe 2: native file dialog
 
-/// The GPUI dispatcher must keep running while a dialog is pending, or the
-/// window freezes behind the dialog.
 #[gpui_kit::test]
 async fn the_dispatcher_keeps_running_while_a_future_is_pending(cx: &mut TestAppContext) {
     cx.update(gpui_kit::init);
@@ -290,12 +259,8 @@ async fn the_dispatcher_keeps_running_while_a_future_is_pending(cx: &mut TestApp
     assert!(ticks >= 3, "the foreground executor kept ticking: {ticks}");
 }
 
-/// `rfd`'s async dialog must not block the GPUI dispatcher while the chooser
-/// is open.
-///
-/// This test opens a *real* file chooser through the XDG portal, so it is
-/// ignored by default: a CI machine would pop a window nobody can answer.
-/// Run it by hand:
+/// Opens a real file chooser through the XDG portal, so it is ignored by default.
+/// Run manually:
 ///
 /// ```sh
 /// cargo test -p gpui-spike -- --ignored the_async_file_dialog
@@ -306,9 +271,6 @@ async fn the_async_file_dialog_does_not_block_the_dispatcher(cx: &mut TestAppCon
     cx.update(gpui_kit::init);
     let (window, content) = open_window(cx, |_window, cx| cx.new(|cx| DialogProbe::new(cx)));
 
-    // The dialog is open and waiting for the user. The dispatcher must still
-    // be running: if `rfd` blocked the thread, the foreground executor could
-    // not service anything else.
     let probe = content.clone();
     cx.wait_for(window.into(), Duration::from_secs(10), move |_window, cx| {
         probe.read_with(cx, |view, _| view.is_resolved())
@@ -319,12 +281,8 @@ async fn the_async_file_dialog_does_not_block_the_dispatcher(cx: &mut TestAppCon
     assert!(outcome.is_some(), "the dialog future resolved");
 }
 
-// ---------------------------------------------------------------------------
-// Probe 7 — fonts
-// ---------------------------------------------------------------------------
+// Probe 7: fonts
 
-/// The eight bundled Noto faces must be valid fonts, and GPUI must index
-/// them under the family names the theme refers to.
 #[test]
 fn the_bundled_noto_faces_are_valid_and_named_as_expected() {
     let faces: [(&str, &[u8]); 8] = [
@@ -352,12 +310,9 @@ fn the_bundled_noto_faces_are_valid_and_named_as_expected() {
     }
 }
 
-/// The system UI font must be findable without a native dependency, so the
-/// `freetype` conflict between `uk-ui` and GPUI can be resolved.
 #[test]
 fn the_system_ui_font_can_be_found_without_native_dependencies() {
-    // The lookup must at least run and answer, whatever this machine has
-    // installed. On a desktop Linux with Ubuntu installed it finds the file.
+    // The system font is optional; when present, its bytes must parse as a font.
     let found = gpui_spike::system_font::system_font_bytes(
         gpui_spike::system_font::ui_font_family(),
     );

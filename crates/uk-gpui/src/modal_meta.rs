@@ -1,26 +1,8 @@
-//! Metadata input dialog for legacy mods.
-//!
-//! Opens a modal that collects the missing [`uk_app::model::Meta`] for a
-//! legacy-format mod and re-dispatches [`uk_app::Command::Open`] (or
-//! [`uk_app::Command::UpdateFromPath`]) with the supplied metadata. The
-//! dialog is built around persistent
-//! [`gpui_kit::component::input::InputState`] and
-//! [`gpui_kit::component::input::TextareaState`] entities created before the
-//! dialog is opened, so their focus and contents survive re-renders.
-//!
-//! # Stable test ids
-//!
-//! These ids are part of the dialog's public contract for headless tests:
-//!
-//! - `meta-dialog-content` — outer dialog body container.
-//! - `meta-input-dialog-content` — inner content container (alias).
-//! - `meta-provide-message` — the explanatory message label.
-//! - `meta-name-field` / `meta-name` — name field container and its input.
-//! - `meta-category-field` / `meta-category` — category field and its dropdown.
-//! - `meta-description-field` / `meta-description` — description field and textarea.
-//! - `meta-description-markdown` — the Markdown support note.
-//! - `meta-cancel` — cancel button (closes without dispatching).
-//! - `meta-ok` — OK button (dispatches the completed open or update command).
+//! Metadata input dialog for legacy mods: it collects the missing
+//! [`uk_app::model::Meta`] and re-dispatches [`uk_app::Command::Open`] or
+//! [`uk_app::Command::UpdateFromPath`] with it. The input entities are created
+//! before the dialog opens so their focus and contents survive re-renders. The
+//! `meta-*` element ids are the contract for headless tests.
 
 use std::{cell::Cell, path::PathBuf, rc::Rc, sync::Arc};
 
@@ -71,7 +53,6 @@ impl MetaInputDialog {
         cx.notify();
     }
 
-    /// Builds the completion command without consuming the submission guard.
     fn completion(&self) -> Command {
         completion_command(self.path.clone(), self.meta.clone(), self.replace)
     }
@@ -319,11 +300,9 @@ pub fn show_with_replace(
     });
 }
 
-/// Submits the metadata dialog exactly once.
-///
-/// The same path serves the visible OK button and the dialog's Enter
-/// action. If the inspection job is still finishing, the command is retained
-/// by the shared frontend queue and runs after the modal closes.
+/// Submits the metadata dialog exactly once. The OK button and the dialog's
+/// Enter action share this path; if an inspection job is still finishing, the
+/// frontend queue retains the command and runs it after the modal closes.
 fn submit_dialog(dialog: &Entity<MetaInputDialog>, cx: &mut App) -> bool {
     let (view, session, command, submitted) = {
         let dialog = dialog.read(cx);

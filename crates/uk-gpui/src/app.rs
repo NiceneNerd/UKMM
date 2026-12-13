@@ -1,9 +1,8 @@
 //! The root entity.
 //!
-//! The app owns the session, the last snapshot, and the view state. It
-//! redraws when the session publishes an event, when the one-click IPC
-//! listener receives a message, or when the log buffer grows — never on a
-//! timer.
+//! The app owns the session, the last snapshot, and the view state. It redraws
+//! when the session publishes an event, when the one-click IPC listener receives
+//! a message, or when the log buffer grows, and never on a timer.
 
 use std::{collections::VecDeque, path::PathBuf, rc::Rc, sync::Arc};
 
@@ -252,11 +251,8 @@ fn same_error(left: &AppError, right: &AppError) -> bool {
     }
 }
 
-/// Adds an error to the modal queue while retaining distinct failures in FIFO
-/// order and suppressing only exact duplicates.
-///
-/// Returns whether the error was newly retained, so callers can log each
-/// distinct failure exactly once.
+/// Queues an error dialog, keeping distinct failures in FIFO order and
+/// suppressing exact duplicates. Returns whether the error was newly retained.
 fn queue_error_modal(
     pending: &mut VecDeque<PendingModal>,
     active: Option<&AppError>,
@@ -289,7 +285,6 @@ struct RestartLifecycle {
 }
 
 impl RestartLifecycle {
-    /// Saves persistent state before the replacement is started.
     fn save(&mut self, save: impl FnOnce() -> Result<()>) -> Result<()> {
         if self.saved {
             return Ok(());
@@ -299,7 +294,6 @@ impl RestartLifecycle {
         Ok(())
     }
 
-    /// Starts the replacement only after state was saved.
     fn spawn(&mut self, spawn: impl FnOnce() -> Result<()>) -> Result<()> {
         if self.spawned {
             return Ok(());
@@ -314,7 +308,6 @@ impl RestartLifecycle {
         Ok(())
     }
 
-    /// Quits the old frontend only after its replacement was started.
     fn quit(&mut self, quit: impl FnOnce()) -> bool {
         if self.quit_requested {
             return false;
@@ -328,32 +321,21 @@ impl RestartLifecycle {
     }
 }
 
-/// Whether the native window may close.
-///
-/// Native close and the explicit Exit action share the same foreground-work
-/// guard, including queued continuations.
+/// Whether the native window may close. Native close and the Exit action share
+/// the same foreground-work guard, including queued continuations.
 fn close_admitted(busy: bool) -> bool {
     !busy
 }
 
-/// What the queue does with a retained command after one dispatch attempt.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum DrainAction {
-    /// The command started; the queue moves on.
     Started,
-    /// No job slot is free yet; the command stays at the front of the queue.
     Requeue,
-    /// The worker refused the command permanently; the failure is reported
-    /// once and the command is dropped.
     Drop,
 }
 
-/// Classifies the result of dispatching a retained command.
-///
-/// Only a temporary "still busy" result is requeued. A permanent failure
-/// must be dropped: requeueing it would livelock the queue — the frontend
-/// would stay busy forever, and the close guard would keep refusing to let
-/// the user quit.
+/// Only temporary contention is requeued. A permanent failure is dropped:
+/// requeueing it would keep the frontend busy forever and block quitting.
 fn drain_outcome(started: &std::result::Result<Option<JobId>, AppError>) -> DrainAction {
     match started {
         Ok(Some(_)) => DrainAction::Started,
@@ -507,7 +489,7 @@ impl App {
         if first_run || needs_config {
             app.open_setup(true, window, cx);
         } else if !updates_disabled {
-            // Release discovery runs off the domain worker so its network
+            // Release discovery runs off the domain worker, so its network
             // timeout cannot delay ordinary mod-management commands.
             app.spawn_update_check(cx);
         }
@@ -545,9 +527,8 @@ impl App {
         app.spawn_ipc_loop(ipc, cx);
         app.spawn_log_listener(cx);
         app._quit = cx.on_app_quit(|app, cx| {
-            // A completed restart already saved durable state before spawning
-            // the replacement. Do not write again or clear temporary data
-            // underneath the new process.
+            // A completed restart saved durable state already. Writing again,
+            // or clearing temporary data, would disturb the new process.
             if !app.restart.spawned {
                 if let Err(error) = app.save_state(cx) {
                     log::error!("Failed to save state before exit: {error:#}");
@@ -586,9 +567,8 @@ impl App {
             cx.notify();
         });
 
-        // Native window closing must obey the same busy guard as the Exit
-        // action. Closing the last window also quits explicitly so macOS does
-        // not leave a hidden process behind.
+        // Native close obeys the same busy guard as Exit. Closing the last
+        // window quits explicitly, so macOS leaves no hidden process behind.
         let app_ref = cx.entity().downgrade();
         window.on_window_should_close(cx, move |window, cx| {
             match app_ref.read_with(cx, |app, cx| app.busy(cx)) {
@@ -606,9 +586,8 @@ impl App {
                         return false;
                     }
                     cx.quit();
-                    // Returning true lets the native close proceed. Returning
-                    // false here cancels the platform close on macOS, even
-                    // though the application has already requested a quit.
+                    // True lets the native close proceed; false would cancel it
+                    // on macOS after the quit was already requested.
                     true
                 }
                 Err(_) => true,
@@ -618,7 +597,6 @@ impl App {
         app
     }
 
-    /// Checks GitHub for releases without occupying the domain worker.
     fn spawn_update_check(&mut self, cx: &mut Context<Self>) {
         let core = self.session.core().clone();
         let check = cx
@@ -704,19 +682,17 @@ impl App {
             Event::JobStarted(job) => {
                 self.current_job = Some(*job);
                 self.sync_snapshot(cx);
-                // The session emits JobStarted immediately before publishing
-                // the snapshot that marks the worker busy. The event can
-                // therefore arrive first, so use the job id as the
-                // authoritative foreground state until JobDone arrives.
+                // JobStarted arrives just before the snapshot that marks the
+                // worker busy, so the job id is the authoritative foreground
+                // state until JobDone.
                 let view = self.view.clone();
                 let job = *job;
                 view.update(cx, |view, cx| view.job_started(job, cx));
             }
             Event::JobDone { job, result } => {
                 self.sync_snapshot(cx);
-                // A completed inspection either consumed its replacement
-                // context or no longer needs it. Clearing only this job's
-                // context preserves targets for later queued update jobs.
+                // Clearing only this job's context leaves replacement targets
+                // for later queued update jobs.
                 if self.current_job == Some(*job) {
                     self.current_job = None;
                 }
@@ -724,8 +700,7 @@ impl App {
                 let job = *job;
                 view.update(cx, |view, cx| {
                     // The live snapshot may already describe a newer queued
-                    // job. Only this job's completion is removed; a newer
-                    // outstanding job remains busy.
+                    // job, so only this job's completion is removed.
                     view.job_finished(job, cx);
                     view.finish_meta_replacement(job, cx);
                 });
@@ -757,8 +732,8 @@ impl App {
             }
             Event::SettingsChanged => {
                 self.forward_to_settings_window(cx, |settings, cx| settings.reset_from_core(cx));
-                // The legacy frontend resets the package builder when the
-                // active platform/configuration changes.
+                // Armed by the legacy frontend: the package builder starts over
+                // when the platform or configuration changes.
                 let package = self.package.clone();
                 package.update(cx, |package, cx| package.reset(cx));
             }
@@ -799,9 +774,8 @@ impl App {
             Event::Inspection(inspection) => {
                 match inspection {
                     Inspection::Ready(candidate) => {
-                        // Inspection completes inside the current worker job.
-                        // Queue the install continuation so it starts only
-                        // after that job has been acknowledged as complete.
+                        // Inspection completes inside the current worker job, so
+                        // the continuation waits until that job is acknowledged.
                         if matches!(
                             self.submit_or_queue(Command::Install(candidate.clone()), cx),
                             DispatchOutcome::Rejected
@@ -862,9 +836,8 @@ impl App {
                                 masters.clone(),
                             )])
                         };
-                        // Missing masters are an advisory, not a failure. Keep
-                        // the install running and report every dependency in a
-                        // non-blocking notification.
+                        // Missing masters are advisory: the install continues
+                        // and each dependency is reported non-blockingly.
                         let notification = self.status.clone();
                         let entity_id = cx.entity_id();
                         cx.with_window(entity_id, |window, cx| {
@@ -893,8 +866,8 @@ impl App {
                 }
             }
             Event::Restart => {
-                // Persist before spawning the replacement, then explicitly
-                // quit so every platform releases the window and IPC port.
+                // Persist before spawning the replacement, then quit explicitly
+                // so every platform releases the window and the IPC port.
                 let mut lifecycle = std::mem::take(&mut self.restart);
                 if let Err(error) = lifecycle.save(|| self.save_state(cx)) {
                     self.restart = lifecycle;
@@ -916,10 +889,8 @@ impl App {
         cx.notify();
     }
 
-    /// Queues an error dialog while retaining distinct failures in FIFO order.
-    ///
-    /// The full chain goes to the Log panel once per distinct failure; the
-    /// status bar only ever receives [`error_summary`]'s single line.
+    /// Queues an error dialog. The full chain reaches the Log panel once per
+    /// distinct failure; the status bar gets [`error_summary`]'s single line.
     fn queue_error(&mut self, error: AppError) {
         if queue_error_modal(
             &mut self.pending_modals,
@@ -930,7 +901,7 @@ impl App {
         }
     }
 
-    /// Opens the next event-requested modal when no other dialog is active.
+    /// Opens the next event-requested modal, when no other dialog is active.
     fn open_pending_modal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if window.has_active_dialog(cx) {
             return;
@@ -1063,9 +1034,8 @@ impl App {
         cx.notify();
     }
 
-    /// Handles hovering a menu-bar root: while any menu is open, switch to
-    /// the hovered root — the native menubar behavior. Hover alone never
-    /// opens a menu from cold.
+    /// Hovering a menu-bar root switches menus while one is open. Hover alone
+    /// never opens a menu from cold.
     pub fn hover_menu(&mut self, id: &'static str, cx: &mut Context<Self>) {
         if self.open_menu.is_some() && self.open_menu != Some(id) {
             self.open_menu = Some(id);
@@ -1113,7 +1083,6 @@ impl App {
         cx.notify();
     }
 
-    /// Replays one-click requests received while setup owned the window.
     fn replay_deferred_ipc(&mut self, cx: &mut Context<Self>) {
         while let Some(message) = self.deferred_ipc.pop_front() {
             self.on_ipc(message, cx);
@@ -1164,8 +1133,8 @@ impl App {
             .filter(|handle| windows.contains(handle));
         if self.settings_window.is_none() {
             self.settings_window_view = None;
-            // The closed window's subscription is dead weight: drop it so
-            // reopening does not stack another one.
+            // The closed window's subscription is dead weight; dropping it here
+            // keeps reopening from stacking another.
             self.settings_window_event = None;
         }
         if let Some(handle) = self.settings_window {
@@ -1189,8 +1158,8 @@ impl App {
             },
             state_path: self.state_path.clone(),
         };
-        // Wrap the window in gpui-component's Root, exactly like the main
-        // window, so it gets the standard border, backdrop, and dialog layer.
+        // Wrap the window in gpui-component's Root, like the main window, so it
+        // gets the standard border, backdrop, and dialog layer.
         let build = move |window: &mut Window, cx: &mut gpui_kit::App| {
             window.set_window_title(title.as_str());
             cx.new(|cx| SettingsWindow::new(shared, window, cx))
@@ -1199,9 +1168,8 @@ impl App {
             Ok((handle, view)) => {
                 self.settings_window = Some(handle);
                 self.settings_window_view = Some(view.downgrade());
-                // The Settings window owns the frontend-only settings, so
-                // mirror its changes here: the main window writes the state
-                // file too, and it must not write a stale copy back.
+                // The Settings window owns the frontend-only settings, so mirror
+                // them here: the main window writes the state file too.
                 self.settings_window_event =
                     Some(
                         cx.subscribe_in(&view, window, |this, _, event, window, cx| {
@@ -1262,8 +1230,7 @@ impl App {
         cx.notify();
     }
 
-    /// Restores the default dock arrangement without changing which panels
-    /// are open.
+    /// Restores the default dock arrangement, keeping the open panel set.
     fn reset_layout(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let parts = PanelParts {
             view: self.view.clone(),
@@ -1566,20 +1533,16 @@ impl App {
         self.view.clone()
     }
 
-    /// The session this shell drives. Frontend tests use it to dispatch
-    /// commands that normally come from a drop target or native picker.
     pub fn session(&self) -> Arc<Session> {
         self.session.clone()
     }
 
-    /// Whether a command may be submitted right now.
     fn command_admitted(&self, cx: &mut Context<Self>) -> bool {
         let entity_id = cx.entity_id();
         cx.with_window(entity_id, |window, cx| self.actions_admitted(window, cx))
             .unwrap_or(false)
     }
 
-    /// Submits a command or queues it until the frontend becomes admissible.
     fn submit_or_queue(&mut self, command: Command, cx: &mut Context<Self>) -> DispatchOutcome {
         let defer = !self.command_admitted(cx);
         let view = self.view.clone();
@@ -1597,7 +1560,6 @@ impl App {
         self.queue_error(AppError::Other(message));
     }
 
-    /// Starts the oldest queued command when the frontend becomes admissible.
     fn drain_pending_commands(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.view.read(cx).has_outstanding_jobs() || window.has_active_dialog(cx) {
             return;
@@ -1616,16 +1578,12 @@ impl App {
         });
         match drain_outcome(&started) {
             DrainAction::Started => {}
-            // No job slot is free yet: the command goes back to the front of
-            // the queue and the next idle frame tries again.
+            // No job slot yet: the command returns to the front of the queue.
             DrainAction::Requeue => {
                 view.update(cx, |view, cx| view.requeue_pending_command(pending, cx));
             }
-            // The worker refused the command for good (it shut down). The
-            // failure was already reported through
-            // `SessionViewEvent::CommandFailed`, so the command is dropped:
-            // requeueing a permanent failure would keep the frontend busy
-            // forever and the close guard would refuse to let the user quit.
+            // The worker shut down. `SessionViewEvent::CommandFailed` already
+            // reported it, and requeueing would keep the frontend busy forever.
             DrainAction::Drop => {
                 log::error!(
                     target: "uk_gpui",
@@ -1635,11 +1593,9 @@ impl App {
         }
     }
 
-    /// Whether global workbench actions may run.
-    ///
-    /// Menus and keyboard shortcuts use the same predicate so a shortcut
-    /// cannot bypass foreground work, a queued continuation, or an active
-    /// modal.
+    /// Whether global workbench actions may run. Menus and keyboard shortcuts
+    /// share this predicate, so a shortcut cannot bypass foreground work, a
+    /// queued continuation, or an active modal.
     fn actions_admitted(&self, window: &mut Window, cx: &mut gpui_kit::App) -> bool {
         !self.view.read(cx).is_busy() && !window.has_active_dialog(cx)
     }
@@ -1977,11 +1933,9 @@ impl Render for App {
             .flex_col()
             // The UI font carries the CJK fallback chain; see `theme::ui_font`.
             .font(theme::ui_font())
-            // The one wash of the window's ground: the Root surface and the
-            // dock's tab groups paint `tokens.background`, which stays
-            // transparent, so this root is the only place the frosted
-            // backdrop gets its tint — painting the wash again anywhere else
-            // would stack the washes and hide the backdrop.
+            // This root is the only place the frosted backdrop gets its tint:
+            // the Root surface and the dock's tab groups paint a transparent
+            // `tokens.background`, so a second wash would stack and hide it.
             .bg(theme::ground_wash(cx))
             .text_color(foreground)
             .when_some(theme::current(cx).grid(), |this, color| {

@@ -1,9 +1,6 @@
-//! Probe 4 — per-row drag and drop inside a `DataTable`.
+//! Probe 4: row drag sources and drop targets in a `DataTable`.
 //!
-//! This is the go/no-go for the mod-list reorder design. The `DataTable`
-//! delegate must be able to host a drag source *and* a drop target on every
-//! row, and the drop must identify the row it landed on — otherwise the
-//! "drop-Y maps to a load-order index" step in the plan has no foundation.
+//! Drops report row identity so sorted or filtered views reorder the intended mod.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -12,11 +9,9 @@ use gpui_kit::component::table::{Column, TableDelegate, TableState};
 use gpui_kit::prelude::*;
 use gpui_kit::{App, Context, Div, IntoElement, Render, SharedString, Stateful, Window, div};
 
-/// The payload carried by a row drag. Stands in for UKMM's `ModId`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RowId(pub u64);
 
-/// The little card that follows the cursor during a drag.
 pub struct DragPreview {
     label: SharedString,
 }
@@ -33,16 +28,12 @@ impl Render for DragPreview {
     }
 }
 
-/// What a drop recorded.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DropRecord {
-    /// The row that was dragged.
     pub dragged: RowId,
-    /// The row the payload was dropped on.
     pub target: RowId,
 }
 
-/// The delegate under test.
 pub struct ModsDelegate {
     rows: Vec<RowId>,
     drops: Rc<RefCell<Vec<DropRecord>>>,
@@ -53,7 +44,6 @@ impl ModsDelegate {
         Self { rows, drops }
     }
 
-    /// The rows this delegate is showing.
     pub fn rows(&self) -> &[RowId] {
         &self.rows
     }
@@ -85,14 +75,10 @@ impl TableDelegate for ModsDelegate {
         let drops = self.drops.clone();
         div()
             .id(("mod-row", row.0))
-            // The drag source: the payload is the row's identity, not its
-            // display index, so a sorted or filtered list still reorders the
-            // right mod.
             .on_drag(row, |row: &RowId, _offset, _window, cx| {
                 cx.new(|_| DragPreview { label: format!("row {}", row.0).into() })
             })
-            // The drop target. `drag_over` only styles the row while a payload
-            // of this exact type is over it.
+            // `drag_over` styles the row only while a `RowId` payload is over it.
             .drag_over::<RowId>(|style, _row, _window, _cx| style)
             .on_drop(cx.listener(move |_delegate, dragged: &RowId, _window, _cx| {
                 drops.borrow_mut().push(DropRecord { dragged: *dragged, target: row });

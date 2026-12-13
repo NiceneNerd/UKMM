@@ -6,8 +6,7 @@ use crate::gui::options::OptionsModal;
 
 impl App {
     pub(super) fn handle_update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
-        // Drain ALL session events per frame (fixes the one-message-per-frame
-        // lag, GUI_REF §22.8).
+        // Drain every pending event each frame; one per frame lags behind the worker.
         let mut got_events = false;
         while let Ok(event) = self.events.try_recv() {
             got_events = true;
@@ -16,7 +15,7 @@ impl App {
         if got_events {
             self.sync_snapshot(ctx);
         }
-        // Drain ALL UI messages per frame.
+        // Drain every pending UI message each frame.
         while let Ok(msg) = self.channel.1.try_recv() {
             self.handle_message(msg, ctx);
         }
@@ -29,28 +28,24 @@ impl App {
         }
     }
 
-    /// Re-reads the snapshot after events: reconciles selection with the
-    /// current entries and flags the visible list for re-derivation.
+    /// Re-reads the snapshot, reconciles the selection, and flags the visible list for rebuild.
     fn sync_snapshot(&mut self, ctx: &egui::Context) {
         let old = std::mem::replace(&mut self.snap, self.session.snapshot());
         if old.profile != self.snap.profile {
-            // Switching profiles clears the selection (GUI_REF §22.39).
             self.selected.clear();
             self.drag = None;
             self.hover = None;
         }
         if old.revision != self.snap.revision {
             self.visible_dirty = true;
-            // The mod list changed: reload the profile manager and drop the
-            // info tab's cached file trees / markdown (parity with the old
-            // ResetMods handler).
+            // Mod entries changed: drop cached profile data, file trees, and rendered Markdown.
             self.profiles_state.borrow_mut().reload(&self.core);
             info::ROOTS.write().clear();
             ctx.data_mut(|d| {
                 d.remove::<Arc<Mutex<egui_commonmark::CommonMarkCache>>>(Id::new("md_cache"));
             });
         }
-        // Drop selected ids that no longer exist (an update changes the hash).
+        // An update can change a mod's hash, so drop ids that no longer exist.
         self.selected
             .retain(|id| self.snap.entries.iter().any(|e| &e.id == id));
     }
@@ -58,7 +53,7 @@ impl App {
     fn handle_event(&mut self, event: Event, ctx: &egui::Context) {
         match event {
             Event::Revision(_) | Event::Progress { .. } => {
-                // The snapshot is re-read after the drain loop.
+                // The drain loop re-reads the snapshot once all events are handled.
             }
             Event::Inspection(inspection) => {
                 match inspection {
@@ -83,8 +78,7 @@ impl App {
                             Some(uk_app::error::AppError::WrongPlatform(mod_is, current).into());
                     }
                     Inspection::MissingMasters(masters) => {
-                        // Advisory only: the install proceeds regardless.
-                        // One clean error per missing master (GUI_REF §9.3).
+                        // Missing masters do not block the install; report each one separately.
                         for master in masters {
                             self.error = Some(
                                 uk_app::error::AppError::MissingMasters {
@@ -98,8 +92,7 @@ impl App {
                 }
             }
             Event::Updated { from, to } => {
-                // An update changed the mod's hash: carry the selection over
-                // to the new id.
+                // The mod was replaced under a new hash, so carry the selection over.
                 if self.selected.contains(&from) {
                     self.selected.retain(|s| *s != from);
                     if !self.selected.contains(&to) {
@@ -242,8 +235,6 @@ impl App {
                 self.profiles_state.borrow_mut().selected = Some(name);
             }
             Message::OneClick(url) => {
-                // The download itself is a session job, so the busy overlay
-                // and progress come from the snapshot — no stray flag.
                 self.session.dispatch(Command::OneClick(url));
             }
             Message::SetFocus(pane) => self.focused = pane,
@@ -305,8 +296,6 @@ impl App {
                     .filter(|p| !p.is_empty())
                 {
                     if let [single] = paths.as_slice() {
-                        // One picked file gets the full inspection flow
-                        // (options/meta prompts); batches prompt per mod.
                         self.session.dispatch(Command::Open {
                             path: single.clone(),
                             meta: None,
@@ -380,8 +369,6 @@ impl App {
                 self.session.dispatch(Command::MigrateBcml);
             }
             Message::SaveSettings => {
-                // Validate + wipe + save + reload happen in the session job;
-                // a failed wipe aborts the save (GUI_REF §22.37).
                 self.session
                     .dispatch(Command::SaveSettings(self.settings_draft.clone()));
             }
@@ -410,8 +397,7 @@ impl App {
         }
     }
 
-    /// The ids a context-menu action targets: the clicked mod, or the whole
-    /// selection when the clicked mod is part of it (GUI_REF §22.10).
+    /// Returns the clicked mod when it is selected, otherwise the whole selection.
     pub(super) fn context_target(&self, clicked: ModId) -> Vec<ModId> {
         if self.selected.contains(&clicked) {
             self.selected.clone()
@@ -420,8 +406,7 @@ impl App {
         }
     }
 
-    /// The load-order destination for a drag onto `hovered` (never a row
-    /// index — GUI_REF §22.1).
+    /// Returns a load-order destination for a drag onto `hovered`, never a row index.
     pub(super) fn drag_dest(&self, hovered: ModId) -> usize {
         load_index_of(&self.snap.entries, hovered).unwrap_or(self.snap.entries.len())
     }

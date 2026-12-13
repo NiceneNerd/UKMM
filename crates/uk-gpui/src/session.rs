@@ -1,12 +1,9 @@
 //! The bridge to `uk-app`.
 //!
-//! `uk-app` owns all mod state: the frontend dispatches [`uk_app::Command`]s
-//! and reads immutable [`uk_app::Snapshot`]s. The session publishes
-//! [`uk_app::Event`]s over a flume channel, and the one-click IPC listener
-//! publishes [`uk_app::host::oneclick::IpcMessage`]s over another.
-//!
-//! Both channels are drained by foreground tasks (see [`crate::app`]), so the
-//! UI redraws when something happens instead of polling every frame.
+//! `uk-app` owns all mod state: the frontend dispatches [`uk_app::Command`]s and
+//! reads [`uk_app::Snapshot`]s. Events arrive on a flume channel and one-click
+//! IPC messages on another, both drained by foreground tasks (see
+//! [`crate::app`]), so the UI redraws on change instead of polling.
 
 use std::{
     collections::VecDeque,
@@ -26,11 +23,8 @@ use uk_app::{
     view::{Sort, filter_entries, sort_entries},
 };
 
-/// The maximum number of commands retained while foreground work is busy.
-///
-/// The IPC transport has its own bounded queue, but a long-running mod job
-/// can outlive that queue. Bound the frontend queue as well so repeated
-/// deferred inputs cannot grow memory without limit.
+/// The most commands the frontend retains while foreground work is busy. The IPC
+/// transport has its own bound, but a long job can outlive it.
 const MAX_PENDING_COMMANDS: usize = 256;
 
 pub const COMMAND_QUEUE_REJECTED_KEY: &str = "Queue_Rejected";
@@ -42,10 +36,8 @@ pub struct Bridge {
 }
 
 impl Bridge {
-    /// Opens the manager and the session.
-    ///
-    /// The mode override applies to this session only: it selects the active
-    /// platform without writing the choice back to `settings.yml`.
+    /// Opens the manager and the session. The mode override selects the platform
+    /// for this session only, without writing it to `settings.yml`.
     pub fn open(ipc: Receiver<IpcMessage>, mode: Option<Platform>) -> Result<Bridge> {
         let core = Arc::new(Manager::init_with_mode(mode)?);
         let session = Session::open(core)?;
@@ -62,16 +54,11 @@ impl Bridge {
     }
 }
 
-/// The result of submitting a command to the frontend's foreground queue.
 #[derive(Debug, Clone)]
 pub enum DispatchOutcome {
-    /// The session accepted the command and the job is now foreground-busy.
     Started(JobId),
-    /// The frontend retained the command until the current job completes.
     Queued,
-    /// The frontend queue was full, so the command was not retained.
     Rejected,
-    /// The session worker could not accept the command.
     Failed(AppError),
 }
 
@@ -87,11 +74,8 @@ pub enum SessionViewEvent {
     CommandFailed(AppError),
 }
 
-/// Starts a foreground command if the shared frontend view is idle.
-///
-/// Every mutating frontend path uses this helper as its final busy check.
-/// The returned job id is recorded synchronously, before another queued job
-/// can make the session publish an intermediate idle snapshot.
+/// Starts a foreground command if the shared frontend view is idle. The job is
+/// recorded before control returns, so no intermediate idle snapshot escapes.
 pub fn dispatch_command(
     view: &Entity<SessionView>,
     session: &Session,
@@ -101,12 +85,10 @@ pub fn dispatch_command(
     view.update(cx, |view, cx| view.dispatch_command(session, command, cx))
 }
 
-/// Submits a command, retaining it in the frontend queue when foreground work
-/// is already running.
-///
-/// Deferred inputs such as IPC requests and native-picker completions use
-/// this path. Ordinary user actions use [`dispatch_command`] so a stale or
-/// racing click is rejected instead of unexpectedly running later.
+/// Submits a command, retaining it in the frontend queue when foreground work is
+/// already running. Deferred inputs such as IPC requests and native-picker
+/// completions use this; ordinary actions use [`dispatch_command`], so a stale
+/// click is rejected rather than run later.
 pub fn submit_command(
     view: &Entity<SessionView>,
     session: &Session,
@@ -117,11 +99,7 @@ pub fn submit_command(
 }
 
 /// Submits a deferred input through the common modal and busy admission path.
-///
-/// `modal_open` is true when a native picker or IPC completion arrived while
-/// another modal was active. Such work must wait for that modal to close.
-/// Foreground work is handled by [`SessionView::submit_command`], which queues
-/// the command while a job is outstanding.
+/// `modal_open` marks input that must wait for another modal to close.
 pub fn submit_deferred_command(
     view: &Entity<SessionView>,
     session: &Session,
@@ -140,18 +118,12 @@ pub fn submit_deferred_command(
     }
 }
 
-/// Queues a command until the shared frontend view is idle.
-///
-/// Returns `false` when the frontend queue is full and the command was
-/// rejected.
 pub fn queue_command(view: &Entity<SessionView>, command: Command, cx: &mut App) -> bool {
     view.update(cx, |view, cx| view.enqueue_command(command, cx))
 }
 
-/// Submits an update inspection while preserving its replacement target.
-///
-/// The target is attached to the eventual job id whether the command starts
-/// immediately or is retained behind foreground work or an active modal.
+/// Submits an update inspection while preserving its replacement target, which
+/// is attached to the eventual job id whether the command starts now or waits.
 pub fn submit_replacement_command(
     view: &Entity<SessionView>,
     session: &Session,
@@ -199,10 +171,9 @@ pub struct PendingCommand {
 
 /// The session data and list state shared by the root view and dock panels.
 ///
-/// The snapshot and mod order belong to `uk-app`; filtering, selection, and
-/// the table's sort and column widths belong to the frontend. Keeping those
-/// values in one observable entity lets the Mods and Info panels agree without
-/// either panel owning domain state.
+/// The snapshot and mod order belong to `uk-app`; filtering, selection, and the
+/// table's sort and column widths belong to the frontend. One observable entity
+/// lets the Mods and Info panels agree without either owning domain state.
 pub struct SessionView {
     snapshot: Arc<Snapshot>,
     visible: Vec<ModId>,
@@ -212,9 +183,8 @@ pub struct SessionView {
     selected: Vec<ModId>,
     column_widths: Vec<f32>,
     busy: Option<JobId>,
-    /// Foreground jobs dispatched or announced but not yet completed.
+    /// Jobs dispatched or announced but not yet completed.
     outstanding_jobs: FxHashSet<JobId>,
-    /// Commands waiting for the session and the modal layer to become idle.
     pending_commands: VecDeque<PendingCommand>,
     install_path: PathBuf,
     install_history: Vec<PathBuf>,
@@ -286,11 +256,8 @@ impl SessionView {
         self.busy
     }
 
-    /// Whether foreground work is running or waiting to be admitted.
-    ///
-    /// A queued command keeps the frontend busy so the interface never
-    /// publishes a false-idle frame between the current job and its queued
-    /// continuation.
+    /// Whether foreground work is running or waiting. A queued command counts as
+    /// busy, so no false-idle frame appears before its continuation starts.
     pub fn is_busy(&self) -> bool {
         !self.outstanding_jobs.is_empty() || !self.pending_commands.is_empty()
     }
@@ -384,10 +351,8 @@ impl SessionView {
         cx.notify();
     }
 
-    /// Records a foreground job as outstanding.
-    ///
-    /// Job ids are monotonic. A late event for an older job therefore cannot
-    /// replace a newer job in the busy overlay.
+    /// Records a foreground job as outstanding. Job ids are monotonic, so a late
+    /// event for an older job cannot replace a newer one.
     pub fn job_started(&mut self, job: JobId, cx: &mut gpui_kit::Context<Self>) {
         self.outstanding_jobs.insert(job);
         self.refresh_busy();
@@ -400,7 +365,6 @@ impl SessionView {
         cx.notify();
     }
 
-    /// Keeps the busy overlay pointed at the newest outstanding job.
     fn refresh_busy(&mut self) {
         self.busy = self
             .outstanding_jobs
@@ -451,11 +415,8 @@ impl SessionView {
         }
     }
 
-    /// Starts a command that was retained by the frontend queue.
-    ///
-    /// The caller must ensure that no job is outstanding. The replacement
-    /// context, when present, is attached to the job id created here so a
-    /// later metadata prompt remains scoped to the correct update.
+    /// The caller ensures no job is outstanding. A replacement context is attached
+    /// to the job created here, so a later metadata prompt stays scoped to it.
     pub fn dispatch_pending_command(
         &mut self,
         session: &Session,
@@ -483,9 +444,6 @@ impl SessionView {
         Ok(Some(job))
     }
 
-    /// Queues a command until the session and modal layer become idle.
-    ///
-    /// Returns `false` when the queue is full and the command was rejected.
     pub fn enqueue_command(&mut self, command: Command, cx: &mut gpui_kit::Context<Self>) -> bool {
         self.enqueue_pending(
             PendingCommand {
@@ -496,9 +454,6 @@ impl SessionView {
         )
     }
 
-    /// Queues an update command with the replacement context it needs.
-    ///
-    /// Returns `false` when the queue is full and the command was rejected.
     pub fn enqueue_replacement_command(
         &mut self,
         command: Command,
@@ -571,8 +526,8 @@ impl SessionView {
     ) -> Option<ModId> {
         let (expected_path, replace) = self.pending_meta_replacements.get(&job)?;
         if expected_path != path {
-            // A mismatched request must not consume the replacement target;
-            // the correct path may still ask for it later.
+            // A mismatched request keeps the target; the right path may ask
+            // for it later.
             return None;
         }
         let replace = *replace;
@@ -613,12 +568,9 @@ impl SessionView {
         cx.notify();
     }
 
-    /// Replaces the selection with the visible range from the first selected
-    /// row through `id`.
-    ///
-    /// The legacy frontend anchors a Shift-selection to `selected.first()`,
-    /// not to the first selected row in the current display order. The range
-    /// replaces the old selection in either direction.
+    /// Replaces the selection with the visible range from the first selected row
+    /// through `id`. The anchor is `selected.first()`, not the first selected row
+    /// in display order, as in the legacy frontend.
     pub fn select_through(&mut self, id: ModId, cx: &mut gpui_kit::Context<Self>) {
         let Some(target) = self.visible.iter().position(|visible| *visible == id) else {
             return;

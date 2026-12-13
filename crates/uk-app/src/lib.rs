@@ -1,9 +1,8 @@
-//! The operations a UKMM frontend performs, independent of any UI toolkit.
+//! Frontend operations for UKMM, independent of any UI toolkit.
 //!
-//! Nothing here may depend on a GUI, a dialog library, or a frontend's message
-//! type: inputs a frontend must collect (paths, metadata, option picks) are
-//! explicit parameters, and outcomes that need further input are returned as
-//! data (see [`open::Opened`]).
+//! This crate must not depend on a GUI, a dialog library, or a frontend's message type. Inputs a
+//! frontend must collect (paths, metadata, option picks) are explicit parameters, and outcomes
+//! that need more input come back as data (see [`open::Opened`]).
 
 mod apply;
 pub mod error;

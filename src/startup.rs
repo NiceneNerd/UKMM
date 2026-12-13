@@ -1,10 +1,5 @@
-//! The shared startup path.
-//!
-//! Both frontends (`ukmm` and `ukmm-legacy`) do the same work before the UI
-//! starts: attach the console on Windows, install the rustls provider, run
-//! the CLI when the arguments ask for it, start the one-click IPC listener,
-//! and turn a frontend failure or panic into a visible error and a failed
-//! process exit.
+//! Shared startup for the `ukmm` and `ukmm-legacy` binaries: console attach, rustls provider,
+//! CLI dispatch, one-click IPC, and reporting frontend failures or panics as a failed process.
 
 use std::{any::Any, ffi::OsString, path::Path};
 
@@ -28,9 +23,8 @@ unsafe extern "system" {
 /// Runs the application: the CLI when the arguments ask for it, the frontend
 /// otherwise.
 pub fn run(gui: impl FnOnce(Receiver<IpcMessage>, Option<Platform>) -> Result<()>) -> Result<()> {
-    // Consume the private restart marker before any startup work can create a
-    // thread. The marker belongs only to this process and must not leak into
-    // children started by the frontend.
+    // Read before any thread starts: the marker belongs to this process only and must not
+    // reach child processes.
     let replacement = consume_replacement_marker();
 
     #[cfg(target_os = "windows")]
@@ -38,9 +32,8 @@ pub fn run(gui: impl FnOnce(Receiver<IpcMessage>, Option<Platform>) -> Result<()
         AttachConsole(-1);
     }
 
-    // I don't know why I need this and I hate it. Installing the provider can
-    // legitimately fail when another provider was installed first; in that
-    // case rustls will use the provider that is already active.
+    // Another component may have installed a provider first. That is fine: rustls uses the
+    // active provider.
     if rustls::crypto::aws_lc_rs::default_provider()
         .install_default()
         .is_err()
@@ -60,10 +53,8 @@ pub fn run(gui: impl FnOnce(Receiver<IpcMessage>, Option<Platform>) -> Result<()
 
     let cli_error = match Ukmm::from_env() {
         Ok(command) => {
-            // The CLI owns its debug logger. The GUI frontends install their
-            // own logging stack later; installing env_logger here would claim
-            // the global `log` logger and prevent GPUI's tracing/log bridge
-            // from forwarding domain records to its panel.
+            // uk-cli installs its own logger. Installing env_logger here would claim the
+            // global `log` handle and stop GPUI's tracing bridge from feeding its log panel.
             uk_cli::run(command)?;
             return Ok(());
         }
@@ -76,11 +67,9 @@ pub fn run(gui: impl FnOnce(Receiver<IpcMessage>, Option<Platform>) -> Result<()
     };
     let e = cli_error;
 
-    // A malformed CLI invocation must not fall through to the GUI — on a
-    // headless machine that would exit 0 while doing nothing. That is any
-    // argument naming a subcommand that failed to parse, or a first argument
-    // that is neither a flag, a `bcml:` URL, nor an existing path (i.e. a
-    // typo'd command).
+    // A failed CLI parse must not fall through to the GUI: on a headless machine that exits 0
+    // without doing anything. This covers a known subcommand that failed to parse and a first
+    // argument that is not a flag, a `bcml:` URL, or an existing path.
     let cli_error = is_malformed_cli_invocation(&args);
     if cli_error {
         eprintln!("Error: {e}");
@@ -94,8 +83,7 @@ pub fn run(gui: impl FnOnce(Receiver<IpcMessage>, Option<Platform>) -> Result<()
     finish_gui(result, display_error)
 }
 
-/// Reports whether a failed CLI parse represents a malformed command rather
-/// than a GUI launch.
+/// Returns true when the arguments name a subcommand or an unrecognized first argument.
 fn is_malformed_cli_invocation(args: &[OsString]) -> bool {
     args.iter()
         .skip(1)
@@ -111,10 +99,8 @@ fn is_malformed_cli_invocation(args: &[OsString]) -> bool {
         }
 }
 
-/// Reads and removes the private restart marker from this process.
-///
-/// Environment changes made by a child never affect its parent. Removing the
-/// marker here prevents it from being inherited by a later restart.
+/// Reads and removes the restart marker. Child environment changes never reach the parent, so
+/// removing it here keeps it out of the next restart.
 fn consume_replacement_marker() -> bool {
     let value = std::env::var_os(crate::ipc::REPLACEMENT_ENV);
     consume_replacement_marker_with(value, || {
@@ -125,10 +111,7 @@ fn consume_replacement_marker() -> bool {
     })
 }
 
-/// Consumes a marker value and reports whether it marks a replacement.
-///
-/// The removal callback keeps the process-global environment mutation out of
-/// deterministic unit tests.
+/// The removal callback keeps the process-global environment mutation out of unit tests.
 fn consume_replacement_marker_with(value: Option<OsString>, remove: impl FnOnce()) -> bool {
     let replacement = value.as_ref().is_some_and(|value| value == "1");
     if value.is_some() {
@@ -137,15 +120,9 @@ fn consume_replacement_marker_with(value: Option<OsString>, remove: impl FnOnce(
     replacement
 }
 
-/// Parses the `--mode` launch override.
-///
-/// Returns the requested platform and, when one was requested, the argument
-/// that should still be treated as the command-line request. The request
-/// argument is the first one that is neither a flag nor the value of
-/// `--mode`, so `ukmm --mode switch mod.zip` still opens the mod.
-///
-/// Without a mode override the request is `None`, and the caller keeps using
-/// the first argument as before.
+/// Returns the requested platform and, for a mode override, the argument to act on. That is the
+/// first argument that is neither a flag nor the `--mode` value, so `ukmm --mode switch mod.zip`
+/// still opens the mod. Without an override the request is `None`.
 fn parse_mode_override(args: &[OsString]) -> Result<(Option<Platform>, Option<String>)> {
     let mut mode: Option<Platform> = None;
     let mut first_plain: Option<String> = None;
@@ -170,9 +147,8 @@ fn parse_mode_override(args: &[OsString]) -> Result<(Option<Platform>, Option<St
         }
         index += 1;
     }
-    // Without a mode override the request keeps its existing meaning: the
-    // first argument. Only a launch that overrides the mode has to look past
-    // the flag and its value to find the argument it should act on.
+    // Only a launch with a mode override needs a request argument; otherwise the caller keeps
+    // using the first argument.
     let request = if mode.is_some() { first_plain } else { None };
     Ok((mode, request))
 }
@@ -198,9 +174,8 @@ fn run_gui_stage(
         let first_arg =
             request.or_else(|| args.get(1).map(|arg| arg.to_string_lossy().into_owned()));
         let initial = initial_message(first_arg.as_deref(), &base)?;
-        // A mode override must never be silently dropped by the single-instance
-        // guard: the request is not forwarded to a running instance, because
-        // that instance cannot honor the requested platform.
+        // Mode overrides are never forwarded: a running instance cannot honor the platform, so
+        // the single-instance guard must report the conflict instead of dropping the flag.
         let prepared = if replacement {
             crate::ipc::prepare_replacement(crate::ipc::ADDRESS, initial)?
         } else if mode.is_some() {
@@ -249,8 +224,7 @@ fn finish_gui(result: Result<()>, display: impl FnOnce(&str)) -> Result<()> {
     result
 }
 
-/// Installs a panic hook that always captures a backtrace, including in a
-/// release GUI process where stderr may not be visible.
+/// Installs a panic hook that captures a backtrace even where stderr is not visible.
 fn install_panic_hook() {
     std::panic::set_hook(Box::new(|info| {
         let backtrace = std::backtrace::Backtrace::force_capture();
@@ -260,8 +234,7 @@ fn install_panic_hook() {
     }));
 }
 
-/// Converts a bare command-line argument into the message to deliver locally
-/// or forward to an existing frontend.
+/// Converts the first argument into the message to deliver or forward.
 fn initial_message(arg: Option<&str>, base: &Path) -> Result<Option<IpcMessage>> {
     let Some(arg) = arg else {
         return Ok(None);
@@ -278,10 +251,8 @@ fn initial_message(arg: Option<&str>, base: &Path) -> Result<Option<IpcMessage>>
                 return Ok(None);
             }
 
-            // The receiving frontend may have a different working directory.
-            // Canonicalize before forwarding so it always identifies the same
-            // file, and propagate a race or permission failure instead of
-            // forwarding a path that the receiver cannot resolve.
+            // The receiver may run in another working directory. Canonicalize so both processes
+            // name the same file, and fail rather than forward a path the receiver cannot resolve.
             let path = fs_err::canonicalize(&candidate).with_context(|| {
                 format!(
                     "Failed to canonicalize the mod path {}",
@@ -300,7 +271,7 @@ fn initial_message(arg: Option<&str>, base: &Path) -> Result<Option<IpcMessage>>
     }
 }
 
-/// Runs the frontend and preserves both initialization errors and panics.
+/// Runs the frontend, converting a panic into an error.
 fn run_frontend(
     ipc: Receiver<IpcMessage>,
     mode: Option<Platform>,
@@ -328,21 +299,20 @@ fn panic_message(payload: &(dyn Any + Send)) -> String {
     }
 }
 
-/// Flushes the active logger so panic details are not lost in a GUI process.
+/// Flushes the active logger. A panicking third-party logger must not turn an already
+/// reported startup failure into a second panic.
 fn flush_logs() {
-    // A third-party logger must not be able to turn an already handled
-    // frontend failure into a second panic.
     let _ = std::panic::catch_unwind(|| log::logger().flush());
 }
 
-/// Makes a non-fatal startup recovery diagnostic visible.
+/// Logs a startup warning and shows it to the user.
 fn report_warning(warning: &str) {
     log::warn!("{warning}");
     flush_logs();
     display_warning(warning);
 }
 
-/// Shows a non-fatal startup warning to the user.
+/// Shows a startup warning through a message box on Windows, stderr elsewhere.
 fn display_warning(warning: &str) {
     #[cfg(target_os = "windows")]
     unsafe {
@@ -354,7 +324,7 @@ fn display_warning(warning: &str) {
     eprintln!("Warning: {warning}");
 }
 
-/// Shows an unrecoverable error to the user.
+/// Shows an unrecoverable startup error and points at the log file.
 fn display_error(error: &str) {
     let log_path = uk_app::model::Settings::config_dir().join("log.txt");
     let error_msg = format!(

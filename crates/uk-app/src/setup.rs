@@ -1,10 +1,8 @@
-//! Strict, non-persisting readiness checks for guided first-time setup.
+//! Readiness checks for guided first-time setup.
 //!
-//! Ordinary settings saves intentionally remain permissive: a frontend may use
-//! them to save partial configuration. A setup wizard needs a stronger contract
-//! before it can tell the user that UKMM is ready. This module checks each
-//! selected platform without changing settings, and offers real filesystem
-//! probes for the storage and deployment choices.
+//! Ordinary settings saves stay permissive so a frontend can save partial configuration. Setup
+//! needs a stricter check before it can call UKMM ready. These functions inspect each selected
+//! platform without saving settings, and probe the storage and deployment folders for real.
 
 use std::{
     fs::OpenOptions,
@@ -27,7 +25,7 @@ const UPDATE_TEST: &str = "Actor/Pack/Enemy_Lynel_Dark.sbactorpack";
 const AOC_TEST: &str = "Pack/AocMainField.pack";
 static PROBE_ID: AtomicU64 = AtomicU64::new(0);
 
-/// The setup field associated with an issue.
+/// The setup field an issue belongs to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum SetupField {
     Platform,
@@ -42,7 +40,7 @@ pub enum SetupField {
     DeployMethod,
 }
 
-/// A stable, frontend-localizable readiness failure.
+/// A readiness failure a frontend can localize from `kind`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum SetupIssueKind {
     Required,
@@ -56,13 +54,13 @@ pub enum SetupIssueKind {
     SymlinkUnsupported,
 }
 
-/// One reason a draft is not ready for guided setup to finish.
+/// One reason guided setup cannot finish yet.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SetupIssue {
     pub field:  SetupField,
     pub kind:   SetupIssueKind,
     pub path:   Option<PathBuf>,
-    /// Low-level context useful for logs or an expandable error detail.
+    /// Context for logs or an expandable error detail.
     pub detail: Option<String>,
 }
 
@@ -85,10 +83,10 @@ impl SetupIssue {
 /// The result of inspecting a setup draft.
 #[derive(Debug, Clone, Default)]
 pub struct SetupReport {
-    /// The platform this report describes, when it was produced for one.
+    /// The platform this report describes, if it was produced for one.
     pub platform:  Option<Platform>,
     pub issues:    Vec<SetupIssue>,
-    /// Languages actually present in the dump, in the game's canonical order.
+    /// Languages present in the dump, in the game's canonical order.
     pub languages: Vec<Language>,
 }
 
@@ -126,11 +124,10 @@ impl SetupReport {
     }
 }
 
-/// Inspects one platform and reads its required dump resources.
+/// Reads the dump resources one platform needs.
 ///
-/// This does not create directories or write probe files. It is suitable for
-/// validating a game page before the user advances. The report may also
-/// contain missing storage/output errors for the later setup pages.
+/// Does not create directories or write probe files, so a game page can be validated before the
+/// user advances. The report may also include missing storage or output errors for later pages.
 pub fn inspect_platform(draft: &SettingsDraft, platform: Platform) -> SetupReport {
     let mut report = SetupReport {
         platform: Some(platform),
@@ -164,16 +161,15 @@ pub fn inspect_platform(draft: &SettingsDraft, platform: Platform) -> SetupRepor
     report
 }
 
-/// Inspects the active platform.
+/// Inspects `draft.current_mode`.
 pub fn inspect_setup(draft: &SettingsDraft) -> SetupReport {
     inspect_platform(draft, draft.current_mode)
 }
 
-/// Probes every supplied platform, sharing one storage writability probe.
+/// Probes each supplied platform, sharing one storage writability probe.
 ///
-/// Probe files and links have unique names and are removed before returning.
-/// Parent directories may be created, just as they would be by a real merge or
-/// deployment. No settings are saved and no game files are changed.
+/// Probe files and links get unique names and are removed before returning. Parent directories
+/// may be created, as a real merge or deployment would. Settings and game files are left alone.
 pub fn probe_platforms(
     draft: &SettingsDraft,
     platforms: &[Platform],
@@ -240,7 +236,7 @@ pub fn probe_platforms(
     reports
 }
 
-/// Runs [`inspect_setup`], then probes the active storage and deployment paths.
+/// Inspects the active platform, then probes its storage and deployment paths.
 pub fn probe_setup(draft: &SettingsDraft) -> SetupReport {
     probe_platforms(draft, &[draft.current_mode])
         .pop()
@@ -248,7 +244,6 @@ pub fn probe_setup(draft: &SettingsDraft) -> SetupReport {
         .unwrap_or_default()
 }
 
-/// Probes one platform, sharing the implementation with [`probe_platforms`].
 pub fn probe_platform(draft: &SettingsDraft, platform: Platform) -> SetupReport {
     probe_platforms(draft, &[platform])
         .pop()

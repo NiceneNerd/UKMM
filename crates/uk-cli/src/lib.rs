@@ -1,12 +1,9 @@
-//! The command-line frontend of UKMM. A thin frontend over [`uk_app`]'s
-//! [`Session`]: every subcommand becomes one or more [`Command`]s, and
-//! [`Inspection`] prompts are answered automatically (default options,
-//! `--meta`). No GUI toolkit is allowed here — CI checks
-//! `cargo tree -p uk-cli` for egui/eframe/rfd/winit/uk-ui.
+//! Command-line frontend over [`uk_app`]'s [`Session`]. Each subcommand becomes one or more
+//! [`Command`]s, and [`Inspection`] prompts resolve automatically to default options or `--meta`.
+//! CI checks `cargo tree -p uk-cli` to keep GUI toolkits out of this crate.
 //!
-//! [`COMMAND_COVERAGE`] maps every [`Command`] variant to the subcommand that
-//! exercises it; `tests/coverage.rs` asserts the table matches
-//! `Command::variant_names()` exactly.
+//! [`COMMAND_COVERAGE`] maps every [`Command`] variant to the subcommand that exercises it;
+//! `tests/coverage.rs` keeps the table and `Command::variant_names()` in sync.
 
 use std::{
     io::{Write, stdin, stdout},
@@ -32,7 +29,7 @@ xflags::xflags! {
         optional -p, --portable
         /// Override the current platform for this invocation without saving it
         optional --mode mode: String
-        /// Automatically deploy after running command (redunant with `deploy` command)
+        /// Automatically deploy after running command (redundant with `deploy` command)
         optional -D, --deploy
         /// Emit session events and snapshots as JSON lines on stdout
         optional -j, --json
@@ -462,10 +459,9 @@ impl Ukmm {
 }
 // generated end
 
-/// Maps every [`Command`] variant to the subcommand that exercises it. The
-/// test in `tests/coverage.rs` asserts this covers `Command::variant_names()`
-/// exactly — add a variant to `Command` and both the exhaustive
-/// `Command::variant_name` match and this table must grow.
+/// Maps every [`Command`] variant to the subcommand that exercises it. `tests/coverage.rs` checks
+/// that this covers `Command::variant_names()` exactly. A new variant needs a name in
+/// `Command::variant_name` and a row here.
 pub const COMMAND_COVERAGE: &[(&str, &str)] = &[
     ("Open", "open"),
     ("OneClick", "one-click"),
@@ -502,9 +498,9 @@ pub const COMMAND_COVERAGE: &[(&str, &str)] = &[
     ("SaveSettings", "save-settings"),
 ];
 
-/// All subcommand names. The root binary uses this to tell a malformed CLI
-/// invocation apart from a GUI/one-click launch (a parse error with a
-/// subcommand present must exit non-zero, not silently start the GUI).
+/// All subcommand names. The root binary uses this to separate a malformed CLI invocation from a
+/// GUI or one-click launch, so a parse error that names a subcommand exits non-zero instead of
+/// starting the GUI.
 pub const SUBCOMMANDS: &[&str] = &[
     "list",
     "open",
@@ -545,7 +541,7 @@ pub const SUBCOMMANDS: &[&str] = &[
     "mode",
 ];
 
-/// Runs the CLI: builds the core manager + session and executes the subcommand.
+/// Builds the manager and session, then runs the subcommand.
 pub fn run(cli: Ukmm) -> Result<()> {
     if cli.debug {
         env_logger::init();
@@ -574,21 +570,19 @@ pub fn run(cli: Ukmm) -> Result<()> {
 pub struct Runner {
     session: Session,
     deploy_after: bool,
-    /// `--json`: every event is printed as one JSON line, plus a
-    /// `{"snapshot": …}` line after each revision.
+    /// Whether to print each event as a JSON line and a `{"snapshot": …}` line after each
+    /// revision.
     json: bool,
-    /// The `--meta` file, used when a mod needs metadata (`NeedsMeta`).
+    /// Resolves a `NeedsMeta` prompt.
     meta: Option<PathBuf>,
     last_installed: Option<ModId>,
-    /// Set while an `update-from` is in flight: if the archive turns out to
-    /// be a legacy mod (`NeedsMeta`), the re-inspect must keep the replace
-    /// target instead of installing a new mod.
+    /// Set during `update-from`. When the archive needs metadata, the re-inspect keeps the replace
+    /// target instead of installing a second mod.
     pending_replace: Option<ModId>,
 }
 
 impl Runner {
-    /// Human-readable progress output: stdout normally, stderr in `--json`
-    /// mode so stdout stays pure JSONL.
+    /// Progress output goes to stdout, or to stderr in `--json` mode to keep stdout pure JSONL.
     fn say(&self, msg: &str) {
         if self.json {
             eprintln!("{msg}");
@@ -642,9 +636,8 @@ impl Runner {
                 let current = self.session.snapshot().profile.clone();
                 let target = profile.as_ref().map(ProfileName::parse).transpose()?;
                 match &target {
-                    // Install directly into the target profile (the old CLI
-                    // semantics): create it if needed, switch there, install +
-                    // merge, switch back. The current profile is untouched.
+                    // Install into the requested profile, then switch back. The current profile's
+                    // load order is left alone.
                     Some(t) if *t != current => {
                         if !self.session.snapshot().profiles.contains(t) {
                             self.exec(Command::CreateProfile(t.clone()))?;
@@ -659,10 +652,7 @@ impl Runner {
             }
             UkmmCmd::InstallBatch(InstallBatch { paths, replace }) => {
                 let replace = replace.map(|i| self.entry_id(i)).transpose()?;
-                // Install one path at a time through the normal inspection
-                // flow: option prompts resolve to their defaults, and a mod
-                // that cannot be installed fails on its own instead of
-                // aborting the rest of the batch.
+                // One path at a time, so a mod that fails on its own does not abort the batch.
                 let mut errors = vec![];
                 for path in paths {
                     if let Err(e) = self.stage_mod(path, replace) {
@@ -695,8 +685,7 @@ impl Runner {
             UkmmCmd::Options(Options { index, picks }) => {
                 let entry = self.entry(*index)?;
                 if picks.is_empty() {
-                    // Discovery mode: show the option groups, their paths, and
-                    // the current selection, without changing anything.
+                    // Without picks, list the groups, their paths, and the current selection.
                     if entry.meta.options.is_empty() {
                         self.say("This mod has no options");
                         return Ok(());
@@ -720,7 +709,7 @@ impl Runner {
                     self.say("Change the selection with: ukmm options <index> <path>...");
                     return Ok(());
                 }
-                // Every pick must be a known option path (exact match).
+                // Picks must match an option path exactly.
                 let all: Vec<_> = entry
                     .meta
                     .options
@@ -801,8 +790,8 @@ impl Runner {
                 if let Some(target) = &target
                     && *target != current
                 {
-                    // The session uninstalls from the current profile; switch
-                    // there and back to honour the profile argument.
+                    // The session uninstalls from the current profile, so switch to the requested
+                    // one and back.
                     self.exec(Command::SwitchProfile(target.clone()))?;
                     self.exec(Command::Uninstall(ids))?;
                     self.exec(Command::Apply)?;
@@ -823,8 +812,8 @@ impl Runner {
                     profile: target.clone(),
                 })?;
                 if target != current {
-                    // The staged diff lives in the target profile; merge it
-                    // there before switching back.
+                    // The staged diff belongs to the target profile, so merge it before switching
+                    // back.
                     self.exec(Command::SwitchProfile(target))?;
                     self.exec(Command::Apply)?;
                     self.exec(Command::SwitchProfile(current))?;
@@ -848,8 +837,7 @@ impl Runner {
             }
             UkmmCmd::ProfileSwitch(ProfileSwitch { name }) => {
                 let profile = ProfileName::parse(name)?;
-                // `SwitchProfile` changes the in-memory profile; persist it so
-                // the next process starts in it (same pattern as `mode`).
+                // `SwitchProfile` only changes the in-memory profile, so save the settings too.
                 self.exec(Command::SwitchProfile(profile))?;
                 let draft = SettingsDraft::try_from_settings(&self.session.core().settings())
                     .context("Failed to read the current settings")?;
@@ -987,8 +975,7 @@ impl Runner {
         }
     }
 
-    /// The install flow in the current profile: inspect, install, enable,
-    /// merge.
+    /// Inspects, installs, enables, and merges one mod in the current profile.
     fn install_mod(&mut self, path: &Path) -> Result<()> {
         let id = self.stage_mod(path, None)?;
         self.exec(Command::SetEnabled {
@@ -1000,8 +987,8 @@ impl Runner {
         Ok(())
     }
 
-    /// Opens (or updates) one path and returns the installed mod's id. Option
-    /// prompts resolve to their defaults; nothing is enabled or merged.
+    /// Opens or updates one path and returns the installed mod id. Option prompts resolve to
+    /// their defaults; the mod is neither enabled nor merged.
     fn stage_mod(&mut self, path: &Path, replace: Option<ModId>) -> Result<ModId> {
         self.say(&format!("Installing {}...", path.display()));
         self.last_installed = None;
@@ -1024,10 +1011,8 @@ impl Runner {
         self.last_installed.context("The mod was not installed")
     }
 
-    /// Merges staged changes in the same invocation. One CLI call is one
-    /// transaction: the session's staged diff is in-memory only, so leaving
-    /// it unapplied would lose it when this process exits (a later `apply`
-    /// would silently merge nothing).
+    /// Merges staged changes in the same invocation. The session's staged diff is in memory only,
+    /// so it is lost when this process exits, and a later `apply` would merge nothing.
     fn merge_staged(&mut self) -> Result<()> {
         self.exec(Command::Apply)
     }
@@ -1053,7 +1038,7 @@ impl Runner {
         Ok(())
     }
 
-    /// Resolves a 1-based load-order index to a [`ModId`].
+    /// Resolves a 1-based load-order index.
     fn entry_id(&self, index: usize) -> Result<ModId> {
         Ok(self.entry(index)?.id)
     }
@@ -1066,13 +1051,12 @@ impl Runner {
             .with_context(|| format!("Mod {index} does not exist"))
     }
 
-    /// Resolves several 1-based indices.
     fn ids(&self, indices: &[usize]) -> Result<Vec<ModId>> {
         indices.iter().map(|&i| self.entry_id(i)).collect()
     }
 
-    /// Resolves the uninstall target: a 1-based load-order index, or an
-    /// interactive comma-separated list when omitted.
+    /// Resolves the uninstall target from an index, or prompts for a comma-separated list when
+    /// none is given.
     fn uninstall_ids(&self, index: Option<usize>) -> Result<Vec<ModId>> {
         match index {
             Some(i) => {
@@ -1123,15 +1107,14 @@ impl Runner {
         Ok(())
     }
 
-    /// Dispatches `cmd` and drains its events until the job finishes, answering
-    /// [`Inspection`] prompts automatically (default option picks, `--meta`).
+    /// Dispatches `cmd` and drains its events until the job finishes, answering [`Inspection`]
+    /// prompts with default picks or `--meta`.
     fn exec(&mut self, cmd: Command) -> Result<()> {
         self.exec_inner(cmd, true).map(|_| ())
     }
 
-    /// Like [`Runner::exec`], but `auto` controls whether [`Inspection`]
-    /// prompts are answered automatically (`install` & co.) or just reported
-    /// (`open`, `parse-meta`, `check-updates`). Returns the events seen.
+    /// `auto` answers [`Inspection`] prompts for install commands and reports them for `open`,
+    /// `parse-meta`, and `check-updates`. Returns the inspection events seen.
     fn exec_inner(&mut self, cmd: Command, auto: bool) -> Result<Vec<Event>> {
         let rx = self.session.subscribe();
         let job = self.session.dispatch(cmd);
@@ -1180,8 +1163,8 @@ impl Runner {
                                         meta
                                     }
                                 };
-                                // An update-from on a legacy archive must
-                                // replace the mod, not install a second copy.
+                                // `update-from` on a legacy archive replaces the mod instead of
+                                // installing a second copy.
                                 let cmd = match self.pending_replace.take() {
                                     Some(id) => {
                                         Command::UpdateFromPath {
@@ -1226,7 +1209,6 @@ impl Runner {
                 _ => {}
             }
             if done {
-                // `JobDone` carries the same error; report it there only.
                 result
                     .context("no JobDone result")?
                     .map_err(|e| anyhow_ext::anyhow!("{e}"))?;
@@ -1235,7 +1217,6 @@ impl Runner {
         }
     }
 
-    /// Human-readable summary of an inspection (used by `open`).
     fn describe_inspection(&self, insp: &Inspection) {
         match insp {
             Inspection::Ready(_) => self.say("Ready to install"),

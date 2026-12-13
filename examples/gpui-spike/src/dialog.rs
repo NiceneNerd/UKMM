@@ -1,9 +1,6 @@
-//! Probe 2 — native file dialogs.
+//! Probe 2: native file dialogs.
 //!
-//! GPUI Kit has no native file dialog, so UKMM keeps `rfd`. The EGUI frontend
-//! calls `rfd::FileDialog`, which blocks the thread until the user answers;
-//! under GPUI that would freeze the window. The async API is the answer, but
-//! only if the GPUI dispatcher keeps running while the dialog is open.
+//! `rfd`'s async API must leave GPUI's dispatcher free while the native dialog is open.
 
 use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
@@ -13,10 +10,7 @@ use std::time::Duration;
 use gpui_kit::prelude::*;
 use gpui_kit::{Context, IntoElement, Render, Task, Window, div};
 
-/// A repeating ticker, used to prove the foreground executor keeps making
-/// progress while something else is pending.
 pub struct DispatcherProbe {
-    /// The number of ticks so far.
     pub ticks: Rc<Cell<usize>>,
     _task: Task<()>,
 }
@@ -44,12 +38,9 @@ impl Render for DispatcherProbe {
     }
 }
 
-/// Opens the real `rfd` async file dialog and records how it ended.
-///
-/// `rfd`'s async API reports "cancelled" and "failed" the same way — a
-/// `None` — so the probe records the path when one was chosen.
+/// `rfd` returns `None` for cancellation and failure, so only a selected path is recorded.
 pub struct DialogProbe {
-    /// `None` until the dialog resolves; the inner `None` means no file.
+    /// The outer `None` means pending; the inner `None` means no file was selected.
     pub outcome: Rc<RefCell<Option<Option<PathBuf>>>>,
     _task: Task<()>,
 }
@@ -73,7 +64,6 @@ impl DialogProbe {
         Self { outcome, _task: task }
     }
 
-    /// Whether the dialog has resolved yet.
     pub fn is_resolved(&self) -> bool {
         self.outcome.borrow().is_some()
     }

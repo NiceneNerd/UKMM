@@ -1,10 +1,8 @@
-//! Pure view helpers: deriving the visible (sorted/filtered) mod list from a
-//! [`Snapshot`](crate::session::Snapshot).
+//! Derived views of the mod list, shared by the frontends.
 //!
-//! Snapshot entries are always in load order. Frontends turn them into rows
-//! with [`sort_entries`] + [`filter_entries`] and map rows back to [`ModId`]s,
-//! so display indices never leak into load-order operations (the old GUI's
-//! index-space mismatch).
+//! Snapshot entries are always in load order. [`sort_entries`] and [`filter_entries`] derive row
+//! order, and callers map rows back to [`ModId`]s, so display indices never reach load-order
+//! operations.
 
 use std::{cmp::Ordering, collections::HashMap};
 
@@ -13,8 +11,8 @@ use uk_manager::mods::Mod;
 
 use crate::session::{ModEntry, ModId};
 
-/// How the mod list is sorted. Persisted in the frontend's UI state
-/// (`ui.json`), so variant names and order are part of that format.
+/// List sort order. Persisted in the frontend's UI state, so variant names and order are part of
+/// that format.
 #[derive(Debug, Copy, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Sort {
     Enabled,
@@ -27,8 +25,7 @@ pub enum Sort {
 pub type Orderer = dyn Fn(&(usize, Mod), &(usize, Mod)) -> Ordering;
 
 impl Sort {
-    /// Comparator over `(load index, mod)` pairs, kept for frontends that
-    /// still hold `Mod` clones directly (the egui frontend today).
+    /// Compares `(load index, mod)` pairs for frontends that hold `Mod` clones.
     pub fn orderer(&self) -> Box<Orderer> {
         match self {
             Sort::Enabled => {
@@ -55,9 +52,8 @@ impl Sort {
     }
 }
 
-/// The visible row order as mod ids: `entries` sorted by `sort` (stable,
-/// so ties keep load order), reversed when `descending`. Since `entries` is
-/// in load order, `Sort::Priority` preserves it.
+/// Returns mod ids sorted by `sort`, reversed when `descending`. The sort is stable, so ties keep
+/// load order, and `Sort::Priority` keeps the input order as-is.
 pub fn sort_entries(entries: &[ModEntry], sort: Sort, descending: bool) -> Vec<ModId> {
     let mut idx: Vec<usize> = (0..entries.len()).collect();
     idx.sort_by(|&a, &b| {
@@ -85,8 +81,8 @@ pub fn sort_entries(entries: &[ModEntry], sort: Sort, descending: bool) -> Vec<M
     idx.into_iter().map(|i| entries[i].id).collect()
 }
 
-/// Filters a visible id list by case-insensitive name substring, preserving
-/// order. An empty filter returns the input unchanged.
+/// Filters `visible` by a case-insensitive name substring and keeps the order. An empty filter
+/// returns `visible` unchanged.
 pub fn filter_entries(visible: &[ModId], entries: &[ModEntry], filter: &str) -> Vec<ModId> {
     if filter.is_empty() {
         return visible.to_vec();
@@ -105,8 +101,7 @@ pub fn filter_entries(visible: &[ModId], entries: &[ModEntry], filter: &str) -> 
         .collect()
 }
 
-/// The load-order index of `id` in `entries`. Drag destinations and
-/// `MoveTo` use this — never a row index.
+/// Drag destinations and `MoveTo` use this index, never a row index.
 pub fn load_index_of(entries: &[ModEntry], id: ModId) -> Option<usize> {
     entries.iter().position(|e| e.id == id)
 }

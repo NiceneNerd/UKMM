@@ -1,12 +1,9 @@
 //! The Package panel.
 //!
-//! This panel owns the frontend-only draft used to build a mod package. The
-//! domain session performs the actual packaging through [`Command::Package`],
-//! while parsed metadata arrives asynchronously as
-//! [`uk_app::Event::PackageMeta`].
-//!
-//! The source and destination pickers use `rfd` directly so they do not block
-//! GPUI's event loop. Their tasks are kept alive by [`PackageUi`].
+//! The panel owns the frontend-only draft used to build a package. The session
+//! performs packaging through [`Command::Package`], and parsed metadata arrives
+//! asynchronously as [`uk_app::Event::PackageMeta`]. The source and destination
+//! pickers use `rfd` so they never block GPUI's event loop.
 
 use std::{
     path::{Path, PathBuf},
@@ -47,7 +44,7 @@ const METADATA_FILES: [&str; 3] = ["info.json", "rules.txt", "meta.yml"];
 #[derive(Clone, Debug)]
 struct ParseRequest {
     path:   PathBuf,
-    /// The package source current when the request was made.
+    /// The source the request was made for; a result from any other is stale.
     source: PathBuf,
 }
 
@@ -226,9 +223,8 @@ impl PackageUi {
         self.replace_meta(meta, cx);
     }
 
-    /// Clears a completed metadata parse.
-    ///
-    /// A newer request is dispatched by the next modal-free render.
+    /// Clears a completed metadata parse, letting the next render dispatch a
+    /// newer request.
     pub fn finish_parse(&mut self, job: JobId, cx: &mut Context<Self>) {
         if !self
             .active_parse
@@ -311,9 +307,7 @@ impl PackageUi {
         cx.notify();
     }
 
-    /// Resets the builder for the current platform.
-    ///
-    /// The root event handler should call this for [`uk_app::Event::Packaged`].
+    /// Resets the builder for the current platform after a package finishes.
     pub fn reset(&mut self, cx: &mut Context<Self>) {
         self.source.clear();
         self.meta = Meta::blank(ModPlatform::Specific(self.current_platform().into()));
@@ -328,17 +322,14 @@ impl PackageUi {
 
     /// Selects a source directory and requests its metadata, when present.
     ///
-    /// This is also useful to integrations that receive a folder from a drag
-    /// and drop or an external request instead of the native picker.
+    /// Also the entry point for a folder that arrives from a drop target or an
+    /// external request.
     pub fn set_source(&mut self, source: PathBuf, cx: &mut Context<Self>) {
         self.set_source_inner(source, true, cx);
     }
 
-    /// Sets a package source while a modal is active.
-    ///
-    /// The metadata request remains pending until the modal closes and the
-    /// panel renders again. This is the path used by native picker
-    /// completions, which may return after another dialog has opened.
+    /// Sets a source while a modal is active: the metadata request stays pending
+    /// until the modal closes and the panel renders again.
     pub fn set_source_deferred(&mut self, source: PathBuf, cx: &mut Context<Self>) {
         self.set_source_inner(source, false, cx);
     }
@@ -508,8 +499,8 @@ impl PackageUi {
         }
         self.pending_input_sync = false;
 
-        // `set_value` deliberately does not emit `InputEvent::Change`, so the
-        // authoritative `Meta` values are not overwritten by this sync.
+        // `set_value` does not emit `InputEvent::Change`, so this sync leaves the authoritative
+        // `Meta` values alone.
         let name = self.meta.name.to_string();
         self.name_input
             .update(cx, |state, cx| state.set_value(name, window, cx));

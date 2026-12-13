@@ -1,8 +1,4 @@
-//! The Stage 0 spike's native app.
-//!
-//! Run it on a machine with a display to exercise the parts that cannot be
-//! answered headlessly: opening a real window, a real file dialog, and an
-//! OS-level file drop.
+//! Native app for probes that require a display: windows, file dialogs, and OS file drops.
 //!
 //! ```sh
 //! cargo run -p gpui-spike
@@ -22,7 +18,6 @@ use gpui_spike::cjk::{SAMPLE as CJK_SAMPLE, ui_font};
 use gpui_spike::markdown::{MarkdownProbe, SAMPLE};
 use gpui_spike::table_drag::{DropRecord, ModsDelegate, RowId};
 
-/// The rows shown in the drag-and-drop table.
 fn demo_rows() -> Vec<RowId> {
     (0..8).map(|i| RowId(i)).collect()
 }
@@ -47,7 +42,6 @@ impl Render for SpikeApp {
             .flex_col()
             .gap_2()
             .p_2()
-            // Probe 5: a window-level drop of external files.
             .on_drop(cx.listener(move |view, paths: &gpui_kit::ExternalPaths, _window, _cx| {
                 *view.dropped.borrow_mut() = paths.paths().to_vec();
             }))
@@ -56,7 +50,6 @@ impl Render for SpikeApp {
                     .h(px(300.))
                     .border_1()
                     .border_color(rgb(0x444444))
-                    // Probe 4: per-row drag and drop.
                     .child(DataTable::new(&self.table)),
             )
             .child(
@@ -64,10 +57,8 @@ impl Render for SpikeApp {
                     .h(px(140.))
                     .border_1()
                     .border_color(rgb(0x444444))
-                    // Probe 6: Markdown.
                     .child(self.markdown.clone()),
             )
-            // Probe 7b: CJK shaping through the Noto fallback chain.
             .child(
                 div()
                     .id("cjk")
@@ -107,14 +98,12 @@ impl Render for SpikeApp {
 }
 
 fn main() {
-    // GPUI Kit installs no logging subscriber of its own, so the application
-    // owns one. `RUST_LOG=info` then shows the graphics backend it picked.
+    // GPUI Kit does not install a subscriber. `RUST_LOG=info` includes the graphics backend.
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info")).init();
 
     gpui_kit::application().run(|cx: &mut App| {
         gpui_kit::init(cx);
 
-        // Probe 7: the Noto faces have to be registered before the first frame.
         if let Err(error) = gpui_spike::fonts::register(cx) {
             eprintln!("font registration failed: {error}");
         }

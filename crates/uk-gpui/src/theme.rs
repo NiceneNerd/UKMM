@@ -1,4 +1,4 @@
-//! The GPUI frontend's themes.
+//! The GPUI frontend's themes: Fluent Dark and Sheikah Slate.
 //!
 //! **Fluent Dark** is the default, and **Sheikah Slate** is modelled on the
 //! Sheikah Slate from Breath of the Wild. **System** maps the desktop's
@@ -53,9 +53,7 @@ impl Kind {
         }
     }
 
-    /// The theme a persisted name refers to.
-    ///
-    /// A name this build does not know falls back to the default theme: a
+    /// A name this build does not know falls back to the default theme, so a
     /// state file written by another build still opens.
     pub fn from_name(name: &str) -> Kind {
         match name {
@@ -141,8 +139,6 @@ const FLUENT: Palette = Palette {
     accent_dark: 0x1D6785,
     accent_deep: 0x17495E,
     deep: 0x0C1116,
-    // The ramp's 800 step: dark enough that body text stays readable over it,
-    // vivid enough to read as a selection rather than a shadow.
     selection: 0x04719E,
     success: 0x48C78E,
     warning: 0xE3B341,
@@ -204,8 +200,6 @@ pub struct CurrentTheme {
 
 impl Global for CurrentTheme {}
 
-/// The theme the application is currently using.
-///
 /// A theme that was never applied reads as the default one.
 pub fn current(cx: &App) -> Kind {
     cx.try_global::<CurrentTheme>()
@@ -234,11 +228,8 @@ pub fn ground_wash(cx: &App) -> Hsla {
         .unwrap_or_else(|| color(Kind::FluentDark.palette().background))
 }
 
-/// The font UKMM's UI uses: the bundled Latin Noto Sans with the bundled CJK
-/// faces as fallbacks.
-///
-/// The fallback order matches the EGUI frontend's proportional stack
-/// (`NotoSC, NotoKR, NotoJP, Noto, System`).
+/// The UI font: bundled Noto Sans with the bundled CJK faces behind it, in the
+/// EGUI frontend's fallback order (`SC`, `KR`, `JP`).
 pub fn ui_font() -> Font {
     Font {
         fallbacks: Some(FontFallbacks::from_fonts(vec![
@@ -503,8 +494,6 @@ fn apply_builtin_palette(kind: Kind, cx: &mut App) {
         colors.secondary_active = accent_dark;
         colors.secondary_foreground = bright;
 
-        // Neutral buttons keep the accent meaningful: only the primary action
-        // in a group is painted cyan.
         colors.button = surface_alt;
         colors.button_hover = surface_hover;
         colors.button_active = accent_dark;
@@ -514,9 +503,6 @@ fn apply_builtin_palette(kind: Kind, cx: &mut App) {
         colors.button_primary_active = accent_deep;
         colors.button_primary_foreground = bright;
 
-        // The destructive button is a tint of the danger color, not a second
-        // solid accent: it has to read as a warning without competing with
-        // the primary action.
         colors.button_danger = danger.alpha(0.16);
         colors.button_danger_foreground = danger;
         colors.button_danger_hover = danger.alpha(0.26);
@@ -553,8 +539,6 @@ fn apply_builtin_palette(kind: Kind, cx: &mut App) {
         colors.link = accent_hover;
         colors.ring = accent;
 
-        // Charts, selected rows, drag indicators, and highlighted labels all
-        // take a step of the theme's ramp, so they share one hue.
         let blues = kind.blues();
         colors.chart_1 = color(blues.chart[0]);
         colors.chart_2 = color(blues.chart[1]);
@@ -565,8 +549,7 @@ fn apply_builtin_palette(kind: Kind, cx: &mut App) {
         colors.table_active_border = color(blues.active_border);
         colors.list_highlight_foreground = color(blues.highlight);
         colors.drag_border = color(blues.drag);
-        // The drop target is a wash, not a solid: a solid fill hides whatever
-        // is being dropped onto.
+        // The drop target is a wash, so what is under it stays visible.
         colors.drop_target = color(blues.drag).alpha(0.22);
 
         colors.success = color(palette.success);
@@ -598,8 +581,8 @@ fn apply_builtin_palette(kind: Kind, cx: &mut App) {
 /// tab groups would otherwise paint a second wash. Platforms without a backdrop force opacity
 /// to 1.0.
 pub fn apply_window_opacity(opacity: f32, cx: &mut App) {
-    // `clamp` passes NaN through, and a NaN alpha would break every wash, so
-    // a non-finite value is refused and the current surfaces stay as they are.
+    // `clamp` passes NaN through, so a non-finite value is refused and the
+    // current surfaces stay as they are.
     if !opacity.is_finite() {
         return;
     }
@@ -628,8 +611,6 @@ pub fn apply_window_opacity(opacity: f32, cx: &mut App) {
         colors.tab_bar = clear;
         colors.title_bar = clear;
         colors.status_bar = clear;
-        // The table sits on the same ground, so it leaves the wash to the
-        // root view as well; only its alternating rows keep a faint tint.
         colors.table = clear;
         colors.table_even = colors.muted.alpha(0.25 * opacity);
     });

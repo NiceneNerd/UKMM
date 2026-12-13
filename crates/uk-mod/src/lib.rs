@@ -382,8 +382,7 @@ impl std::hash::Hash for Meta {
 }
 
 impl Meta {
-    /// Starting point for a mod being packaged or converted by hand; `api` is
-    /// pinned to the running version so the result passes `ModReader`'s check.
+    /// Sets `api` to the running UKMM version so `ModReader` accepts the metadata.
     pub fn blank(platform: ModPlatform) -> Self {
         Self {
             api: env!("CARGO_PKG_VERSION").into(),
@@ -438,7 +437,6 @@ mod tests {
         assert!(meta.options.is_empty());
         assert!(meta.masters.is_empty());
         assert_eq!(meta.platform, ModPlatform::Universal);
-        // must round-trip through YAML (used for meta.yml in packages)
         let text = uk_util::yaml::to_string(&meta).unwrap();
         assert_eq!(uk_util::yaml::from_str::<Meta>(&text).unwrap(), meta);
     }

@@ -106,8 +106,6 @@ impl Mod {
         self.enabled == other.enabled && self.enabled_options == other.enabled_options
     }
 
-    /// The mod's thumbnail image bytes, if it has one (see
-    /// [`uk_mod::unpack::read_thumbnail`]).
     pub fn thumbnail(&self) -> Result<Option<Vec<u8>>> {
         uk_mod::unpack::read_thumbnail(&self.path)
     }
@@ -359,8 +357,7 @@ impl Manager {
 
     pub fn init(settings: &Arc<RwLock<Settings>>) -> Result<Self> {
         log::info!("Initializing mod manager");
-        // A single unreadable mod archive must not take down the whole app
-        // (GUI_REF §22.9): skip it with a warning.
+        // Skip unreadable archives with a warning so one bad mod does not abort initialization.
         let all_mods = glob::glob(&settings.read().mods_dir().join("*.zip").to_string_lossy())?
             .filter_map(|p| {
                 match p {
@@ -391,9 +388,7 @@ impl Manager {
             .unwrap_or_else(|| "Default".into());
         log::info!("Current profile: {}", current_profile);
         let path = settings.read().profiles_dir();
-        // Same for profiles: a missing/malformed profile.yml gets a default
-        // profile plus a warning instead of failing the whole init (§22.9,
-        // aligns with §22.24).
+        // Missing or malformed profiles fall back to empty profiles with a warning.
         let profiles = settings
             .read()
             .profiles()

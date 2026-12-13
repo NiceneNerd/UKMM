@@ -1,20 +1,15 @@
-//! Classification of a bare first CLI argument (no subcommand given), e.g. a
+//! Classifies the first argument when no subcommand is present, such as a
 //! `bcml:` one-click URL or a mod path from the OS.
 
 use std::path::PathBuf;
 
-/// What the frontend should do with a bare CLI argument.
 #[derive(Debug)]
 pub enum ArgAction {
-    /// A `bcml:` one-click URL (GameBanana).
     OneClick(String),
-    /// A path to a mod file/folder to open.
     ModPath(PathBuf),
-    /// No usable argument.
     None,
 }
 
-/// Classifies `arg` (typically `std::env::args().nth(1)`).
 pub fn classify_arg(arg: Option<String>) -> ArgAction {
     match arg {
         Some(arg) => {

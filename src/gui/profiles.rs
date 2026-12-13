@@ -27,8 +27,8 @@ impl ProfileManagerState {
         state
     }
 
-    /// Re-reads every profile's data through the app-layer profile service
-    /// (validated names, no raw fs in the frontend).
+    /// Re-reads every profile through `ProfileService`, so the frontend never reads the profiles
+    /// directory directly.
     pub fn reload(&mut self, core: &uk_app::model::Manager) {
         let settings = core.settings();
         let service = ProfileService::new(&settings);

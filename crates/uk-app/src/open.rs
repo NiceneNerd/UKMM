@@ -9,7 +9,6 @@ use uk_mod::{
 
 use crate::sniff::{is_probably_a_bnp, is_probably_a_mod_and_has_meta};
 
-/// Result of opening an arbitrary path as a mod.
 #[derive(Debug)]
 pub enum Opened {
     Mod(Box<Mod>),
@@ -147,7 +146,6 @@ mod tests {
     #[test]
     fn legacy_zip_without_meta_needs_meta() {
         let (dir, core) = temp_core();
-        // a legacy mod with content but no rules.txt needs manual metadata
         let path = zip_owned(dir.path(), "legacy.zip", vec![(
             "content/a.txt".into(),
             "x".into(),
@@ -162,8 +160,8 @@ mod tests {
     #[test]
     fn legacy_zip_with_rules_txt_converts_without_needing_meta() {
         let (dir, core) = temp_core();
-        // rules.txt is the legacy metadata, so no meta prompt — but conversion
-        // still needs a dump, which the temp config does not have
+        // rules.txt supplies metadata, so conversion reaches dump validation and
+        // fails because this config has no dump.
         let path = legacy_mod_zip(dir.path(), "legacy.zip");
         let err = open_mod(&core, &path, None).expect_err("legacy ZIP conversion needs a dump");
         let msg = format!("{err:?}");

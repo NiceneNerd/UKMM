@@ -1,21 +1,13 @@
-//! Probe 5 — OS file drop.
-//!
-//! UKMM opens a mod when a single archive is dropped onto the window and
-//! installs a batch when several are. Both paths need the dropped paths at
-//! window level, so the probe hangs an `ExternalPaths` drop target off the
-//! root of the window.
+//! Probe 5: receives window-level OS file drops as `ExternalPaths`.
 
 use std::path::PathBuf;
 
 use gpui_kit::prelude::*;
 use gpui_kit::{Context, ExternalPaths, IntoElement, Render, Window, div};
 
-/// Collects the paths of every file dropped onto it.
 #[derive(Default)]
 pub struct DropProbe {
-    /// The paths from the most recent drop.
     pub received: Vec<PathBuf>,
-    /// How many drops have been received.
     pub count: usize,
 }
 

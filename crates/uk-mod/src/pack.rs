@@ -541,9 +541,7 @@ impl ModPacker {
                 })?;
             let canon = canonicalize(&name);
             if file.data.is_empty() {
-                // The pack's SarcMap still lists empty members, so the merged
-                // output needs an empty copy of their data. Dropping them here
-                // leaves a member that neither the dump nor any mod can supply.
+                // The SarcMap lists empty members, so the merged pack needs empty data for them.
                 self.write_resource(&canon, &ResourceData::Binary(Vec::new()))?;
                 continue;
             }
@@ -774,8 +772,6 @@ mod tests {
         assert_eq!(merged, expected);
     }
 
-    /// Empty SARC members must be packed: the pack's SarcMap still lists them,
-    /// so dropping their data leaves a member no dump or mod can supply.
     #[test]
     fn empty_sarc_members_are_packed() {
         use roead::sarc::SarcWriter;

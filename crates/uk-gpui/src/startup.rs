@@ -1,8 +1,8 @@
 //! Startup: the application, its window, and its first frame.
 //!
-//! Everything here runs before the first frame, so it is the one place that
-//! can still change global state safely: the text system gets the bundled
-//! faces, the theme gets its palette, and the window gets its size.
+//! Everything here runs before the first frame, while changing global state is
+//! still safe: the text system gets its faces, the theme gets a palette, and
+//! the window gets its size.
 
 use std::{cell::RefCell, rc::Rc};
 
@@ -24,12 +24,11 @@ const MIN_HEIGHT: f32 = 600.;
 /// Opens the application and blocks until its window closes. `mode` overrides
 /// the active platform for this session only.
 pub fn run(ipc: Receiver<IpcMessage>, mode: Option<Platform>) -> Result<()> {
-    // `Application::run` has no way to report an error, so the failure is
-    // carried out of the callback and returned here.
+    // `Application::run` cannot report an error, so failures travel out
+    // through this cell.
     let failure: Rc<RefCell<Option<anyhow_ext::Error>>> = Rc::new(RefCell::new(None));
 
-    // `with_assets` installs GPUI Kit's embedded Lucide SVG source; without it
-    // every `Icon` in the toolbar and the Install browser renders blank.
+    // Without GPUI Kit's embedded assets every `Icon` renders blank.
     gpui_kit::application()
         .with_assets(gpui_kit::assets::Assets)
         .run({
@@ -37,8 +36,8 @@ pub fn run(ipc: Receiver<IpcMessage>, mode: Option<Platform>) -> Result<()> {
             move |cx: &mut App| {
                 gpui_kit::init(cx);
                 assets::register_fonts(cx);
-                // The persisted theme is applied once the state is known; this
-                // gives the window a palette to open with.
+                // A palette to open with; the persisted theme is applied once
+                // the state is known.
                 theme::apply(theme::Kind::FluentDark, 1., backdrop::DEFAULT_OPACITY, cx);
 
                 let result = Bridge::open(ipc, mode).and_then(|bridge| {
@@ -62,10 +61,9 @@ pub fn run(ipc: Receiver<IpcMessage>, mode: Option<Platform>) -> Result<()> {
     }
 }
 
-/// The application id the window reports to the desktop.
-///
-/// Matches `packaging/linux/ukmm.desktop`, so Wayland compositors can pair the
-/// window with its desktop entry (icon, name) instead of a generic one.
+/// The application id the window reports to the desktop. It matches
+/// `packaging/linux/ukmm.desktop`, so Wayland compositors pair the window with
+/// its desktop entry rather than a generic one.
 pub const APP_ID: &str = "ukmm";
 
 fn window_options() -> WindowOptions {
@@ -76,10 +74,8 @@ fn window_options() -> WindowOptions {
             size(px(WIDTH), px(HEIGHT)),
         ))),
         window_min_size: Some(size(px(MIN_WIDTH), px(MIN_HEIGHT))),
-        // Ask the compositor for a frosted backdrop. On Wayland this is
-        // `ext-background-effect-v1` (COSMIC's Frosted Glass) with the older
-        // KDE blur protocol as a fallback. The theme paints its surfaces
-        // translucent so the effect is visible through them.
+        // Ask the compositor for a frosted backdrop. The theme keeps its
+        // surfaces translucent so the effect shows through.
         window_background: backdrop::appearance(),
         ..Default::default()
     }

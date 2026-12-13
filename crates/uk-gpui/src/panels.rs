@@ -1,7 +1,6 @@
-//! The dock panels that make up the workbench.
-//!
-//! Each panel renders its full behavior inside a `size_full` wrapper (see
-//! [`WorkbenchPanel`]); the dock owns only placement and tab chrome.
+//! The dock panels that make up the workbench. Each panel renders its full
+//! behavior inside a `size_full` wrapper (see [`WorkbenchPanel`]); the dock owns
+//! only placement and tab chrome.
 
 use std::sync::Arc;
 
@@ -76,11 +75,8 @@ impl PanelKind {
     }
 }
 
-/// Which dock panels are open.
-///
-/// Hidden panels keep their place in the dock tree but disappear from their
-/// tab bars. This lets the Window menu close and reopen a panel without
-/// rebuilding the layout or losing the user's arrangement.
+/// The dock panels that are open. A closed panel keeps its place in the dock tree but leaves its
+/// tab bar, so the Window menu can close and reopen it without rebuilding the layout.
 #[derive(Debug, Default)]
 pub struct PanelVisibility {
     closed: FxHashSet<PanelKind>,
@@ -135,12 +131,10 @@ pub struct WorkbenchPanel {
     localizer: Entity<Localizer>,
     visibility: Entity<PanelVisibility>,
     focus: FocusHandle,
-    /// Whether this panel is the active tab of its group.
-    ///
-    /// The dock tells a panel when it becomes the active tab, and the tab
-    /// marks itself with the Sheikah Slate's diamond.
+    /// Whether this panel is the active tab of its group. The tab marks itself
+    /// with the Sheikah Slate's diamond while it is.
     active: bool,
-    /// Repaints this panel when its shared views change.
+    /// Keeps the panel repainting when its shared views change.
     _views: Vec<Subscription>,
     mods: Option<Entity<ModsUi>>,
     info: Option<Entity<InfoUi>>,
@@ -217,8 +211,8 @@ impl BasePanel for WorkbenchPanel {
     }
 
     fn closable(&self, _cx: &App) -> bool {
-        // The Window menu owns panel visibility. Keeping the panel in the dock
-        // tree is what lets the menu reopen it in the same place.
+        // The Window menu owns panel visibility; keeping the panel in the dock
+        // tree lets the menu reopen it in the same place.
         false
     }
 
@@ -233,13 +227,12 @@ impl BasePanel for WorkbenchPanel {
 
 impl Panel for WorkbenchPanel {
     fn title(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        // The dock tab bar renders `tab_name` as plain text at its own size,
-        // so the name is left unset and the tab falls back to this element,
-        // which keeps the title a notch smaller than the tab bar default.
+        // The dock renders `tab_name` at its own size, so leaving it unset lets
+        // this element keep the title a notch smaller.
         let label = self.localizer.read(cx).get(self.kind.title_key()).clone();
         let theme = Theme::global(cx);
-        // The Sheikah Slate marks the active tab with a diamond and a cyan
-        // rule; the other themes leave the tab bar as the dock draws it.
+        // Sheikah Slate marks the active tab with a diamond and a cyan rule;
+        // the other themes leave the tab bar as the dock draws it.
         let marked = self.active && theme::current(cx) == theme::Kind::SheikahSlate;
         div()
             .h_full()
@@ -275,11 +268,9 @@ impl Focusable for WorkbenchPanel {
 
 impl Render for WorkbenchPanel {
     fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
-        // The wrapper must give the panel a definite height: every panel root
-        // is `size_full` with internal `flex_1`/`min_h_0` scroll and list
-        // containers, which only bound themselves when the parent has a
-        // definite height. A plain auto-height div collapses those containers
-        // to zero (empty lists) and disables scrolling (overflowing forms).
+        // The wrapper gives the panel a definite height: every panel root is
+        // `size_full` with `flex_1`/`min_h_0` containers, which collapse to
+        // zero and stop scrolling when the parent's height is auto.
         let panel = match self.kind {
             PanelKind::Mods => self.mods.clone().map(|panel| panel.into_any_element()),
             PanelKind::Info => self.info.clone().map(|panel| panel.into_any_element()),
@@ -295,11 +286,9 @@ impl Render for WorkbenchPanel {
     }
 }
 
-/// Registers every panel builder with GPUI Kit's global panel registry.
-///
-/// The registry is process-global, but each application's builders capture
-/// that application's shared state. Re-registering a name replaces the
-/// previous builder, which is what a second test window needs.
+/// Registers every panel builder with GPUI Kit's process-global registry. Each
+/// builder captures its own application's shared state, so re-registering a
+/// name replaces the previous builder.
 pub fn register(cx: &mut App, parts: &PanelParts) {
     for kind in PanelKind::ALL {
         let parts = parts.clone();
@@ -335,12 +324,12 @@ pub fn default_layout(parts: &PanelParts, window: &mut Window, cx: &mut App) -> 
         .child(log, Some(px(240.)))
 }
 
-/// The panel name removed from the workbench: Settings lives in its own
-/// window now, so persisted layouts that still contain it are sanitized.
+/// The retired Settings panel name. Settings lives in its own window now, so
+/// persisted layouts that still contain it are sanitized.
 const REMOVED_PANEL: &str = "settings";
 
-/// Drops every removed-panel leaf from a persisted layout tree, pruning tab
-/// groups left empty. Returns whether the node itself should be dropped.
+/// Drops every retired-panel leaf from a layout tree, pruning tab groups left
+/// empty. Returns whether the node itself should be dropped.
 fn prune_removed_panels(state: &mut PanelState) -> bool {
     state
         .children
@@ -410,7 +399,6 @@ mod tests {
             "settings".to_string(),
         ]);
         assert!(!visibility.is_open(PanelKind::Log));
-        // The Settings panel no longer exists; the stale name is ignored.
         assert_eq!(visibility.closed_ids(), ["log"]);
     }
 

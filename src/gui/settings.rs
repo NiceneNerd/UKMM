@@ -383,8 +383,6 @@ impl App {
                                 name = "Settings_Language".localize();
                                 description = "Settings_Language_Desc".localize();
                                 render_setting(&name, &description, ui, |ui| {
-                                    // UI language is frontend state (persisted
-                                    // in ui-egui.json), not core settings.
                                     egui::ComboBox::new("lang-ukmm", "")
                                         .selected_text(self.lang.to_str())
                                         .show_ui(ui, |ui| {
@@ -405,9 +403,6 @@ impl App {
                                 name = "Settings_Zoom".localize();
                                 description = "Settings_Zoom_Description".localize();
                                 render_setting(&name, &description, ui, |ui| {
-                                    // UI zoom is frontend state (persisted in
-                                    // ui-egui.json), not core settings; applied
-                                    // immediately via the egui context.
                                     if ui
                                         .add(
                                             egui::Slider::new(
@@ -497,9 +492,6 @@ impl App {
             ui.add_space(8.0);
             ui.horizontal(|ui| {
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    // The draft is validated (all platforms) and saved by the
-                    // session job; the button is enabled when the draft
-                    // differs from the saved settings.
                     let platform_config_changed =
                         self.settings_draft.differs_from(&self.core.settings());
                     ui.add_enabled_ui(platform_config_changed, |ui| {

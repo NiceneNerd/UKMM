@@ -1,9 +1,8 @@
-//! Editable settings drafts: the frontend edits a [`SettingsDraft`], and
-//! [`SettingsDraft::validate`] turns it into a core [`Settings`] — validating
-//! **all** platform configs before anything is applied (GUI_REF §22.5), with
-//! the dump endianness derived from the [`Platform`], never from a path
-//! substring (§22.7). The save/wipe rule lives in
-//! [`SettingsDraft::wipe_needed`] and the `SaveSettings` command.
+//! Editable settings drafts. A frontend edits a [`SettingsDraft`], and
+//! [`SettingsDraft::validate`] turns it into a core [`Settings`], checking every platform config
+//! before applying anything. Dump endianness comes from the [`Platform`], never from a path
+//! substring. [`SettingsDraft::wipe_needed`] and the `SaveSettings` command decide when the old
+//! deploy output must be wiped.
 
 use std::{
     path::{Path, PathBuf},
@@ -120,15 +119,12 @@ impl Default for PlatformDraft {
     }
 }
 
-/// The dump endianness for a platform. Explicit — never inferred from a path
-/// substring (GUI_REF §22.7: the old `content`-in-path hack misdetected Switch
-/// dumps under a `content` folder).
+/// The dump endianness for a platform. Taken from the platform rather than guessed from the path.
 pub fn dump_endian(platform: Platform) -> Endian {
     Endian::from(platform)
 }
 
-/// Whether two dump drafts point at the same dump (compares the actual
-/// dirs/paths, not just the host root).
+/// Compares the dump directories and paths, not just the host root.
 fn dump_eq(a: &DumpDraft, b: &DumpDraft) -> bool {
     match (a, b) {
         (
@@ -167,11 +163,8 @@ fn dump_eq(a: &DumpDraft, b: &DumpDraft) -> bool {
 }
 
 impl PlatformDraft {
-    /// Whether this draft is a real change relative to the saved config. A
-    /// draft created for a platform with no saved config only counts as a
-    /// change when it actually points at a dump or an output folder (matches
-    /// the old `(None, Some(_)) => !dump.is_empty() || !output.is_empty()`
-    /// rule).
+    /// A draft for a platform with no saved config counts as changed only when it points at a dump
+    /// or an output folder.
     pub fn differs_from(&self, saved: Option<&PlatformSettings>) -> bool {
         match saved {
             None => !self.dump.is_empty() || !self.deploy_config.output.as_os_str().is_empty(),
@@ -185,17 +178,15 @@ impl PlatformDraft {
                         (None, false) => true,
                         (Some(d), _) => d != &self.deploy_config,
                     }
-                    // If the saved dump source can't be decoded, treat the
-                    // draft as different so `validate` re-checks it properly.
+                    // An undecodable saved dump source counts as a change, so `validate` re-checks
+                    // it.
                     || !DumpDraft::try_from(saved.dump.as_ref())
                         .is_ok_and(|d| dump_eq(&self.dump, &d))
             }
         }
     }
 
-    /// Validates the draft into a core [`PlatformSettings`]. The dump endianness
-    /// comes from `platform` — never inferred from a path substring
-    /// (GUI_REF §22.7).
+    /// Builds a [`PlatformSettings`]. The dump endianness comes from `platform`.
     pub fn validate(self, platform: Platform) -> Result<PlatformSettings> {
         let dump = match self.dump {
             DumpDraft::Unpacked {
@@ -253,9 +244,8 @@ impl TryFrom<&PlatformSettings> for PlatformDraft {
     }
 }
 
-/// An editable copy of the core [`Settings`]. UI language is deliberately not
-/// part of it: it is frontend state (persisted per frontend, format v2 of
-/// `settings.yml` drops it from the core file).
+/// An editable copy of the core [`Settings`]. UI language is not included: it belongs to the
+/// frontend's own state file.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SettingsDraft {
     pub current_mode: Platform,
@@ -268,9 +258,7 @@ pub struct SettingsDraft {
 }
 
 impl SettingsDraft {
-    /// Builds a draft from saved settings. Fails (with context) if a saved
-    /// platform's dump source cannot be decoded — callers decide how to
-    /// surface that; nothing here panics.
+    /// Fails with context when a saved dump source cannot be decoded.
     pub fn try_from_settings(settings: &Settings) -> Result<Self> {
         Ok(Self {
             current_mode: settings.current_mode,
@@ -293,8 +281,8 @@ impl SettingsDraft {
         })
     }
 
-    /// The draft for `platform`, creating a default one if absent (the settings
-    /// tab renders both platform sections even when unconfigured).
+    /// Creates a default draft when `platform` has none, because the settings UI renders both
+    /// platform sections.
     pub fn platform_draft_mut(&mut self, platform: Platform) -> &mut PlatformDraft {
         let slot = match platform {
             Platform::WiiU => &mut self.wiiu,
@@ -311,8 +299,7 @@ impl SettingsDraft {
         ) -> bool {
             match (draft, saved) {
                 (Some(d), s) => d.differs_from(s),
-                // Removing a saved config counts only when it was non-empty
-                // (mirrors the old changed-check).
+                // Dropping a saved config counts only if it was non-empty.
                 (None, Some(s)) => {
                     DumpDraft::try_from(s.dump.as_ref()).is_ok_and(|d| !d.is_empty())
                         || s.deploy_config
@@ -331,11 +318,10 @@ impl SettingsDraft {
             || platform_differs(&self.switch, saved.switch_config.as_ref())
     }
 
-    /// Validates **both** platform drafts before building anything, so a bad
-    /// platform config can never leave a half-applied settings file
-    /// (GUI_REF §22.5). Unchanged platforms keep their saved config as-is
-    /// (an untouched default draft for an unconfigured platform stays `None`).
-    /// Scalar fields and the file path come from `old`.
+    /// Validates both platform drafts before building anything, so a bad config never leaves a
+    /// half-applied settings file. A platform whose draft is unchanged keeps its saved config, and
+    /// an untouched default draft for an unconfigured platform stays `None`. Scalar fields and the
+    /// file path come from `old`.
     pub fn validate(self, old: &Settings) -> Result<Settings> {
         fn platform_into(
             draft: Option<PlatformDraft>,
@@ -371,15 +357,10 @@ impl SettingsDraft {
         Ok(settings)
     }
 
-    /// Whether saving this draft must wipe the old deploy output: the current
-    /// platform's deploy layout/method/output changed (GUI_REF §22.37's wipe
-    /// rule, computed here so every frontend gets it).
-    /// Whether saving this draft must wipe the old deploy output. The wipe
-    /// (`Settings::wipe_output`) targets the **previous** current platform's
-    /// output folder, so the decision is keyed on that same platform — never
-    /// on the draft's `current_mode` (which may have just changed). A platform
-    /// switch also counts: the active output target changes. Changes to the
-    /// *inactive* platform's deploy config do not trigger a wipe.
+    /// `Settings::wipe_output` removes the previous current platform's output folder, so the
+    /// decision is keyed on that platform, not the draft's `current_mode`, which may have just
+    /// changed. Switching platforms also counts, because the active output target changes. Edits
+    /// to the inactive platform's deploy config do not.
     pub fn wipe_needed(&self, old: &Settings) -> bool {
         let mode = old.current_mode;
         let old_dep = match mode {
@@ -387,8 +368,7 @@ impl SettingsDraft {
             Platform::Switch => old.switch_config.as_ref(),
         }
         .and_then(|c| c.deploy_config.as_ref());
-        // No deploy output configured for the old platform: nothing to wipe
-        // (`wipe_output` would have nothing to remove).
+        // Nothing was configured for the old platform, so there is nothing to remove.
         let Some(old_dep) = old_dep else {
             return false;
         };
@@ -477,11 +457,10 @@ mod tests {
 
     #[test]
     fn endian_comes_from_platform_not_path() {
-        // GUI_REF §22.7: a "content"-named folder must not imply Big endian.
+        // A "content"-named folder must not imply Big endian.
         assert_eq!(dump_endian(Platform::WiiU), Endian::Big);
         assert_eq!(dump_endian(Platform::Switch), Endian::Little);
-        // And validate() accepts a dump under a "content" folder for Switch
-        // (the old substring hack would have picked Big here).
+        // And a Switch dump under a "content" folder validates as Little.
         let dir = tempfile::tempdir().expect("create temporary settings fixture directory");
         let content = fake_dump(dir.path());
         let draft = PlatformDraft {
@@ -502,7 +481,7 @@ mod tests {
         let old = test_settings(&dir);
         let mut draft =
             SettingsDraft::try_from_settings(&old).expect("build draft from test settings");
-        // Broken Switch config (ZArchive pointing nowhere) + valid scalar edit.
+        // Broken Switch config (ZArchive pointing nowhere) plus a valid scalar edit.
         draft.switch = Some(PlatformDraft {
             dump: DumpDraft::ZArchive {
                 content_dir: Default::default(),
@@ -523,7 +502,7 @@ mod tests {
         let old = test_settings(&dir);
         let mut draft =
             SettingsDraft::try_from_settings(&old).expect("build draft from test settings");
-        // A dump draft pointing at a nonexistent folder must fail validation.
+        // A dump draft pointing at a nonexistent folder fails validation.
         draft.wiiu = Some(PlatformDraft {
             dump: DumpDraft::Unpacked {
                 host_path:   "/".into(),
@@ -542,8 +521,8 @@ mod tests {
         let old = test_settings(&dir);
         let mut draft =
             SettingsDraft::try_from_settings(&old).expect("build draft from test settings");
-        // Rendering the platform section materializes a default draft; an
-        // untouched one must not be validated into an error (or saved).
+        // Rendering the platform section creates a default draft, which must not validate into an
+        // error or be saved.
         let _ = draft.platform_draft_mut(Platform::WiiU);
         let validated = draft
             .clone()
@@ -567,7 +546,7 @@ mod tests {
         );
     }
 
-    /// Old settings with a configured Wii U deploy output.
+    /// Settings with a configured Wii U deploy output.
     fn configured_old(dir: &tempfile::TempDir) -> Settings {
         let content = fake_dump(dir.path());
         let dump = Arc::new(
@@ -597,7 +576,7 @@ mod tests {
     fn wipe_needed_keys_on_old_mode() {
         let dir = tempfile::tempdir().expect("create temporary settings fixture directory");
         let old = configured_old(&dir);
-        // Editing the INACTIVE platform (Switch) must not wipe the Wii U output.
+        // Editing the inactive Switch platform must not wipe the Wii U output.
         let mut draft =
             SettingsDraft::try_from_settings(&old).expect("build draft from test settings");
         draft
@@ -605,7 +584,7 @@ mod tests {
             .deploy_config
             .output = "/elsewhere".into();
         assert!(!draft.wipe_needed(&old));
-        // Changing the old (active) platform's deploy output wipes.
+        // Changing the active platform's deploy output wipes.
         let mut draft =
             SettingsDraft::try_from_settings(&old).expect("build draft from test settings");
         draft
@@ -613,7 +592,7 @@ mod tests {
             .deploy_config
             .output = dir.path().join("out2");
         assert!(draft.wipe_needed(&old));
-        // Switching the platform wipes the old platform's output too.
+        // Switching platforms wipes the old platform's output.
         let mut draft =
             SettingsDraft::try_from_settings(&old).expect("build draft from test settings");
         draft.current_mode = Platform::Switch;

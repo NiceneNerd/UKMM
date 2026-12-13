@@ -16,9 +16,7 @@ impl TryFrom<&ParameterList> for Resource {
 
     fn try_from(value: &ParameterList) -> Result<Self> {
         Ok(Self {
-            // TypeIndex is validated by `Element::try_from`, but read it
-            // defensively here: a malformed element must not be undefined
-            // behavior.
+            // Checked reads keep malformed TypeIndex values from causing undefined behavior.
             type_index: Some(
                 value
                     .objects

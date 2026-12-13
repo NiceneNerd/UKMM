@@ -1,8 +1,6 @@
-//! The Install panel.
-//!
-//! This is the GPUI replacement for the legacy custom file browser. The
-//! browser keeps its directory and history in the shared session view so the
-//! root application can persist it with the rest of the frontend state.
+//! The Install panel, the GPUI replacement for the legacy custom file browser.
+//! The browser keeps its directory and history in the shared session view so
+//! the root application can persist them with the rest of the frontend state.
 
 use std::{
     path::{Path, PathBuf},
@@ -447,11 +445,9 @@ impl Render for InstallUi {
     }
 }
 
-/// Maps the native picker's result to the matching session command.
-///
-/// One selected file gets the full inspection flow. Multiple files use the
-/// batch path, which installs their default options without opening a prompt
-/// for each one.
+/// Maps the native picker's result to the matching session command. One path
+/// gets the full inspection flow; several use the batch install, which skips
+/// the per-mod option prompt.
 pub(crate) fn command_for_paths(paths: Vec<PathBuf>) -> Option<Command> {
     match paths.as_slice() {
         [path] => {
@@ -470,12 +466,9 @@ pub(crate) fn command_for_paths(paths: Vec<PathBuf>) -> Option<Command> {
     }
 }
 
-/// How a directory navigation changes the browser history.
 #[derive(Debug, Clone, Copy)]
 enum Navigation {
-    /// Push the current directory onto the history.
     Forward,
-    /// Pop the previous directory from the history.
     Back,
 }
 

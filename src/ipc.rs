@@ -1,16 +1,13 @@
-//! Reliable local IPC for command-line one-click installs and mod paths.
+//! Local IPC for command-line one-click installs and mod paths.
 //!
-//! UDP `connect` does not prove that another process is listening. This
-//! transport therefore treats a successful bind as the authoritative proof of
-//! ownership and requires an explicit acknowledgement before a sender exits.
+//! UDP `connect` succeeds even when nothing is listening, so a successful bind is the proof of
+//! ownership and a sender waits for an explicit acknowledgement before exiting.
 //!
-//! The structured protocol is authenticated with a per-user capability stored
-//! in the UKMM config directory. This prevents an unrelated local process from
-//! injecting requests or forging an acknowledgement. Processes running as the
-//! same user are outside the threat boundary: they can already read the user's
-//! UKMM configuration. Legacy raw messages remain accepted for compatibility
-//! with older launchers, but cannot provide the same guarantees because they
-//! have neither an id nor an acknowledgement.
+//! Requests are authenticated with a per-user capability in the UKMM config directory, which stops
+//! an unrelated local process from injecting a request or forging an acknowledgement. Processes
+//! running as the same user can already read that directory, so they are outside the threat
+//! boundary. Legacy raw messages stay accepted for older launchers; they carry no id and no
+//! acknowledgement, so they are best-effort only.
 
 use std::{
     collections::{HashSet, VecDeque},
@@ -31,8 +28,8 @@ use uk_app::host::oneclick::IpcMessage;
 /// The loopback address used for local frontend IPC.
 pub const ADDRESS: SocketAddr = SocketAddr::V4(SocketAddrV4::new(Ipv4Addr::LOCALHOST, 6666));
 
-/// Version of the JSON envelope. This changes only when the envelope itself
-/// becomes incompatible; semantic changes use [`PROTOCOL_VERSION`].
+/// Version of the JSON envelope. Changes only when the envelope becomes incompatible; semantic
+/// changes bump [`PROTOCOL_VERSION`].
 const WIRE_VERSION: u32 = 1;
 
 /// Version of the request/response semantics.
@@ -54,11 +51,8 @@ const DEDUP_FILE: &str = "ipc.dedup";
 const DEDUP_BLOCKED_SUFFIX: &str = ".blocked";
 const DEDUP_QUARANTINE_SUFFIX: &str = ".corrupt";
 
-/// Environment marker used by a restart replacement process.
-///
-/// The marker is intentionally outside the public `uk-app` API: the domain
-/// layer stays frontend-agnostic, while the root IPC transport and the GPUI
-/// frontend agree on this private startup detail.
+/// Marks a restart replacement process. Kept private to the root crate: the domain layer stays
+/// frontend-agnostic, while this transport and the GPUI frontend agree on the variable name.
 pub(crate) const REPLACEMENT_ENV: &str = "UKMM_IPC_REPLACEMENT";
 const REQUEST_PROOF_DOMAIN: u64 = 0x554d_4d49_5043_0001;
 const RESPONSE_PROOF_DOMAIN: u64 = 0x554d_4d49_5043_0002;
@@ -69,7 +63,7 @@ pub enum Prepared {
     Local {
         /// Messages delivered to the local frontend.
         messages: Receiver<IpcMessage>,
-        /// A recovery diagnostic that the startup path should make visible.
+        /// A recovery diagnostic that the startup path must show to the user.
         warning:  Option<String>,
     },
     /// Another process accepted the command-line request.
@@ -85,18 +79,16 @@ pub enum Prepared {
 enum StartupMode {
     /// An ordinary launch may detect and forward to an existing owner.
     Normal,
-    /// A launch with a session-only mode override must not forward its
-    /// request to an owner that cannot honor the override.
+    /// A launch with a session-only mode override must not hand its request to an owner that
+    /// cannot honor the override.
     LocalOnly,
-    /// A restart replacement waits for the previous owner to release the
-    /// endpoint instead of mistaking that owner for a long-lived instance.
+    /// A restart replacement waits for the previous owner to release the endpoint. Treating that
+    /// owner as a long-lived instance would make the replacement exit.
     Replacement,
 }
 
-/// Identifies a request independently of the process that sent it.
-///
-/// Both values are random rather than sequential: a local process must not be
-/// able to guess a live request id and suppress it as a duplicate.
+/// Both values are random rather than sequential, so a local process cannot guess a live request
+/// id and suppress that request as a duplicate.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 struct RequestId {
     sender:  u128,
@@ -126,8 +118,8 @@ struct Request {
     wire_version: u32,
     protocol_version: u32,
     id: RequestId,
-    /// Keeping the payload as JSON lets a receiver reject an incompatible
-    /// protocol version before it needs to understand the payload variant.
+    /// JSON so a receiver can reject an incompatible protocol version without understanding the
+    /// payload variant.
     payload: serde_json::Value,
     proof: [u8; AUTH_TAG_LENGTH],
 }
@@ -172,10 +164,8 @@ impl Request {
 enum ResponseOutcome {
     Accepted,
     Incompatible {
-        // Keep the historical field names on the wire for compatibility with
-        // older peers. New responses put the endpoint's supported versions in
-        // these fields; senders use the response envelope, which always
-        // carries the endpoint's versions.
+        // These keep their historical wire names. New responses carry the endpoint's supported
+        // versions here, and senders read the versions from the response envelope.
         #[serde(rename = "requested_wire")]
         supported_wire:     u32,
         #[serde(rename = "requested_protocol")]
@@ -252,11 +242,8 @@ impl AuthKey {
         Ok(Self(random_bytes::<AUTH_KEY_LENGTH>()?))
     }
 
-    /// Computes a domain-separated, keyed proof.
-    ///
-    /// SipHash is a keyed pseudorandom function. Two independently domain-
-    /// separated 64-bit tags give the local capability 128 bits of proof
-    /// strength without adding another dependency to the root binary.
+    /// SipHash is a keyed pseudorandom function. Two domain-separated 64-bit tags give 128 bits of
+    /// proof strength without another dependency in the root binary.
     fn proof(&self, domain: u64, message: &[u8]) -> [u8; AUTH_TAG_LENGTH] {
         let mut key0 = [0; 8];
         let mut key1 = [0; 8];
@@ -349,8 +336,8 @@ fn load_or_create_auth_key(path: &Path) -> Result<AuthKey> {
                 let key = AuthKey::random()?;
                 match create_auth_key_file(path, &key) {
                     Ok(()) => return Ok(key),
-                    // Another first-launch process won the create race. Read
-                    // the capability it wrote instead of using a different key.
+                    // Another first-launch process won the create race. Read its key rather than
+                    // installing a second one.
                     Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
                     Err(error) => {
                         return Err(anyhow_ext::Error::from(error).context(format!(
@@ -371,7 +358,7 @@ fn load_or_create_auth_key(path: &Path) -> Result<AuthKey> {
     }
 }
 
-/// Syncs a file's parent directory so a rename or creation is durable.
+/// Syncs a file's parent directory so a rename or creation survives a power loss.
 #[cfg(unix)]
 fn sync_parent(path: &Path) -> io::Result<()> {
     let parent = path
@@ -381,7 +368,7 @@ fn sync_parent(path: &Path) -> io::Result<()> {
     fs_err::File::open(parent)?.sync_all()
 }
 
-/// Syncs a file's parent directory where directory syncing is supported.
+/// No-op where directory syncing is unavailable.
 #[cfg(not(unix))]
 fn sync_parent(_path: &Path) -> io::Result<()> {
     Ok(())
@@ -434,7 +421,7 @@ fn ensure_private_permissions(path: &Path) -> Result<()> {
 
 #[cfg(not(unix))]
 fn ensure_private_permissions(_path: &Path) -> Result<()> {
-    // The user's config directory supplies the per-user ACL on Windows.
+    // The config directory's ACL already restricts access to the user on Windows.
     Ok(())
 }
 
@@ -442,23 +429,22 @@ fn default_auth_key_path() -> PathBuf {
     uk_app::model::Settings::config_dir().join(AUTH_KEY_FILE)
 }
 
-/// The per-user journal of recently accepted IPC request ids.
+/// The per-user journal of recently accepted request ids.
 fn default_dedup_path() -> PathBuf {
     uk_app::model::Settings::config_dir().join(DEDUP_FILE)
 }
 
-/// Whether a failed request could have reached the receiver.
+/// Whether the receiver could have seen a failed request.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum RequestFailureKind {
-    /// The request was not sent at all.
+    /// Nothing left this process.
     NotSent,
-    /// The receiver explicitly rejected the request without accepting it.
+    /// The receiver answered and did not accept the request.
     Rejected,
-    /// The request was sent, but no definitive response was received.
+    /// The request was sent but no authenticated response arrived.
     Ambiguous,
 }
 
-/// A request failure, including whether the receiver could have seen it.
 #[derive(Debug)]
 struct RequestFailure {
     error: anyhow_ext::Error,
@@ -488,16 +474,16 @@ impl RequestFailure {
     }
 }
 
-/// Controls acknowledgement behaviour for deterministic tests.
+/// Controls acknowledgement behaviour in tests.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum AckBehavior {
     Always,
     Never,
-    /// Drop the first acknowledgement, then acknowledge retries normally.
+    /// Drop the first acknowledgement, then acknowledge retries.
     DropFirst,
 }
 
-/// A bound local IPC endpoint.
+/// A bound IPC endpoint.
 struct Listener {
     socket:   UdpSocket,
     sender:   Sender<IpcMessage>,
@@ -529,10 +515,8 @@ impl Listener {
         auth: AuthKey,
         dedup_path: Option<PathBuf>,
     ) -> Result<Self> {
-        // Binding is the authoritative handoff point. Load the journal only
-        // after this listener owns the endpoint, so a predecessor that accepts
-        // a request while a replacement is waiting cannot be overwritten by a
-        // stale snapshot taken before the handoff.
+        // Bind before loading the journal. A predecessor that accepts a request while a
+        // replacement waits would otherwise have its journal overwritten by a stale snapshot.
         let mut listener = Self::bind(address, auth)?;
         listener.recent = RecentRequests::load(dedup_path);
         listener.warning = listener.recent.diagnostic.clone();
@@ -577,11 +561,10 @@ impl Listener {
     }
 }
 
-/// Remembers recently processed request ids so retries are exactly-once.
+/// Request ids accepted so far, so retries run once.
 ///
-/// The ids are also persisted in the per-user configuration directory. A
-/// restart replacement therefore keeps the same deduplication set as the
-/// process it replaces, even when the first acknowledgement was lost.
+/// The ids are persisted in the config directory, so a restart replacement keeps the set of the
+/// process it replaces even when the first acknowledgement was lost.
 #[derive(Clone, Default)]
 struct RecentRequests {
     order: VecDeque<RequestId>,
@@ -592,11 +575,8 @@ struct RecentRequests {
 }
 
 impl RecentRequests {
-    /// Loads a persisted deduplication set, if one was configured.
-    ///
-    /// A damaged journal is quarantined and command delivery is blocked. The
-    /// frontend can still start, but accepting a command with an unknown
-    /// deduplication history could execute a request twice.
+    /// A damaged journal is quarantined and delivery is blocked. The frontend can still start,
+    /// but a command accepted without the deduplication history could run twice.
     fn load(path: Option<PathBuf>) -> Self {
         let Some(path) = path else {
             return Self::default();
@@ -675,11 +655,8 @@ impl RecentRequests {
         self.ids.contains(&key)
     }
 
-    /// Records a request key and returns whether it was new.
-    ///
-    /// When a journal is configured, the new id is persisted before the
-    /// in-memory set is changed. A persistence failure therefore leaves both
-    /// the current owner and its successors able to retry the request safely.
+    /// Persists the new id before changing the in-memory set, so a write failure leaves both this
+    /// owner and its successors able to retry the request.
     fn insert(&mut self, key: RequestId) -> Result<bool> {
         if self.contains(key) {
             return Ok(false);
@@ -700,7 +677,7 @@ impl RecentRequests {
         Ok(true)
     }
 
-    /// Records a request id in memory and applies the bounded-history rule.
+    /// Drops the oldest id once the history exceeds `MAX_RECENT_REQUESTS`.
     fn insert_in_memory(&mut self, key: RequestId) -> bool {
         if !self.ids.insert(key) {
             return false;
@@ -714,22 +691,19 @@ impl RecentRequests {
         true
     }
 
-    /// Atomically replaces the persisted request journal where supported.
     #[cfg(test)]
     fn persist(&self, path: &Path) -> Result<()> {
         persist_order(path, &self.order)
     }
 }
 
-/// Appends a suffix to a path without changing its parent directory.
 fn suffixed_path(path: &Path, suffix: &str) -> PathBuf {
     let mut value = path.as_os_str().to_os_string();
     value.push(suffix);
     PathBuf::from(value)
 }
 
-/// Records a marker that prevents command delivery while the journal history
-/// is unknown.
+/// Blocks command delivery while the journal history is unknown.
 fn ensure_blocked_marker(path: &Path) -> Result<()> {
     if path.exists() {
         return Ok(());
@@ -810,8 +784,8 @@ fn quarantine_invalid_journal(path: &Path) -> Result<PathBuf> {
     Ok(destination)
 }
 
-/// Quarantines a damaged journal and leaves a durable marker that blocks
-/// command delivery until a user has verified the lost deduplication history.
+/// Quarantines a damaged journal and leaves the blocking marker in place until the user verifies
+/// the lost history.
 fn recover_invalid_journal(path: &Path, blocked_path: &Path, reason: &anyhow_ext::Error) -> String {
     let mut diagnostic = format!(
         "The IPC request journal {} is invalid. Command delivery has been disabled to prevent \
@@ -846,7 +820,7 @@ fn recover_invalid_journal(path: &Path, blocked_path: &Path, reason: &anyhow_ext
     diagnostic
 }
 
-/// Atomically writes a request-id journal where supported.
+/// Writes the journal to a temporary file and renames it into place.
 fn persist_order(path: &Path, order: &VecDeque<RequestId>) -> Result<()> {
     let parent = path
         .parent()
@@ -883,8 +857,8 @@ fn persist_order(path: &Path, order: &VecDeque<RequestId>) -> Result<()> {
             )
         })?;
 
-    // The file contents are durable before the rename. Sync the directory as
-    // well so the replacement name survives a sudden power loss on Unix.
+    // The rename makes the new contents durable; syncing the directory also makes the new name
+    // survive a power loss on Unix.
     sync_parent(path).with_context(|| {
         format!(
             "Failed to sync the IPC request journal directory for {}",
@@ -916,11 +890,8 @@ fn listen(
 
         let request = serde_json::from_slice::<Request>(&buffer[..len]).ok();
         let Some(request) = request else {
-            // Accept the legacy raw-message framing so an older launcher can
-            // still deliver a command to a new frontend. Legacy messages have
-            // no id or acknowledgement, so they are one-shot compatibility
-            // traffic only. We never send them as a fallback from the new
-            // sender because that could not guarantee exactly-once delivery.
+            // Accept the legacy raw framing from older launchers. These messages carry no id, so
+            // the receiver cannot deduplicate them, and new senders never fall back to them.
             let message = match serde_json::from_slice::<IpcMessage>(&buffer[..len]) {
                 Ok(message) => message,
                 Err(error) => {
@@ -998,8 +969,7 @@ fn listen(
                     );
                     ResponseOutcome::Rejected
                 } else if recent.contains(request.id) {
-                    // This is a retry of a request already accepted by the
-                    // receiver. It must not be queued a second time.
+                    // A retry of an accepted request: acknowledge it without queueing it again.
                     ResponseOutcome::Accepted
                 } else if sender.is_full() {
                     log::warn!("Rejecting an IPC request because the message queue is full");
@@ -1010,11 +980,8 @@ fn listen(
                     log::debug!("Received 1-click install message");
                     log::trace!("{message:?}");
 
-                    // Persist the id before delivering the command. If the
-                    // journal cannot be written, reject without delivering:
-                    // claiming durable acceptance would be false, while
-                    // delivering first could permit a duplicate after a
-                    // restart.
+                    // Persist the id before delivering. A journal write failure must reject the
+                    // request: delivering first could run it twice after a restart.
                     match recent.insert(request.id) {
                         Ok(true) => {
                             match sender.send(message) {
@@ -1086,11 +1053,8 @@ fn send_response(
     }
 }
 
-/// Sends a request and waits for the receiver's explicit acknowledgement.
-///
-/// The same request id and proof are retransmitted until it is acknowledged.
-/// Receivers authenticate and deduplicate that id, so a lost request or
-/// acknowledgement cannot execute the command twice.
+/// Sends a request and retransmits the same id and proof until it is acknowledged. The receiver
+/// deduplicates that id, so a lost request or acknowledgement cannot run the command twice.
 fn send_request(
     address: SocketAddr,
     payload: RequestPayload,
@@ -1155,10 +1119,9 @@ fn send_request(
                     }
                 }
 
-                // The response envelope carries the versions supported by the
-                // endpoint. Handle an explicit incompatibility before
-                // comparing those versions, otherwise the diagnostic response
-                // itself would be discarded as a mismatch.
+                // Handle an explicit incompatibility first. The response envelope carries the
+                // endpoint's versions, so comparing them first would discard this response as a
+                // mismatch.
                 let endpoint_wire = response.wire_version;
                 let endpoint_protocol = response.protocol_version;
                 if let ResponseOutcome::Incompatible {
@@ -1218,7 +1181,6 @@ fn send_request(
     }
 }
 
-/// Forwards a command-line request to an existing frontend instance.
 fn forward(
     address: SocketAddr,
     message: IpcMessage,
@@ -1228,7 +1190,6 @@ fn forward(
     send_request(address, RequestPayload::Deliver { message }, timeout, auth)
 }
 
-/// Checks whether a compatible frontend instance owns the interface.
 fn probe(
     address: SocketAddr,
     timeout: Duration,
@@ -1237,7 +1198,8 @@ fn probe(
     send_request(address, RequestPayload::Probe, timeout, auth)
 }
 
-/// Prepares the IPC endpoint and handles any command-line request.
+/// Prepares the endpoint for an ordinary launch, which may forward its request to a running
+/// instance.
 pub fn prepare(address: SocketAddr, initial: Option<IpcMessage>) -> Result<Prepared> {
     prepare_with_mode(
         address,
@@ -1251,12 +1213,8 @@ pub fn prepare(address: SocketAddr, initial: Option<IpcMessage>) -> Result<Prepa
     )
 }
 
-/// Prepares the IPC endpoint without forwarding the request elsewhere.
-///
-/// A launch that carries a mode override cannot hand its request to an
-/// already-running instance, because that instance cannot honor the
-/// override. This variant therefore never forwards: it either becomes the
-/// owner (delivering the request locally) or reports that an owner exists.
+/// Prepares the endpoint without forwarding. A mode override cannot be honored by a running
+/// instance, so this either takes ownership or reports that an owner exists.
 pub fn prepare_local_only(address: SocketAddr, initial: Option<IpcMessage>) -> Result<Prepared> {
     prepare_with_mode(
         address,
@@ -1270,11 +1228,8 @@ pub fn prepare_local_only(address: SocketAddr, initial: Option<IpcMessage>) -> R
     )
 }
 
-/// Prepares the IPC endpoint for a restart replacement.
-///
-/// A replacement must wait for the previous owner to release the endpoint.
-/// Treating that owner as an ordinary long-lived instance would make the
-/// replacement exit before opening its frontend.
+/// Prepares the endpoint for a restart replacement, which waits for the previous owner to release
+/// it instead of forwarding.
 pub fn prepare_replacement(address: SocketAddr, initial: Option<IpcMessage>) -> Result<Prepared> {
     prepare_with_mode(
         address,
@@ -1384,22 +1339,16 @@ fn prepare_with_mode(
         format!("Could not bind the local IPC endpoint at {address}: {first_bind_error:#}");
     log::warn!("{bind_diagnostic}");
 
-    // An ordinary launch may forward its command to an existing owner. A
-    // replacement must not do that: the predecessor is about to exit, and
-    // forwarding would make the replacement exit as well. A replacement waits
-    // for ownership and then delivers its initial command locally. A launch
-    // that cannot be forwarded (a mode override) waits for ownership too, and
-    // reports the conflict instead of handing the request to an instance that
-    // would ignore it.
+    // Only an ordinary launch forwards. A replacement would exit along with its predecessor, and
+    // a mode override must stay local because the running instance cannot honor it.
     if mode == StartupMode::Normal
         && let Some(message) = initial.take()
     {
         match forward(address, message, ack_timeout, auth) {
             Ok(()) => return Ok(Prepared::Forwarded),
             Err(failure) => {
-                // Once a datagram may have reached the receiver, processing it
-                // locally as a fallback could execute it twice. Report the
-                // conflict instead of opening a duplicate frontend.
+                // Once a datagram may have reached the receiver, running the request locally could
+                // run it twice. Report the conflict instead.
                 let detail = match failure.kind {
                     RequestFailureKind::NotSent => {
                         "The request was not sent. No duplicate frontend was opened."
@@ -1422,15 +1371,9 @@ fn prepare_with_mode(
         }
     }
 
-    // A launch without a command must detect a live compatible owner
-    // immediately. Waiting for the full bind-retry window before probing makes
-    // a second launch appear hung even though the request was merely to open
-    // the existing frontend. If the probe is inconclusive, the bind loop
-    // below still handles an owner that is in the process of exiting.
-    //
-    // A launch that may not forward its request probes for the same reason:
-    // it has to learn that an owner exists before it can report the
-    // conflict, and it must not wait out the whole bind-retry window first.
+    // Probe before the bind loop so a second launch opens the existing frontend immediately
+    // instead of waiting out the bind-retry window. An inconclusive probe falls through to the
+    // bind loop, which covers an owner that is exiting.
     if mode != StartupMode::Replacement
         && (initial.is_none() || mode == StartupMode::LocalOnly)
         && let Ok(()) = probe(address, ack_timeout, auth)
@@ -1462,9 +1405,8 @@ fn prepare_with_mode(
     match probe(address, ack_timeout, auth) {
         Ok(()) => Ok(Prepared::Existing),
         Err(failure) => {
-            // The predecessor may have exited while the compatibility probe was
-            // in flight. Make one final bind attempt before reporting a
-            // conflict so a restart replacement can still take ownership.
+            // The predecessor may have exited during the probe. Try binding once more before
+            // reporting a conflict.
             match Listener::bind_with_dedup(address, auth.clone(), dedup_path) {
                 Ok(listener) => listener.spawn_local(initial),
                 Err(error) => {
@@ -1736,8 +1678,8 @@ mod tests {
         let listener = Listener::bind_with_dedup(address, auth.clone(), Some(journal.clone()))
             .expect("bind the listener");
         let receiver = listener.spawn(None).expect("spawn the listener");
-        // Make the destination unreplaceable after the listener has loaded its
-        // journal. The atomic writer must reject the request before delivery.
+        // Make the journal destination unwritable after the listener loaded it. The atomic writer
+        // must reject the request before delivery.
         fs_err::create_dir(&journal).expect("block the journal destination");
         let request = Request::new(&auth, RequestPayload::Deliver {
             message: IpcMessage::OneClick("must-not-run".into()),
@@ -1751,8 +1693,8 @@ mod tests {
             "a request whose journal could not be persisted must not be delivered"
         );
 
-        // The failed reservation was not retained in memory or on disk, so a
-        // retry can succeed once the filesystem problem is fixed.
+        // The failed reservation left no trace, so the retry succeeds once the filesystem
+        // problem is fixed.
         fs_err::remove_dir(&journal).expect("unblock the journal destination");
         let response = exchange_request(address, &request);
         assert!(matches!(response.outcome, ResponseOutcome::Accepted));
@@ -1841,8 +1783,8 @@ mod tests {
         started_rx.recv().expect("wait for replacement startup");
         thread::sleep(Duration::from_millis(200));
 
-        // Simulate the predecessor accepting and persisting the request after
-        // the replacement started waiting but before it acquired ownership.
+        // The predecessor accepts and persists the request while the replacement waits, before it
+        // takes ownership.
         let mut recent = RecentRequests::default();
         assert!(recent.insert_in_memory(request.id));
         recent

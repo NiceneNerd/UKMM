@@ -2,9 +2,8 @@ use anyhow::{Context, Result};
 use uk_manager::{core::Manager, mods::Mod};
 use uk_mod::Manifest;
 
-/// Commits the given mod states and load order (if any) and re-merges, limited
-/// to `dirty` when provided. An empty `mods` leaves the mod configuration
-/// untouched and just re-merges.
+/// Saves mod states and load order, then merges the files in `dirty`. An empty
+/// `mods` leaves the mod configuration unchanged.
 pub fn apply_changes(core: &Manager, mods: Vec<Mod>, dirty: Option<Manifest>) -> Result<()> {
     log::info!("Applying pending changes to mod configuration");
     if !mods.is_empty() {

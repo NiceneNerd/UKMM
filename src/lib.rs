@@ -1,7 +1,4 @@
-//! The parts of UKMM that both frontends share.
-//!
-//! The library exists so that the `ukmm` binary and the `ukmm-legacy`
-//! binary can share the startup path ([`startup`]) without duplicating it.
+//! Library shared by the `ukmm` and `ukmm-legacy` binaries, so both use the same startup path.
 
 mod ipc;
 pub mod startup;

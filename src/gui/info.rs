@@ -32,9 +32,6 @@ impl ModInfo<'_> {
             mod_: &Mod,
             ctx: &egui::Context,
         ) -> Result<Option<Arc<egui::TextureHandle>>> {
-            // The thumbnail bytes come from uk-mod; the frontend only turns
-            // them into a texture. The cache is keyed by the mod hash, so an
-            // update (new hash) invalidates automatically (GUI_REF §22.29).
             let Some(bytes) = mod_.thumbnail()? else {
                 return Ok(None);
             };

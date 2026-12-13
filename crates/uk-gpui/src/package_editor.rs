@@ -1,9 +1,8 @@
 //! Package options and dependency editors.
 //!
-//! These editors are frontend-only: they keep an independent draft of the
-//! package metadata's option groups and dependency list. The parent integrates
-//! the result through the [`PackageEditorEvent::Applied`] event; the shared
-//! [`crate::package::PackageUi`] is never mutated directly.
+//! Both editors keep an independent draft. The parent integrates the result
+//! through [`PackageEditorEvent::Applied`]; [`crate::package::PackageUi`] is
+//! never mutated directly.
 
 use std::{
     cell::RefCell,
@@ -123,9 +122,9 @@ impl PackageValidationError {
 
 /// Validates authored option groups against a package source tree.
 ///
-/// The packer accepts relative option paths, so this check keeps empty paths,
-/// parent traversal, missing directories, duplicate assignments, empty
-/// required groups, and dangling defaults from producing an invalid package.
+/// The packer accepts relative option paths, so this rejects empty paths,
+/// parent traversal, missing directories, duplicate assignments, empty required
+/// groups, and dangling defaults that would produce an invalid package.
 pub fn validate_option_groups(
     groups: &[OptionGroup],
     source: &Path,
@@ -360,7 +359,6 @@ impl PackageEditor {
         }
     }
 
-    /// Emits the applied event once.
     fn emit_applied(&mut self, result: PackageEditorResult, cx: &mut Context<Self>) -> bool {
         if self.applied || self.cancelled {
             return false;
@@ -370,7 +368,6 @@ impl PackageEditor {
         true
     }
 
-    /// Emits the cancellation event once.
     fn emit_cancelled(&mut self, cx: &mut Context<Self>) {
         if self.applied || self.cancelled {
             return;
@@ -559,9 +556,8 @@ impl PackageEditor {
                 return;
             }
             group.exclusive = exclusive;
-            // Changing the group type intentionally clears the old
-            // type-specific default, but merely clicking the active type
-            // must not discard it.
+            // A type change clears the other type's default; clicking the active type again keeps
+            // it.
             group.default = None;
             for option in &mut group.options {
                 option.borrow_mut().default_enabled = false;

@@ -127,7 +127,6 @@ pub fn load_fonts(context: &egui::Context) {
     context.set_fonts(fonts);
 }
 
-/// Finds a system font by family and weight.
 fn system_font(database: &Database, family: &str, weight: Weight) -> Option<Vec<u8>> {
     let query = Query {
         families: &[Family::Name(family)],

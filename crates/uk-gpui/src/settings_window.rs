@@ -1,11 +1,7 @@
-//! The standalone Settings window.
-//!
-//! Settings live in their own window — opened from the toolbar's gear button
-//! or the Window menu — instead of competing with the workbench dock for
-//! space. The window owns its own [`SettingsUi`] entity (input focus handles
-//! are per-window), but shares the session view, localizer, language picker,
-//! and state file with the main window, so a change in either is visible in
-//! both.
+//! The standalone Settings window, opened from the toolbar gear or the Window
+//! menu. The window owns its own [`SettingsUi`] because focus handles are
+//! per-window; the session view, localizer, language picker, and state file are
+//! shared with the main window.
 
 use std::{path::PathBuf, sync::Arc};
 
@@ -34,7 +30,7 @@ const MIN_HEIGHT: f32 = 480.;
 pub fn window_options() -> WindowOptions {
     WindowOptions {
         // The same application id as the main window, so both windows group
-        // under the one desktop entry.
+        // under one desktop entry.
         app_id: Some(crate::startup::APP_ID.to_string()),
         window_bounds: Some(WindowBounds::Windowed(Bounds::new(
             point(px(120.), px(80.)),
@@ -84,9 +80,8 @@ impl SettingsWindow {
                 cx,
             )
         });
-        // One handler for every change the panel reports. The font scale,
-        // theme, and language persist at once; the opacity is applied on
-        // every change but written to the state file only when the slider is
+        // Font scale, theme, and language persist at once; the opacity is
+        // applied on every change but written only when the slider is
         // released, so a drag does not sync the file on every step.
         let settings_sub = cx.subscribe(&settings, |this, _, event, cx| {
             match event {
@@ -115,8 +110,8 @@ impl SettingsWindow {
                 }
             }
         });
-        // Follow the shared language picker, updating the shared localizer
-        // and the state file (the main window mirrors this in reverse).
+        // Follow the shared language picker, persisting the choice; the main
+        // window mirrors this in reverse.
         let lang_sub = cx.observe(&shared.language, |this, picker, cx| {
             let lang = picker.read(cx).lang();
             this.localizer
@@ -153,10 +148,8 @@ impl Render for SettingsWindow {
         div()
             .size_full()
             .relative()
-            // The one wash of the window's ground: the window Root paints
-            // `tokens.background`, which stays transparent (see
-            // `theme::apply_window_opacity`), so this root paints the wash
-            // exactly once.
+            // The wash is painted once, here: `tokens.background` stays
+            // transparent (see `theme::apply_window_opacity`).
             .bg(theme::ground_wash(cx))
             .text_color(theme.foreground)
             .font(theme::ui_font())

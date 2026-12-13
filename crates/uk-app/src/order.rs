@@ -1,4 +1,4 @@
-//! Pure load-order manipulation, shared by all frontends.
+//! Load-order operations shared by frontends.
 
 use std::collections::HashMap;
 
@@ -7,8 +7,7 @@ use crate::session::ModId;
 /// Moves the `selected` items so they start at index `dest` in `items`,
 /// preserving their relative order. `dest` is clamped to the list bounds.
 ///
-/// No-op when nothing is selected or everything is selected (moving the whole
-/// list is meaningless), and safe on an empty list.
+/// Empty and full selections leave `items` unchanged. Empty lists are valid.
 pub fn move_selected<T: Clone + PartialEq>(items: &mut Vec<T>, selected: &[T], dest: usize) {
     if selected.is_empty() || selected.len() == items.len() {
         return;
@@ -20,9 +19,8 @@ pub fn move_selected<T: Clone + PartialEq>(items: &mut Vec<T>, selected: &[T], d
     }
 }
 
-/// Like [`move_selected`], but the selection is given as [`ModId`]s resolved
-/// through `id_of`, so it works on any item type and selection order (the
-/// order of `ids`) is preserved exactly like `selected` in [`move_selected`].
+/// Moves items identified by `ids`, preserving the order of `ids` and ignoring
+/// unknown IDs. `dest` follows the same rules as [`move_selected`].
 pub fn move_ids<T: Clone>(
     items: &mut Vec<T>,
     ids: &[ModId],
@@ -100,7 +98,7 @@ mod tests {
         );
         assert_eq!(moved_ids(vec![], &[], 5), Vec::<i32>::new());
         assert_eq!(moved_ids(vec![1, 2, 3], &[ModId(1)], 99), vec![2, 3, 1]);
-        // selection order (the order of `ids`) is what gets preserved
+        // The order of `ids` determines the moved items' relative order.
         assert_eq!(moved_ids(vec![1, 2, 3, 4], &[ModId(3), ModId(1)], 1), vec![
             2, 3, 1, 4
         ]);

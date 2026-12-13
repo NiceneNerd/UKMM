@@ -1,10 +1,8 @@
-//! The session: the single owner of mod state between the core
-//! (`uk-manager`) and any frontend.
+//! Owns mod state between the core (`uk-manager`) and any frontend.
 //!
-//! Frontends dispatch [`Command`]s and read an immutable [`Snapshot`]; the
-//! session answers with a stream of [`Event`]s. One mutating job runs at a
-//! time on a worker thread; a panic in a job becomes
-//! `Event::JobDone(Err(..))`, never a dead frontend.
+//! Frontends dispatch [`Command`]s, read an immutable [`Snapshot`], and receive [`Event`]s. One
+//! mutating job runs at a time on a worker thread. A panic in a job becomes
+//! `Event::JobDone(Err(..))`, so the frontend stays alive.
 
 mod command;
 mod event;
@@ -32,8 +30,7 @@ use uk_mod::Manifest;
 
 use crate::{error::AppError, profile::ProfileName};
 
-/// A session on top of a [`Manager`]: dispatch [`Command`]s, read the
-/// [`Snapshot`], subscribe to [`Event`]s.
+/// Runs commands against a [`Manager`] and publishes a [`Snapshot`] after each job.
 pub struct Session {
     core: Arc<Manager>,
     tx: flume::Sender<(JobId, Command, bool)>,
@@ -43,8 +40,7 @@ pub struct Session {
 }
 
 impl Session {
-    /// Opens a session, seeding the working state from the manager's current
-    /// profile.
+    /// Seeds the working state from the manager's current profile.
     pub fn open(core: Arc<Manager>) -> Result<Session> {
         let (tx, rx) = flume::unbounded();
         let subscribers = Arc::new(RwLock::new(vec![]));
@@ -83,20 +79,17 @@ impl Session {
         self.snap.read().clone()
     }
 
-    /// A new event receiver. Every receiver sees every event — the events
-    /// are broadcast, not shared between receivers.
+    /// Every receiver sees every event; events are broadcast, not divided between receivers.
     pub fn subscribe(&self) -> flume::Receiver<Event> {
         let (tx, rx) = flume::unbounded();
         self.subscribers.write().push(tx);
         rx
     }
 
-    /// Enqueues a blocking command and returns its job id: while it runs,
-    /// [`Snapshot::busy`] is set and the frontend should show a busy state.
+    /// Enqueues a blocking command: [`Snapshot::busy`] stays set while it runs.
     ///
-    /// If the worker has shut down, the failure is emitted as a failed
-    /// [`Event::JobDone`] so event-driven clients do not wait forever. Frontends
-    /// that can keep a submission open should use [`Session::try_dispatch`].
+    /// A shut-down worker is reported as a failed [`Event::JobDone`], so event-driven clients do
+    /// not wait forever. Use [`Session::try_dispatch`] to learn about admission synchronously.
     pub fn dispatch(&self, cmd: Command) -> JobId {
         let (job, result) = self.dispatch_inner(cmd, false);
         if let Err(error) = result {
@@ -111,9 +104,8 @@ impl Session {
         result.map(|()| job)
     }
 
-    /// Enqueues a background command (e.g. a startup update check): it runs
-    /// like any other job — events, revision bumps, `JobDone` — but never
-    /// sets [`Snapshot::busy`], so the frontend stays interactive.
+    /// Enqueues a background command such as a startup update check. It emits events, revisions,
+    /// and `JobDone` like any other job but never sets [`Snapshot::busy`].
     pub fn dispatch_background(&self, cmd: Command) -> JobId {
         let (job, result) = self.dispatch_inner(cmd, true);
         if let Err(error) = result {
@@ -141,7 +133,7 @@ impl Session {
         (job, result)
     }
 
-    /// Reports a command that could not be admitted to the worker.
+    /// Reports a command the worker did not admit.
     fn report_dispatch_failure(&self, job: JobId, error: AppError) {
         for sender in self.subscribers.read().iter() {
             let _ = sender.send(Event::Error(error.clone()));
@@ -153,8 +145,7 @@ impl Session {
     }
 }
 
-/// The worker's mutable state: the working mod list (load order), the
-/// per-profile pending manifests, and job bookkeeping.
+/// The worker's state: the load order, per-profile pending manifests, and job bookkeeping.
 struct State {
     core: Arc<Manager>,
     mods: Vec<Mod>,
@@ -173,8 +164,8 @@ impl State {
         subscribers: Arc<RwLock<Vec<flume::Sender<Event>>>>,
         snap: Arc<RwLock<Arc<Snapshot>>>,
     ) -> Self {
-        // Every profile gets a pending entry up front, so lookups never fall
-        // back to another profile or panic on an empty map.
+        // Give every profile a pending entry up front, so a lookup never falls back to another
+        // profile.
         let dirty = core
             .settings()
             .profiles()

@@ -1,9 +1,8 @@
 //! The Info panel.
 //!
-//! This panel describes the selected installed mod. Metadata and enabled
-//! options come from the shared session snapshot; thumbnails and manifests
-//! come from the mod manager. The frontend owns only caches for those
-//! relatively expensive values.
+//! The panel describes the selected mod. Metadata and enabled options come from
+//! the session snapshot; thumbnails and manifests come from the mod manager,
+//! and only their decoded caches live here.
 
 use std::{
     collections::BTreeMap,

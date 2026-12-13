@@ -59,7 +59,7 @@ pub fn slate_grid(ui: &mut Ui) {
             let height = ui.available_height() * 1.5;
             static GRID_COLOR: LazyLock<Color32> = LazyLock::new(|| BLUE.linear_multiply(0.0333));
             const GRID_OFFSET: f32 = 16.0;
-            let bg_rect = Rect::from_min_size(ui.cursor().min, ui.available_size()); //.shrink(4.0);
+            let bg_rect = Rect::from_min_size(ui.cursor().min, ui.available_size());
             ui.painter().rect_filled(
                 bg_rect,
                 CornerRadius::ZERO,
@@ -218,7 +218,7 @@ impl Theme {
                         extreme_bg_color: hex_color!("#030a0e"), // e.g. TextEdit background
                         code_bg_color: Color32::from_gray(32),
                         warn_fg_color: ORANGE, // orange
-                        error_fg_color: RED,   // red
+                        error_fg_color: RED,
                         window_corner_radius: CornerRadius::same(4),
                         window_shadow: Shadow {
                             offset: [0, 0],
@@ -240,9 +240,8 @@ impl Theme {
                             preview: false,
                             ..Default::default()
                         },
-                        clip_rect_margin: 3.0, /* should be at least half the size of the widest
-                                                * frame stroke
-                                                * + max WidgetVisuals::expansion */
+                        // Keep at least half the widest frame stroke plus the widget expansion.
+                        clip_rect_margin: 3.0,
                         button_frame: true,
                         collapsing_header_frame: false,
                         ..Default::default()
@@ -381,7 +380,8 @@ impl Theme {
                             stroke: Stroke::new(2.0_f32, Color32::from_rgb(192, 222, 255)),
                             ..Default::default()
                         },
-                        clip_rect_margin: 3.0, // should be at least half the size of the widest frame stroke + max WidgetVisuals::expansion
+                        // Keep at least half the widest frame stroke plus the widget expansion.
+                        clip_rect_margin: 3.0,
                         button_frame: true,
                         collapsing_header_frame: false,
                         indent_has_left_vline: true,

@@ -87,12 +87,11 @@ pub enum FocusedPane {
     None,
 }
 
-// The sort order lives in `uk-app` so every frontend shares it; the GUI
-// re-exports it and keeps persisting it in `ui.json`.
+// The sort order lives in `uk-app` so all frontends share it. Persisted in `ui-egui.json`.
 pub use uk_app::view::Sort;
 
-/// Frontend-only messages. Anything that mutates core state goes straight to
-/// `Session::dispatch(Command)`; results come back as `Event`s.
+/// Frontend-only messages. Core state changes go through `Session::dispatch(Command)` and
+/// come back as `Event`s.
 #[derive(Debug)]
 pub enum Message {
     ChangeSort(Sort, bool),
@@ -144,11 +143,9 @@ struct UiState {
     picker_state: FilePickerState,
     #[serde(default = "tabs::default_ui")]
     tree: DockState<Tabs>,
-    /// UI language: frontend state since settings format v2 (it used to live
-    /// in core `settings.yml`).
+    /// Interface language, persisted in `ui-egui.json`.
     lang: LocLang,
-    /// UI zoom factor (1.0 = follow the OS/monitor scale). Frontend state,
-    /// like the language; applied via `egui_ctx.set_zoom_factor`.
+    /// Zoom factor with 1.0 following the monitor scale, persisted in `ui-egui.json`.
     #[serde(default = "default_zoom_factor")]
     zoom_factor: f32,
 }
@@ -172,14 +169,13 @@ impl Default for UiState {
 
 pub struct App {
     core: Arc<Manager>,
-    /// The session owns all mod/profile/pending state; the frontend only
-    /// keeps view state and dispatches commands.
+    /// Changes mod, profile, and pending state; the frontend keeps view state and dispatches
+    /// commands.
     session: Session,
     events: Receiver<Event>,
-    /// Latest snapshot from the session (re-read after events).
+    /// Latest session snapshot, re-read after events.
     snap: Arc<Snapshot>,
-    /// Visible rows (sorted + filtered), as mod ids; display indices never
-    /// leave the frontend.
+    /// Sorted and filtered mod ids. Display indices never leave the frontend.
     visible: Vec<ModId>,
     visible_dirty: bool,
     channel: (Sender<Message>, Receiver<Message>),
@@ -202,11 +198,9 @@ pub struct App {
     show_package_deps: bool,
     opt_folders: Option<Mutex<FxHashSet<PathBuf>>>,
     options_modal: Option<OptionsModal>,
-    /// The editable settings draft; saved via `Command::SaveSettings`.
+    /// The editable settings draft, saved through `Command::SaveSettings`.
     settings_draft: uk_app::settings::SettingsDraft,
-    /// UI language (frontend state, persisted in `ui-egui.json`).
     lang: LocLang,
-    /// UI zoom factor (frontend state, persisted in `ui-egui.json`).
     zoom_factor: f32,
     toasts: egui_notify::Toasts,
     theme: visuals::Theme,
@@ -221,17 +215,14 @@ impl App {
         ipc: Receiver<uk_app::host::oneclick::IpcMessage>,
         mode: Option<uk_app::model::Platform>,
     ) -> Self {
-        // Scaling follows the desktop environment in all DEs (no Wayland
-        // special case); the zoom factor is applied on top, below.
         uk_ui::icons::load_icons(&cc.egui_ctx);
         uk_ui::load_fonts(&cc.egui_ctx);
         let core = Arc::new(Manager::init_with_mode(mode).unwrap());
         let session = Session::open(core.clone()).expect("Failed to open session");
         let events = session.subscribe();
         let snap = session.snapshot();
-        // Per-frontend UI state (`ui-egui.json`). One-time migration: a legacy
-        // shared `ui.json` (and the v1 `lang` inside `settings.yml`) seeds the
-        // language when there is no egui state yet.
+        // Missing or malformed state falls back to the legacy shared `ui.json` and then to the
+        // version 1 `lang` in `settings.yml`.
         let state_file = Settings::frontend_state_file("egui");
         let ui_state: UiState = fs::read_to_string(&state_file)
             .context("")
@@ -250,7 +241,7 @@ impl App {
         ui_state.theme.set_theme(&cc.egui_ctx);
         cc.egui_ctx.set_zoom_factor(ui_state.zoom_factor);
         let (send, recv) = flume::unbounded();
-        // Bridge one-click IPC messages into the app message channel
+        // One-click messages arrive on a separate thread, so forward them into the app channel.
         {
             let send = send.clone();
             thread::spawn(move || {
@@ -269,8 +260,6 @@ impl App {
             });
         }
         let platform = core.settings().current_mode;
-        // A saved platform config that fails to decode is a startup error, not
-        // a panic (phase-4 review finding 3).
         let settings_draft = uk_app::settings::SettingsDraft::try_from_settings(&core.settings())
             .expect("Failed to decode saved platform settings");
         LOCALIZATION.write().update_language(&ui_state.lang);
@@ -279,7 +268,6 @@ impl App {
             let is_first_run = settings.last_version.is_none();
             let needs_config = settings.platform_config().is_none();
             drop(settings);
-            // Show intro if first run OR if platform not configured
             if is_first_run || needs_config {
                 (Some("Intro_Message".localize().to_string()), false)
             } else {
@@ -324,8 +312,7 @@ impl App {
         };
         app.refresh_visible();
         if check_updates {
-            // Background job: the update check must not grey out the UI
-            // (or block other commands) while GitHub answers.
+            // Background job: GitHub latency must not block other commands.
             app.session.dispatch_background(Command::CheckForUpdates);
         }
         app
@@ -336,8 +323,7 @@ impl App {
         self.core.settings().current_mode
     }
 
-    /// Rebuilds the visible row list (sorted + filtered ids) from the
-    /// snapshot. Display indices never leave the frontend.
+    /// Rebuilds `visible` from the snapshot. Display indices never leave the frontend.
     fn refresh_visible(&mut self) {
         let sorted = sort_entries(
             &self.snap.entries,
@@ -374,9 +360,8 @@ impl App {
                 .filter_map(|f| f.path.clone())
                 .collect::<Vec<_>>();
             if let [single] = paths.as_slice() {
-                // A single dropped file goes through the full inspection
-                // flow, so option groups and missing metadata get prompts
-                // (GUI_REF §9.3); batches prompt per mod that needs options.
+                // A single file uses the inspection flow, which prompts for option groups and
+                // missing metadata; a batch prompts per mod that needs options.
                 self.session.dispatch(Command::Open {
                     path: single.clone(),
                     meta: None,
@@ -403,9 +388,6 @@ impl eframe::App for App {
         self.profiles_state.borrow_mut().render(self, ctx);
         self.render_changelog(ctx);
         self.meta_input.ui(ctx);
-        // let layer_id = LayerId::background();
-        // let max_rect = ctx.available_rect();
-        //let clip_rect = ctx.available_rect();
         let id = Id::new("egui_dock::DockArea");
         let mut ui_builder = egui::UiBuilder::new();
         ui_builder.layer_id = Some(LayerId::background());

@@ -22,16 +22,11 @@ impl Manager {
         Self::init_with_mode(None)
     }
 
-    /// Initializes a manager with an optional in-memory platform override.
-    ///
-    /// The override is applied before the mod and deployment managers are
-    /// constructed, and is never written back to `settings.yml` by this call.
+    /// Applies `mode` before constructing the mod and deployment managers without saving it.
     pub fn init_with_mode(mode: Option<Platform>) -> Result<Self> {
         Self::init_with_mode_from(Settings::load(), mode)
     }
 
-    /// Initializes a manager on an explicit settings instance with an optional
-    /// in-memory platform override.
     pub fn init_with_mode_from(
         settings: Arc<RwLock<Settings>>,
         mode: Option<Platform>,
@@ -42,9 +37,7 @@ impl Manager {
         Self::init_with(settings)
     }
 
-    /// Initializes a manager on top of an explicitly provided settings
-    /// instance, e.g. one loaded from a custom path with
-    /// [`Settings::load_from`] (used by tests to get a temp config dir).
+    /// Shares `settings` with the mod and deployment managers.
     pub fn init_with(settings: Arc<RwLock<Settings>>) -> Result<Self> {
         let mod_manager = Arc::new(RwLock::new(
             mods::Manager::init(&settings).context("Failed to initialize mod manager")?,
@@ -86,22 +79,17 @@ impl Manager {
         self.settings.write()
     }
 
-    /// Runs `f` with read access to the mod manager. The guard never escapes
-    /// this call, so lock ordering and hold times stay under `Manager`'s
-    /// control (phase 5 seal).
+    /// The read-lock guard is dropped before this method returns.
     #[inline(always)]
     pub fn with_mod_manager<R>(&self, f: impl FnOnce(&mods::Manager) -> R) -> R {
         f(&self.mod_manager.read())
     }
 
-    /// Runs `f` with write access to the mod manager. See [`Self::with_mod_manager`].
     #[inline(always)]
     pub fn with_mod_manager_mut<R>(&self, f: impl FnOnce(&mut mods::Manager) -> R) -> R {
         f(&mut self.mod_manager.write())
     }
 
-    /// Runs `f` with read access to the deployment manager. See
-    /// [`Self::with_mod_manager`].
     #[inline(always)]
     pub fn with_deploy_manager<R>(&self, f: impl FnOnce(&deploy::Manager) -> R) -> R {
         f(&self.deploy_manager.read())

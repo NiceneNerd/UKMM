@@ -3,7 +3,6 @@
 
 use uk_content::{ContextData, UKError};
 
-/// Errors with a stable, matchable identity.
 #[derive(Debug, Clone, thiserror::Error, serde::Serialize, serde::Deserialize)]
 pub enum AppError {
     /// The mod targets a different platform than the current mode.
@@ -55,7 +54,6 @@ impl AppError {
         }
     }
 
-    /// The structured content data attached to this error, when present.
     pub fn context_data(&self) -> Option<&ContextData> {
         match self {
             Self::WithContext { context, .. } => Some(context.as_ref()),

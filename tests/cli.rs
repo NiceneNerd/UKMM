@@ -24,8 +24,7 @@ struct Fixture {
     config: PathBuf,
 }
 
-/// A temp config dir with a settings.yml pointing at a synthetic unpacked
-/// dump, plus two generated mod zips.
+/// A temp config directory pointing at a synthetic dump, plus two generated mod zips.
 fn fixture() -> (Fixture, PathBuf, PathBuf) {
     let dir = tempfile::tempdir().unwrap();
     let config = dir.path().join("config");
@@ -64,7 +63,7 @@ fn ukmm(fix: &Fixture, args: &[&str]) -> Output {
         .expect("failed to run ukmm")
 }
 
-/// Every stdout line must be valid JSON with an `event` or `snapshot` key.
+/// Every stdout line is JSON carrying an `event` or `snapshot` key.
 fn assert_jsonl(out: &Output, ctx: &str) {
     let stdout = String::from_utf8_lossy(&out.stdout);
     assert!(
@@ -117,8 +116,8 @@ fn json_install_enable_uninstall_profile_cycle() {
     let profile_text = std::fs::read_to_string(&profile_file).expect("profile.yml missing");
     assert!(profile_text.contains("CLI Test Mod B"), "{profile_text}");
     assert!(!profile_text.contains("CLI Test Mod A"), "{profile_text}");
-    // ...and the current profile was left untouched (install-into-profile
-    // switches there instead of copying)
+    // ...and the new profile holds only mod b, because install-into-profile switches instead of
+    // copying the current load order.
     let default_file = fix.config.join("data/wiiu/profiles/Default/profile.yml");
     let default_text = std::fs::read_to_string(&default_file).expect("profile.yml missing");
     assert!(default_text.contains("CLI Test Mod A"), "{default_text}");
@@ -133,8 +132,7 @@ fn json_install_enable_uninstall_profile_cycle() {
     );
     assert_jsonl(&out, "uninstall 1");
 
-    // bad index fails with exit 1 (argument validation happens before any
-    // command is dispatched, so there is no event stream)
+    // Bad index: argument validation runs before dispatch, so there is no event stream.
     let out = ukmm(&fix, &["--json", "uninstall", "99"]);
     assert!(!out.status.success());
     assert!(
@@ -187,9 +185,8 @@ fn list_enable_disable_move_profiles() {
         "no entries in snapshot"
     );
 
-    // disable/enable round-trip; each stages + merges in one invocation.
-    // With --json, `disable 1` runs two jobs (SetEnabled, then Apply), both
-    // Ok — without the auto-apply there would be only one JobDone.
+    // Each command stages and merges in one invocation. `disable 1` with `--json` therefore runs
+    // two jobs (SetEnabled, then Apply) and emits two JobDone events.
     let out = ukmm(&fix, &["--json", "disable", "1"]);
     assert!(
         out.status.success(),
@@ -312,7 +309,7 @@ fn parse_meta_and_open_report_inspection() {
 fn json_package_emits_packaged_event() {
     let (fix, _a, _b) = fixture();
     let src = fix.config.parent().unwrap().join("src");
-    // an empty content/ folder packages fine (non-mergeable files are rejected)
+    // An empty `content/` directory packages fine; non-mergeable files are rejected.
     std::fs::create_dir_all(src.join("content")).unwrap();
     let meta = fix.config.parent().unwrap().join("meta.yml");
     let out_zip = fix.config.parent().unwrap().join("out.zip");
@@ -342,7 +339,7 @@ fn json_package_emits_packaged_event() {
 
 #[test]
 fn json_unknown_dump_error_is_json_and_nonzero() {
-    // A config with no dump configured: remerge must fail, exit 1, JSONL.
+    // Rebuild with no dump configured: exit 1 with JSONL output.
     let dir = tempfile::tempdir().unwrap();
     let config = dir.path().join("config");
     std::fs::create_dir_all(&config).unwrap();
@@ -361,8 +358,8 @@ fn json_unknown_dump_error_is_json_and_nonzero() {
 fn malformed_cli_invocation_exits_2_not_silent_gui() {
     let (fix, a, _b) = fixture();
     let a = a.to_str().unwrap().to_string();
-    // A subcommand with a bad flag must exit 2 with the parse error, not fall
-    // through to the GUI (which would exit 0 on a headless machine).
+    // A subcommand with a bad flag exits 2 with the parse error. Falling through to the GUI
+    // would exit 0 on a headless machine.
     let out = ukmm(&fix, &["install", &a, "--profile", "Second"]);
     assert_eq!(
         out.status.code(),
@@ -375,7 +372,7 @@ fn malformed_cli_invocation_exits_2_not_silent_gui() {
         "{}",
         String::from_utf8_lossy(&out.stderr)
     );
-    // An unknown subcommand likewise.
+    // An unknown subcommand exits the same way.
     let out = ukmm(&fix, &["boguscmd"]);
     assert_eq!(out.status.code(), Some(2));
 }
@@ -456,7 +453,7 @@ fn options_discovery_and_pick_validation() {
         String::from_utf8_lossy(&out.stderr)
     );
 
-    // Discovery: no picks -> lists the group and its paths, changes nothing.
+    // No picks: list the group and its paths without changing the selection.
     let out = ukmm(&fix, &["options", "1"]);
     assert!(
         out.status.success(),
@@ -470,14 +467,14 @@ fn options_discovery_and_pick_validation() {
         "{stdout}"
     );
 
-    // Unknown pick -> error that lists the valid paths.
+    // An unknown pick fails with the valid paths in the error.
     let out = ukmm(&fix, &["options", "1", "bogus"]);
     assert!(!out.status.success(), "bogus pick should fail");
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(stderr.contains("Unknown option path"), "{stderr}");
     assert!(stderr.contains("opt-a"), "{stderr}");
 
-    // Valid pick -> applied and merged; discovery marks it selected.
+    // A valid pick applies and merges, and discovery marks it selected.
     let out = ukmm(&fix, &["options", "1", "opt-b"]);
     assert!(
         out.status.success(),

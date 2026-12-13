@@ -451,11 +451,10 @@ impl Manager {
     }
 }
 
-/// Reconciles one symlink deployment destination with its merged source.
+/// Creates or replaces one deployment symlink.
 ///
-/// `Path::exists` follows symlinks, so a dangling deployment link looks
-/// absent even though its pathname is occupied. Include symlink metadata when
-/// deciding whether to create a link, or creation fails with `EEXIST`.
+/// `Path::exists` follows links and returns false for dangling links. Check symlink metadata
+/// before creating a link so an occupied destination does not fail with `EEXIST`.
 fn deploy_symlink(src: &Path, dest: &Path, type_: &str) -> Result<()> {
     log::info!("Generating {} links", type_);
     let parent = dest.parent().context("Dest has no parent?")?;
