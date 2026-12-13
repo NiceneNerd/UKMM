@@ -595,6 +595,60 @@ fn options_prompt_gates_required_groups() {
     assert_eq!(snapshot(&session).entries.len(), 1);
 }
 
+/// A mod that needs option picks must not fail the batch: its prompt is
+/// emitted, and resolving it installs the mod afterwards.
+#[test]
+fn install_batch_prompts_for_options_instead_of_failing() {
+    let (dir, session) = temp_session();
+    let rx = session.subscribe();
+    let plain = Fixture::new("Plain Mod")
+        .with_file("content/a.txt")
+        .write(dir.path(), "plain.zip");
+    let choice = Fixture::new("Choice Mod")
+        .with_required_option("mode", "fast")
+        .with_required_option("speed", "faster")
+        .write(dir.path(), "choice.zip");
+
+    let (events, result) = run(&session, &rx, Command::InstallBatch {
+        paths:   vec![plain, choice],
+        replace: None,
+    });
+    result.expect("a mod needing options must not fail the batch");
+    assert_eq!(
+        events
+            .iter()
+            .filter(|event| matches!(event, Event::Installed { .. }))
+            .count(),
+        1,
+        "the plain mod installs immediately"
+    );
+
+    let prompts = inspections(&events)
+        .into_iter()
+        .filter_map(|inspection| {
+            match inspection {
+                Inspection::NeedsOptions(prompt) => Some(prompt.clone()),
+                _ => None,
+            }
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(prompts.len(), 1, "the option mod asks for one prompt");
+    let prompt = &prompts[0];
+    let picks = prompt
+        .groups()
+        .iter()
+        .map(|group| group.options()[0].clone())
+        .collect::<Vec<_>>();
+    let candidate = prompt
+        .clone()
+        .resolve(picks)
+        .expect("the required groups are satisfied");
+    let (_, result) = run(&session, &rx, Command::Install(candidate));
+    result.expect("the deferred install succeeds");
+    assert_eq!(snapshot(&session).entries.len(), 2);
+    assert!(snapshot(&session).busy.is_none());
+}
+
 #[test]
 fn changing_options_deletes_the_previous_options_files() {
     let dir = tempfile::tempdir().expect("create temporary directory for the option mod test");

@@ -28,7 +28,7 @@ impl TryFrom<&ParameterObject> for HoldEvent {
                         "HoldEvent missing TypeIndex",
                         Box::from(None),
                     ))?
-                    .as_i32()
+                    .as_int::<i32>()
                     .context("HoldEvent has invalid TypeIndex")?,
             ),
             start_frame: Some(

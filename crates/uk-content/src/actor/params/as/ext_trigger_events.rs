@@ -27,7 +27,7 @@ impl TryFrom<&ParameterObject> for TriggerEvent {
                         "TriggerEvent missing TypeIndex",
                         Box::from(None),
                     ))?
-                    .as_i32()
+                    .as_int::<i32>()
                     .context("TriggerEvent has invalid TypeIndex")?,
             ),
             frame: Some(

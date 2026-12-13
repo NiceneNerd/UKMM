@@ -16,19 +16,20 @@ impl TryFrom<&ParameterList> for Resource {
 
     fn try_from(value: &ParameterList) -> Result<Self> {
         Ok(Self {
-            // These are fine because AnimSeq already verified these exist
-            // in order to call this or one of the TryFrom parents
-            type_index: Some(unsafe {
+            // TypeIndex is validated by `Element::try_from`, but read it
+            // defensively here: a malformed element must not be undefined
+            // behavior.
+            type_index: Some(
                 value
                     .objects
                     .get("Parameters")
-                    .unwrap_unchecked()
+                    .context("Element missing Parameters")?
                     .get("TypeIndex")
-                    .unwrap_unchecked()
-                    .as_i32()
-                    .unwrap_unchecked()
-                    .into()
-            }),
+                    .context("Element missing TypeIndex")?
+                    .as_int::<i32>()
+                    .context("Element TypeIndex must be an integer (e.g. TypeIndex: 67)")?
+                    .into(),
+            ),
             extensions: value
                 .lists
                 .get("Extend")

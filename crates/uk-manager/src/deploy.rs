@@ -196,37 +196,7 @@ impl Manager {
                     ("aoc", Platform::WiiU) => (src.parent().unwrap(), dest.parent().unwrap()),
                     _ => (src.as_ref(), dest.as_ref()),
                 };
-                log::info!("Generating {} links", type_);
-                let parent = actual_dest.parent().context("Dest has no parent?")?;
-                if actual_src.exists() && !parent.exists() {
-                    fs::create_dir_all(parent)
-                        .context("Failed to create parents for dest folder")?;
-                }
-                if actual_dest.exists() && !util::is_symlink(actual_dest) {
-                    log::warn!("Removing old stuff from {} deploy folder", type_);
-                    util::remove_dir_all(actual_dest)
-                        .context("Failed to remove old deployment folder")?;
-                }
-                if actual_src.exists() && !actual_dest.exists() {
-                    log::info!("Creating new symlink for {} folder", type_);
-                    util::create_symlink(actual_dest, actual_src)
-                        .context("Failed to deploy symlink")?;
-                } else if !actual_src.exists() && actual_dest.exists() {
-                    log::info!("No {} files, removing link", type_);
-                    util::remove_symlink(actual_dest)
-                        .context("Failed to remove symlink to non-existent folder")?;
-                } else if actual_src.exists()
-                    && actual_dest.exists()
-                    && !util::is_symlink_to(actual_dest, actual_src)
-                {
-                    log::info!("Refreshing {} link to correct profile", type_);
-                    util::remove_symlink(actual_dest)
-                        .context("Failed to remove symlink to incorrect profile")?;
-                    util::create_symlink(actual_dest, actual_src)
-                        .context("Failed to create symlink to correct profile")?;
-                } else {
-                    log::info!("Symlink exists, no deployment needed")
-                }
+                deploy_symlink(actual_src, actual_dest, type_)?;
             }
         } else {
             if util::is_symlink(&dest_content) {
@@ -478,5 +448,99 @@ impl Manager {
         self.save()?;
         log::info!("All changed applied successfully");
         Ok(())
+    }
+}
+
+/// Reconciles one symlink deployment destination with its merged source.
+///
+/// `Path::exists` follows symlinks, so a dangling deployment link looks
+/// absent even though its pathname is occupied. Include symlink metadata when
+/// deciding whether to create a link, or creation fails with `EEXIST`.
+fn deploy_symlink(src: &Path, dest: &Path, type_: &str) -> Result<()> {
+    log::info!("Generating {} links", type_);
+    let parent = dest.parent().context("Dest has no parent?")?;
+    let src_exists = src.exists();
+    if src_exists && !parent.exists() {
+        fs::create_dir_all(parent).context("Failed to create parents for dest folder")?;
+    }
+    if dest.exists() && !util::is_symlink(dest) {
+        log::warn!("Removing old stuff from {} deploy folder", type_);
+        util::remove_dir_all(dest).context("Failed to remove old deployment folder")?;
+    }
+    let dest_exists = dest.exists() || util::is_symlink(dest);
+    if src_exists && !dest_exists {
+        log::info!("Creating new symlink for {} folder", type_);
+        util::create_symlink(dest, src).context("Failed to deploy symlink")?;
+    } else if !src_exists && dest_exists {
+        log::info!("No {} files, removing link", type_);
+        util::remove_symlink(dest).context("Failed to remove symlink to non-existent folder")?;
+    } else if src_exists && dest_exists && !util::is_symlink_to(dest, src) {
+        log::info!("Refreshing {} link to correct profile", type_);
+        util::remove_symlink(dest).context("Failed to remove symlink to incorrect profile")?;
+        util::create_symlink(dest, src).context("Failed to create symlink to correct profile")?;
+    } else {
+        log::info!("Symlink exists, no deployment needed");
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn dangling_symlink_is_replaced_with_the_current_source() {
+        let temp = tempfile::tempdir().unwrap();
+        let source = temp.path().join("merged");
+        let old_source = temp.path().join("old-profile").join("merged");
+        let deployment = temp.path().join("deployment");
+        fs::create_dir_all(&source).unwrap();
+        fs::create_dir_all(&deployment).unwrap();
+        let dest = deployment.join("aoc");
+        util::create_symlink(&dest, &old_source).unwrap();
+        assert!(!dest.exists());
+        assert!(util::is_symlink(&dest));
+
+        deploy_symlink(&source, &dest, "aoc").unwrap();
+
+        assert!(dest.exists());
+        assert!(util::is_symlink_to(&dest, &source));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn dangling_symlink_is_removed_when_the_source_is_gone() {
+        let temp = tempfile::tempdir().unwrap();
+        let source = temp.path().join("merged");
+        let old_source = temp.path().join("old-profile").join("merged");
+        let deployment = temp.path().join("deployment");
+        fs::create_dir_all(&deployment).unwrap();
+        let dest = deployment.join("aoc");
+        util::create_symlink(&dest, &old_source).unwrap();
+        assert!(util::is_symlink(&dest));
+
+        deploy_symlink(&source, &dest, "aoc").unwrap();
+
+        assert!(!dest.exists());
+        assert!(!util::is_symlink(&dest));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn correct_symlink_is_left_alone() {
+        let temp = tempfile::tempdir().unwrap();
+        let source = temp.path().join("merged");
+        let deployment = temp.path().join("deployment");
+        fs::create_dir_all(source.join("aoc")).unwrap();
+        fs::create_dir_all(&deployment).unwrap();
+        let dest = deployment.join("aoc");
+        util::create_symlink(&dest, &source).unwrap();
+
+        deploy_symlink(&source, &dest, "aoc").unwrap();
+
+        assert!(util::is_symlink_to(&dest, &source));
+        assert!(dest.join("aoc").exists());
     }
 }

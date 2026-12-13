@@ -300,6 +300,74 @@ fn write_test_mod(path: &std::path::Path, meta: &Meta, manifest: &Manifest) {
     zip.finish().expect("finish mod archive");
 }
 
+/// Writes a UKMM mod with one required exclusive option group, including the
+/// option's manifest so the mod can be installed once a pick is made.
+fn write_required_option_mod(path: &std::path::Path, name: &str) {
+    let opt = ModOption {
+        name: "Fast".into(),
+        description: "Faster loading".into(),
+        path: PathBuf::from("mode/fast"),
+        requires: Vec::new(),
+    };
+    let mut meta = Meta::blank(ModPlatform::Universal);
+    meta.name = name.into();
+    meta.options
+        .push(OptionGroup::Exclusive(ExclusiveOptionGroup {
+            name: "Mode".into(),
+            description: Default::default(),
+            required: true,
+            default: None,
+            options: vec![opt.clone()],
+        }));
+    let manifest = Manifest::default();
+    let mut zip = zip::ZipWriter::new(std::fs::File::create(path).expect("create mod archive"));
+    let options = zip::write::SimpleFileOptions::default();
+    for (entry, body) in [
+        (
+            "meta.yml".to_owned(),
+            uk_util::yaml::to_string(&meta).expect("serialize metadata"),
+        ),
+        (
+            "manifest.yml".to_owned(),
+            uk_util::yaml::to_string(&manifest).expect("serialize manifest"),
+        ),
+        (
+            opt.manifest_path().to_string_lossy().into_owned(),
+            uk_util::yaml::to_string(&Manifest::default()).expect("serialize option manifest"),
+        ),
+    ] {
+        zip.start_file(entry, options).expect("start archive entry");
+        zip.write_all(body.as_bytes()).expect("write archive entry");
+    }
+    zip.finish().expect("finish mod archive");
+}
+
+/// Pumps the app until `ready` holds, so worker-thread events land.
+fn pump_until(
+    cx: &mut TestAppContext,
+    window: WindowHandle<Root>,
+    mut ready: impl FnMut(&mut Window, &mut App) -> bool,
+) -> bool {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    loop {
+        let done = cx
+            .update_window(window.into(), |_, window, cx| {
+                window.render_frame(cx);
+                ready(window, cx)
+            })
+            .unwrap_or(false);
+        if done {
+            return true;
+        }
+        if std::time::Instant::now() >= deadline {
+            return false;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        cx.run_until_parked();
+    }
+}
+
+/// Creates the smallest unpacked dump accepted by the resource reader.
 fn fake_dump(root: &std::path::Path) -> PathBuf {
     let content = root.join("content");
     let map = content.join("Map/MainField/A-1");
@@ -2195,6 +2263,141 @@ fn a_rejected_metadata_submission_stays_open_and_retryable(cx: &mut TestAppConte
     );
 }
 
+/// A batch install must not fail when a mod needs options: it asks, then
+/// installs the mod with the chosen picks.
+#[gpui_kit::test]
+fn a_batch_install_prompts_for_options_instead_of_failing(cx: &mut TestAppContext) {
+    cx.update(gpui_kit::init);
+    // The session worker is a real thread; allow its events to wake the
+    // frontend's event loop from outside the deterministic scheduler.
+    cx.background_executor.allow_parking();
+    let (dir, session) = temp_session();
+    let mod_path = dir.path().join("choice.zip");
+    write_required_option_mod(&mod_path, "Choice Mod");
+    let (_tx, ipc) = unbounded();
+    let state_path = dir.path().join("ui-gpui.json");
+    let (window, app) = open_window(cx, Some(size(px(800.), px(600.))), move |window, cx| {
+        let bridge = Bridge::from_session(session, ipc);
+        shell::open(bridge, state_path, window, cx)
+    });
+
+    cx.update_window(window.into(), |_, window, cx| {
+        window.render_frame(cx);
+        dismiss_startup_intro(window, cx);
+    })
+    .expect("dismiss the startup introduction");
+
+    // A bulk install normally starts from a drop target or the native picker.
+    cx.update(|cx| {
+        app.read(cx).session().dispatch(Command::InstallBatch {
+            paths:   vec![mod_path.clone()],
+            replace: None,
+        });
+    });
+
+    assert!(
+        pump_until(cx, window, |window, _| {
+            window.try_find("options-dialog-content").is_some()
+        }),
+        "the batch install did not ask for the mod's options"
+    );
+
+    cx.update_window(window.into(), |_, window, cx| {
+        assert!(
+            window.try_find("error-ok").is_none(),
+            "a mod needing options was reported as an error"
+        );
+        window.click(("options-option", 0usize), cx);
+        window.render_frame(cx);
+        window.click("options-ok", cx);
+    })
+    .expect("choose an option");
+
+    assert!(
+        pump_until(cx, window, |_, cx| {
+            app.read(cx)
+                .session_view()
+                .read(cx)
+                .snapshot()
+                .entries
+                .len()
+                == 1
+        }),
+        "the chosen mod was not installed"
+    );
+
+    let entries = cx.read(|cx| {
+        app.read(cx)
+            .session_view()
+            .read(cx)
+            .snapshot()
+            .entries
+            .len()
+    });
+    assert_eq!(entries, 1, "the chosen mod should be installed");
+}
+
+/// A mod whose option prompt is cancelled is skipped, not installed.
+#[gpui_kit::test]
+fn cancelling_a_batch_options_prompt_skips_the_mod(cx: &mut TestAppContext) {
+    cx.update(gpui_kit::init);
+    // The session worker is a real thread; allow its events to wake the
+    // frontend's event loop from outside the deterministic scheduler.
+    cx.background_executor.allow_parking();
+    let (dir, session) = temp_session();
+    let mod_path = dir.path().join("choice.zip");
+    write_required_option_mod(&mod_path, "Choice Mod");
+    let (_tx, ipc) = unbounded();
+    let state_path = dir.path().join("ui-gpui.json");
+    let (window, app) = open_window(cx, Some(size(px(800.), px(600.))), move |window, cx| {
+        let bridge = Bridge::from_session(session, ipc);
+        shell::open(bridge, state_path, window, cx)
+    });
+
+    cx.update_window(window.into(), |_, window, cx| {
+        window.render_frame(cx);
+        dismiss_startup_intro(window, cx);
+    })
+    .expect("dismiss the startup introduction");
+
+    cx.update(|cx| {
+        app.read(cx).session().dispatch(Command::InstallBatch {
+            paths:   vec![mod_path.clone()],
+            replace: None,
+        });
+    });
+
+    assert!(
+        pump_until(cx, window, |window, _| {
+            window.try_find("options-dialog-content").is_some()
+        }),
+        "the batch install did not ask for the mod's options"
+    );
+
+    cx.update_window(window.into(), |_, window, cx| {
+        window.click("options-cancel", cx);
+    })
+    .expect("cancel the option prompt");
+
+    assert!(
+        pump_until(cx, window, |window, cx| {
+            !app.read(cx).busy(cx) && window.try_find("options-dialog-content").is_none()
+        }),
+        "the cancelled prompt did not close"
+    );
+
+    let entries = cx.read(|cx| {
+        app.read(cx)
+            .session_view()
+            .read(cx)
+            .snapshot()
+            .entries
+            .len()
+    });
+    assert_eq!(entries, 0, "a cancelled prompt must not install the mod");
+}
+
+/// The option picker blocks required groups and dispatches accepted picks.
 #[gpui_kit::test]
 fn the_option_picker_gates_required_groups_and_dispatches(cx: &mut TestAppContext) {
     cx.update(gpui_kit::init);
@@ -3353,6 +3556,72 @@ fn ipc_errors_open_the_error_dialog(cx: &mut TestAppContext) {
     .expect("show the IPC error dialog");
 }
 
+/// A multiline failure is logged once, summarized in the status bar, and kept
+/// inside the fixed-height bar instead of painting over the log panel.
+#[gpui_kit::test]
+fn multiline_errors_stay_in_the_status_bar_and_log_once(cx: &mut TestAppContext) {
+    let _guard = lock_log_tests();
+    cx.update(gpui_kit::init);
+    let log_dir = tempfile::tempdir().expect("log temp dir");
+    logging::init_at(log_dir.path().join("log.txt"));
+    logging::LOG_BUFFER.clear();
+
+    let (dir, session) = temp_session();
+    let (tx, ipc) = unbounded();
+    let state_path = dir.path().join("ui-gpui.json");
+    let (window, app) = open_window(cx, Some(size(px(800.), px(600.))), move |window, cx| {
+        let bridge = Bridge::from_session(session, ipc);
+        shell::open(bridge, state_path, window, cx)
+    });
+
+    cx.update_window(window.into(), |_, window, cx| {
+        window.render_frame(cx);
+        dismiss_startup_intro(window, cx);
+    })
+    .expect("dismiss the startup introduction");
+
+    let detail = "0. Failed to deploy symlink at `deploy.rs:211:26`\n1. Failed to symlink \
+                  merged/aoc to output/aoc\n2. File exists (os error 17)\n\nCaused by:\n3. stale \
+                  deployment link";
+    tx.send(IpcMessage::Error(detail.into()))
+        .expect("send the multiline IPC error");
+    cx.run_until_parked();
+
+    cx.update_window(window.into(), |_, window, cx| {
+        window.render_frame(cx);
+        assert_eq!(
+            app.read(cx).status(),
+            "Failed to deploy symlink at `deploy.rs:211:26`"
+        );
+        window.click("error-ok", cx);
+        window.render_frame(cx);
+
+        let bar = window.find("status-bar").bounds();
+        let message = window.find("status-message").bounds();
+        let right = window.find("status-right").bounds();
+        assert!(
+            message.origin.y >= bar.origin.y
+                && message.origin.y + message.size.height <= bar.origin.y + bar.size.height,
+            "the status message escapes the bar: {message:?} vs {bar:?}"
+        );
+        assert!(
+            message.origin.x + message.size.width <= right.origin.x,
+            "the status message overlaps the right side: {message:?} vs {right:?}"
+        );
+    })
+    .expect("render the summarized status");
+
+    let errors = logging::LOG_BUFFER
+        .lines()
+        .into_iter()
+        .filter(|line| line.level == "ERROR" && line.target == "uk_gpui")
+        .collect::<Vec<_>>();
+    assert_eq!(errors.len(), 1, "the failure must be logged exactly once");
+    assert!(errors[0].message.contains("1. Failed to symlink"));
+    assert!(errors[0].message.contains("File exists (os error 17)"));
+}
+
+/// Distinct IPC failures are retained in FIFO order behind the error dialog.
 #[gpui_kit::test]
 fn distinct_ipc_errors_open_one_at_a_time_in_fifo_order(cx: &mut TestAppContext) {
     cx.update(gpui_kit::init);

@@ -69,6 +69,11 @@ impl OptionsPrompt {
         &self.mod_.meta.options
     }
 
+    /// The mod's display name, for prompts that refer to this install.
+    pub fn name(&self) -> &str {
+        &self.mod_.meta.name
+    }
+
     /// The pre-selected picks (defaults for a fresh install, current picks
     /// for an update).
     pub fn defaults(&self) -> &[ModOption] {

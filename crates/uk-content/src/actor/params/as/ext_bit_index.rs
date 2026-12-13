@@ -27,7 +27,7 @@ impl TryFrom<&ParameterList> for BitIndex {
                         "BitIndex0 missing TypeIndex",
                         Box::from(None),
                     ))?
-                    .as_i32()
+                    .as_int::<i32>()
                     .context("BitIndex0 has invalid TypeIndex")?,
             ),
         })

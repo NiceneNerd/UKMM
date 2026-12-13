@@ -306,7 +306,7 @@ impl App {
                 {
                     if let [single] = paths.as_slice() {
                         // One picked file gets the full inspection flow
-                        // (options/meta prompts); batches use defaults.
+                        // (options/meta prompts); batches prompt per mod.
                         self.session.dispatch(Command::Open {
                             path: single.clone(),
                             meta: None,

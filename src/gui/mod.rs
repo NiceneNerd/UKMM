@@ -376,7 +376,7 @@ impl App {
             if let [single] = paths.as_slice() {
                 // A single dropped file goes through the full inspection
                 // flow, so option groups and missing metadata get prompts
-                // (GUI_REF §9.3); batches auto-resolve defaults.
+                // (GUI_REF §9.3); batches prompt per mod that needs options.
                 self.session.dispatch(Command::Open {
                     path: single.clone(),
                     meta: None,

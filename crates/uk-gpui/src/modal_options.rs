@@ -333,6 +333,10 @@ pub fn show_install(
     window: &mut Window,
     cx: &mut App,
 ) {
+    let skipped = crate::localization::format_message(
+        localizer.read(cx).get("App_Options_Skipped"),
+        &[("mod_name", prompt.name().to_owned())],
+    );
     let dialog = cx.new(|_cx| OptionsDialog::new_install(prompt, view, session, localizer.clone()));
     let dialog_entity = dialog.clone();
 
@@ -350,6 +354,18 @@ pub fn show_install(
             .on_ok({
                 let dialog = dialog_entity.clone();
                 move |_, _window, cx| submit_dialog(&dialog, cx)
+            })
+            // A skipped prompt leaves the mod uninstalled, which matters most
+            // during a batch where the user expects every mod to be added.
+            .on_cancel({
+                let skipped = skipped.clone();
+                let dialog = dialog_entity.clone();
+                move |_, window, cx| {
+                    if !dialog.read(cx).submitted {
+                        window.push_notification(skipped.clone(), cx);
+                    }
+                    true
+                }
             })
             .child(dialog_entity.clone())
     });

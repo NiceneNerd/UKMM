@@ -72,3 +72,51 @@ impl BnpConverter {
         Ok(())
     }
 }
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn legacy_raw_text_controls_deserialize() {
+        // BCML BNP text logs use Serde's externally tagged representation for
+        // raw controls. Keep accepting it across msyt upgrades.
+        let json = r##"{
+            "USen": {
+                "StaticMsg/SpecialStatus.msyt": {
+                    "AddLifePlus_Name": {
+                        "contents": [
+                            { "text": "Durability Up +" },
+                            {
+                                "control": {
+                                    "kind": "raw",
+                                    "two": {
+                                        "one_field": [13, { "field_1": 0 }]
+                                    }
+                                }
+                            }
+                        ]
+                    }
+                }
+            }
+        }"##;
+
+        let diff: TextsLog = serde_json::from_str(json).unwrap();
+        let entry = diff
+            .get(&Language::USen)
+            .unwrap()
+            .get("StaticMsg/SpecialStatus.msyt")
+            .unwrap()
+            .get("AddLifePlus_Name")
+            .unwrap();
+        assert_eq!(entry.contents.len(), 2);
+
+        let value = serde_json::to_value(diff).unwrap();
+        assert_eq!(
+            value["USen"]["StaticMsg/SpecialStatus.msyt"]["AddLifePlus_Name"]["contents"][1]
+                ["control"]["two"]["one_field"][1]["field_1"],
+            0
+        );
+    }
+}

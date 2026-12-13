@@ -527,7 +527,7 @@ impl ModPacker {
 
     fn process_sarc(&self, sarc: Sarc, path: &Path, is_new_sarc: bool, is_aoc: bool) -> Result<()> {
         for file in sarc.files() {
-            if file.data.is_empty() {
+            if file.data.is_empty() && file.name().is_none() {
                 continue;
             }
             let name = file
@@ -540,6 +540,13 @@ impl ModPacker {
                     }
                 })?;
             let canon = canonicalize(&name);
+            if file.data.is_empty() {
+                // The pack's SarcMap still lists empty members, so the merged
+                // output needs an empty copy of their data. Dropping them here
+                // leaves a member that neither the dump nor any mod can supply.
+                self.write_resource(&canon, &ResourceData::Binary(Vec::new()))?;
+                continue;
+            }
             let file_data = decompress_if(file.data);
 
             if !self.hash_table.is_file_modded(&canon, &*file_data, true) && !is_new_sarc {
@@ -765,5 +772,42 @@ mod tests {
         let merged = Byml::from_binary(decompress_if(&data)).unwrap();
         let expected = Byml::from_binary(decompress_if(MOD_ACTOR_INFO)).unwrap();
         assert_eq!(merged, expected);
+    }
+
+    /// Empty SARC members must be packed: the pack's SarcMap still lists them,
+    /// so dropping their data leaves a member no dump or mod can supply.
+    #[test]
+    fn empty_sarc_members_are_packed() {
+        use roead::sarc::SarcWriter;
+
+        use crate::unpack::ModReader;
+
+        let dir = tempfile::tempdir().unwrap();
+        let source = dir.path().join("source");
+        let pack_dir = source.join("content/Actor/Pack");
+        fs::create_dir_all(&pack_dir).unwrap();
+        let sarc = SarcWriter::new(Endian::Big.into())
+            .with_file("Actor/ActorLink/Test.bxml", Vec::<u8>::new())
+            .with_file("Actor/Test.txt", b"content".to_vec())
+            .to_binary();
+        fs::write(pack_dir.join("Test.sbactorpack"), sarc).unwrap();
+
+        let packed = ModPacker::new(
+            &source,
+            dir.path(),
+            Some(Meta::blank(ModPlatform::Specific(Endian::Big))),
+            vec![],
+        )
+        .unwrap()
+        .pack()
+        .unwrap();
+
+        let reader = ModReader::open(&packed, vec![]).unwrap();
+        assert!(
+            reader
+                .get_versions(Path::new("Actor/ActorLink/Test.bxml"))
+                .is_ok(),
+            "the empty member must have data in the packed mod"
+        );
     }
 }

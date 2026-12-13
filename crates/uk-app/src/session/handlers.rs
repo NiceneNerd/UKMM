@@ -340,6 +340,11 @@ impl State {
 
     /// Installs a list of paths, one after the other. Per-file progress is
     /// reported; all failures are collected and reported together.
+    ///
+    /// A mod that needs option picks does not fail the batch: its
+    /// [`OptionsPrompt`] is emitted as an inspection and the frontend answers
+    /// with [`Command::Install`] once the user has chosen. Only real failures
+    /// (unreadable archive, wrong platform, conversion error) are aggregated.
     fn install_batch(&mut self, paths: Vec<PathBuf>, replace: Option<ModId>) -> Result<()> {
         let total = paths.len();
         self.installing = total;
@@ -369,21 +374,22 @@ impl State {
         }
     }
 
-    /// Opens and installs one path, without asking the user anything.
+    /// Opens and installs one path, deferring mods that need user input.
     fn install_path(&mut self, path: &Path, replace: Option<ModId>) -> Result<()> {
         match open_mod(&self.core, path, None)? {
             Opened::Mod(mod_) => {
                 match self.classify(*mod_, replace) {
                     Classified::Ready(candidate) => self.install(candidate),
                     Classified::NeedsOptions(prompt) => {
-                        let defaults = prompt.defaults().to_vec();
-                        let candidate = prompt.resolve(defaults).with_context(|| {
-                            format!(
-                                "{} has required options — install it on its own to choose them",
-                                path.display()
-                            )
-                        })?;
-                        self.install(candidate)
+                        // The frontend resolves the prompt and dispatches an
+                        // `Install` command; the session queue runs it as soon
+                        // as this batch job finishes.
+                        log::info!(
+                            "{} needs options — asking the frontend before installing",
+                            path.display()
+                        );
+                        self.emit(Event::Inspection(Inspection::NeedsOptions(prompt)));
+                        Ok(())
                     }
                     Classified::WrongPlatform { mod_is, current } => {
                         bail!(

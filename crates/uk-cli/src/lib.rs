@@ -659,10 +659,22 @@ impl Runner {
             }
             UkmmCmd::InstallBatch(InstallBatch { paths, replace }) => {
                 let replace = replace.map(|i| self.entry_id(i)).transpose()?;
-                self.exec(Command::InstallBatch {
-                    paths: paths.clone(),
-                    replace,
-                })?;
+                // Install one path at a time through the normal inspection
+                // flow: option prompts resolve to their defaults, and a mod
+                // that cannot be installed fails on its own instead of
+                // aborting the rest of the batch.
+                let mut errors = vec![];
+                for path in paths {
+                    if let Err(e) = self.stage_mod(path, replace) {
+                        errors.push(format!("{}: {e:?}", path.display()));
+                    }
+                }
+                if !errors.is_empty() {
+                    anyhow_ext::bail!(
+                        "One or more mods could not be installed. Details below:\n{}",
+                        errors.join("\n")
+                    );
+                }
                 self.exec(Command::Apply)?;
                 self.say("Done!");
                 Ok(())
@@ -978,13 +990,7 @@ impl Runner {
     /// The install flow in the current profile: inspect, install, enable,
     /// merge.
     fn install_mod(&mut self, path: &Path) -> Result<()> {
-        self.say(&format!("Installing {}...", path.display()));
-        self.last_installed = None;
-        self.exec(Command::Open {
-            path: path.to_path_buf(),
-            meta: None,
-        })?;
-        let id = self.last_installed.context("The mod was not installed")?;
+        let id = self.stage_mod(path, None)?;
         self.exec(Command::SetEnabled {
             ids:     vec![id],
             enabled: true,
@@ -992,6 +998,30 @@ impl Runner {
         self.exec(Command::Apply)?;
         self.say("Done!");
         Ok(())
+    }
+
+    /// Opens (or updates) one path and returns the installed mod's id. Option
+    /// prompts resolve to their defaults; nothing is enabled or merged.
+    fn stage_mod(&mut self, path: &Path, replace: Option<ModId>) -> Result<ModId> {
+        self.say(&format!("Installing {}...", path.display()));
+        self.last_installed = None;
+        let command = match replace {
+            Some(id) => {
+                Command::UpdateFromPath {
+                    id,
+                    path: path.to_path_buf(),
+                    meta: None,
+                }
+            }
+            None => {
+                Command::Open {
+                    path: path.to_path_buf(),
+                    meta: None,
+                }
+            }
+        };
+        self.exec(command)?;
+        self.last_installed.context("The mod was not installed")
     }
 
     /// Merges staged changes in the same invocation. One CLI call is one

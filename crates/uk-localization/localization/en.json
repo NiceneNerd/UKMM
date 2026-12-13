@@ -8,6 +8,7 @@
     "App_MissingMaster": "Missing master mod: {master}. Installation will continue.",
     "App_MissingMasters": "Missing master mods: {masters}. Installation will continue.",
     "App_Options_Required": "This mod needs options before it can be installed.",
+    "App_Options_Skipped": "{mod_name} was not installed because no options were chosen.",
     "App_Wrong_Platform": "This mod targets {mod_platform}, not {current_platform}.",
     "Busy_Working": "Working",
     "Busy_Processing": "Processing…",

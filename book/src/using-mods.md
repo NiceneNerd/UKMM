@@ -20,6 +20,11 @@ So, you have everything set up. How does using mods actually work now?
    > `info.json` file, but if those are absent it will prompt for the basic
    > information.
 
+   If you add several mods at once, UKMM installs the ones that need no choices
+   right away and then asks for the options of each mod that requires them, one
+   mod at a time. Dismissing an options prompt skips that mod without blocking
+   the rest of the batch.
+
 2. Enable any mods you are ready to use. Mods start disabled until you check the
    box.
 

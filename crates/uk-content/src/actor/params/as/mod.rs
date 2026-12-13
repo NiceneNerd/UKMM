@@ -123,8 +123,8 @@ impl TryFrom<&ParameterList> for Element {
             .context("Element missing Parameters")?
             .get("TypeIndex")
             .context("Element missing TypeIndex")?
-            .as_i32()
-            .context("Element TypeIndex must be signed integer (e.g. TypeIndex: 67)")?;
+            .as_int::<i32>()
+            .context("Element TypeIndex must be an integer (e.g. TypeIndex: 67)")?;
         match type_index.into() {
             ResType::AbsTemperatureBlender
             | ResType::BoneBlender
@@ -413,5 +413,39 @@ impl Mergeable for Extension {
             }
             _ => panic!("Attempted to merge invalid Extensions!"),
         }
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use roead::{aamp::Parameter, objs, params};
+
+    use super::*;
+
+    /// Some mod tools write `TypeIndex` as `U32` even though the game data
+    /// uses signed `Int`. Both encodings must parse, and re-serializing must
+    /// normalize back to a signed `Int`.
+    #[test]
+    fn unsigned_type_index_is_accepted_and_normalized() {
+        let element = ParameterList {
+            objects: objs!(
+                "Parameters" => params!(
+                    "TypeIndex" => Parameter::U32(10)
+                )
+            ),
+            lists:   Default::default(),
+        };
+
+        let parsed = Element::try_from(&element).expect("a U32 TypeIndex must parse");
+        assert!(matches!(parsed, Element::Resource(_)));
+
+        let normalized: ParameterList = parsed.into();
+        let type_index = normalized
+            .objects
+            .get("Parameters")
+            .and_then(|parameters| parameters.get("TypeIndex"))
+            .expect("TypeIndex round-trips");
+        assert_eq!(type_index.as_i32().unwrap(), 10);
     }
 }

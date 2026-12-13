@@ -47,6 +47,39 @@ pub struct ErrorDialog {
     closed: Rc<Cell<bool>>,
 }
 
+/// Splits an error's debug chain into individual messages.
+///
+/// The app's status line uses the first message as a concise summary, while
+/// the error dialog displays the complete chain.
+pub(crate) fn error_chain(error: &AppError) -> Vec<String> {
+    match error {
+        AppError::Other(text) | AppError::WithContext { message: text, .. } => {
+            let chain = text
+                .lines()
+                .map(str::trim)
+                .filter(|line| !line.is_empty() && *line != "Caused by:")
+                .map(|line| {
+                    match line.split_once(". ") {
+                        Some((index, message))
+                            if !index.is_empty()
+                                && index.bytes().all(|byte| byte.is_ascii_digit()) =>
+                        {
+                            message.to_string()
+                        }
+                        _ => line.to_string(),
+                    }
+                })
+                .collect::<Vec<_>>();
+            if chain.is_empty() {
+                vec![text.clone()]
+            } else {
+                chain
+            }
+        }
+        _ => vec![error.to_string()],
+    }
+}
+
 impl ErrorDialog {
     pub fn new(error: AppError, localizer: Entity<Localizer>) -> Self {
         Self::new_with_close(error, localizer, |_| {})
@@ -68,30 +101,7 @@ impl ErrorDialog {
     }
 
     fn chain(&self) -> Vec<String> {
-        match &self.error {
-            AppError::Other(text) | AppError::WithContext { message: text, .. } => {
-                let chain = text
-                    .lines()
-                    .map(str::trim)
-                    .filter(|line| !line.is_empty() && *line != "Caused by:")
-                    .map(|line| {
-                        let mut parts = line.splitn(2, ": ");
-                        match (parts.next(), parts.next()) {
-                            (Some(index), Some(message)) if index.parse::<usize>().is_ok() => {
-                                message.to_string()
-                            }
-                            _ => line.to_string(),
-                        }
-                    })
-                    .collect::<Vec<_>>();
-                if chain.is_empty() {
-                    vec![text.clone()]
-                } else {
-                    chain
-                }
-            }
-            _ => vec![self.error.to_string()],
-        }
+        error_chain(&self.error)
     }
 }
 

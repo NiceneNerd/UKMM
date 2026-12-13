@@ -254,18 +254,30 @@ fn same_error(left: &AppError, right: &AppError) -> bool {
 
 /// Adds an error to the modal queue while retaining distinct failures in FIFO
 /// order and suppressing only exact duplicates.
+///
+/// Returns whether the error was newly retained, so callers can log each
+/// distinct failure exactly once.
 fn queue_error_modal(
     pending: &mut VecDeque<PendingModal>,
     active: Option<&AppError>,
     error: AppError,
-) {
+) -> bool {
     let already_pending = pending
         .iter()
         .any(|modal| matches!(modal, PendingModal::Error(pending) if same_error(pending, &error)));
     if already_pending || active.is_some_and(|active| same_error(active, &error)) {
-        return;
+        return false;
     }
     pending.push_back(PendingModal::Error(error));
+    true
+}
+
+/// The concise first message of an error chain, for the status bar.
+fn error_summary(error: &AppError) -> String {
+    modal_error::error_chain(error)
+        .into_iter()
+        .next()
+        .unwrap_or_default()
 }
 
 /// Enforces the restart handoff order: save, spawn, then quit.
@@ -566,7 +578,10 @@ impl App {
         app._view_events = cx.subscribe(&view, |app, _, event, cx| {
             match event {
                 SessionViewEvent::CommandRejected => app.report_queue_rejection(cx),
-                SessionViewEvent::CommandFailed(error) => app.queue_error(error.clone()),
+                SessionViewEvent::CommandFailed(error) => {
+                    app.status = error_summary(error);
+                    app.queue_error(error.clone());
+                }
             }
             cx.notify();
         });
@@ -677,7 +692,7 @@ impl App {
     fn on_event(&mut self, event: Event, cx: &mut Context<Self>) {
         match &event {
             Event::Error(error) => {
-                self.status = format!("{error}");
+                self.status = error_summary(error);
                 self.queue_error(error.clone());
             }
             Event::Progress { message, .. } => {
@@ -717,7 +732,7 @@ impl App {
                 let package = self.package.clone();
                 package.update(cx, |package, cx| package.finish_parse(job, cx));
                 if let Err(error) = result {
-                    self.status = format!("{error}");
+                    self.status = error_summary(error);
                     let setup_save = self
                         .setup
                         .as_ref()
@@ -883,12 +898,14 @@ impl App {
                 let mut lifecycle = std::mem::take(&mut self.restart);
                 if let Err(error) = lifecycle.save(|| self.save_state(cx)) {
                     self.restart = lifecycle;
-                    self.status = format!("{error:#}");
-                    self.queue_error(AppError::Other(format!("{error:#}")));
+                    let error = AppError::Other(format!("{error:#}"));
+                    self.status = error_summary(&error);
+                    self.queue_error(error);
                 } else if let Err(error) = lifecycle.spawn(restart::spawn_replacement) {
                     self.restart = lifecycle;
-                    self.status = format!("{error:#}");
-                    self.queue_error(AppError::Other(format!("{error:#}")));
+                    let error = AppError::Other(format!("{error:#}"));
+                    self.status = error_summary(&error);
+                    self.queue_error(error);
                 } else {
                     lifecycle.quit(|| cx.quit());
                     self.restart = lifecycle;
@@ -899,8 +916,18 @@ impl App {
         cx.notify();
     }
 
+    /// Queues an error dialog while retaining distinct failures in FIFO order.
+    ///
+    /// The full chain goes to the Log panel once per distinct failure; the
+    /// status bar only ever receives [`error_summary`]'s single line.
     fn queue_error(&mut self, error: AppError) {
-        queue_error_modal(&mut self.pending_modals, self.error_modal.as_ref(), error);
+        if queue_error_modal(
+            &mut self.pending_modals,
+            self.error_modal.as_ref(),
+            error.clone(),
+        ) {
+            log::error!(target: "uk_gpui", "{error}");
+        }
     }
 
     /// Opens the next event-requested modal when no other dialog is active.
@@ -1028,8 +1055,9 @@ impl App {
                 }
             }
             IpcMessage::Error(error) => {
-                self.status = error.clone();
-                self.queue_error(AppError::Other(error));
+                let error = AppError::Other(error);
+                self.status = error_summary(&error);
+                self.queue_error(error);
             }
         }
         cx.notify();
@@ -1538,6 +1566,13 @@ impl App {
         self.view.clone()
     }
 
+    /// The session this shell drives. Frontend tests use it to dispatch
+    /// commands that normally come from a drop target or native picker.
+    pub fn session(&self) -> Arc<Session> {
+        self.session.clone()
+    }
+
+    /// Whether a command may be submitted right now.
     fn command_admitted(&self, cx: &mut Context<Self>) -> bool {
         let entity_id = cx.entity_id();
         cx.with_window(entity_id, |window, cx| self.actions_admitted(window, cx))
@@ -2039,14 +2074,28 @@ impl Render for App {
                         div()
                             .id("status-left")
                             .test_support()
+                            .flex_1()
+                            .min_w_0()
                             .flex()
                             .items_center()
                             .gap_2()
                             .text_color(muted_foreground)
                             .text_size(px(13.))
-                            .child(profile.clone())
-                            .when_some(pending_label.clone(), |this, label| {
-                                this.child(div().text_color(accent).child(label))
+                            .when(status.is_empty(), |this| {
+                                this.child(profile.clone())
+                                    .when_some(pending_label.clone(), |this, label| {
+                                        this.child(div().text_color(accent).child(label))
+                                    })
+                            })
+                            .when(!status.is_empty(), |this| {
+                                this.child(
+                                    div()
+                                        .id("status-message")
+                                        .test_support()
+                                        .min_w_0()
+                                        .truncate()
+                                        .child(status.clone()),
+                                )
                             }),
                     )
                     .child(div().flex_1())
@@ -2055,6 +2104,7 @@ impl Render for App {
                             .id("status-right")
                             .test_support()
                             .flex()
+                            .flex_shrink_0()
                             .items_center()
                             .gap_3()
                             .text_color(muted_foreground)
@@ -2066,17 +2116,7 @@ impl Render for App {
                                 this.child(div().text_color(danger).child(label))
                             })
                             .child(version_label),
-                    )
-                    .when(!status.is_empty(), |this| {
-                        this.child(
-                            div()
-                                .absolute()
-                                .left(px(16.))
-                                .text_color(muted_foreground)
-                                .text_size(px(13.))
-                                .child(status.clone()),
-                        )
-                    }),
+                    ),
             )
             .when(busy, |this| {
                 this.child(
@@ -2136,9 +2176,21 @@ mod tests {
     #[test]
     fn distinct_pending_errors_are_retained_in_fifo_order() {
         let mut pending = VecDeque::new();
-        queue_error_modal(&mut pending, None, AppError::Other("first".into()));
-        queue_error_modal(&mut pending, None, AppError::Other("second".into()));
-        queue_error_modal(&mut pending, None, AppError::Other("first".into()));
+        assert!(queue_error_modal(
+            &mut pending,
+            None,
+            AppError::Other("first".into())
+        ));
+        assert!(queue_error_modal(
+            &mut pending,
+            None,
+            AppError::Other("second".into())
+        ));
+        assert!(!queue_error_modal(
+            &mut pending,
+            None,
+            AppError::Other("first".into())
+        ));
 
         assert_eq!(pending.len(), 2);
         let first = pending.pop_front().expect("first pending error");
@@ -2157,8 +2209,20 @@ mod tests {
     fn an_active_duplicate_error_is_not_queued_again() {
         let active = AppError::Other("active".into());
         let mut pending = VecDeque::new();
-        queue_error_modal(&mut pending, Some(&active), active.clone());
+        assert!(!queue_error_modal(
+            &mut pending,
+            Some(&active),
+            active.clone()
+        ));
         assert!(pending.is_empty());
+    }
+
+    #[test]
+    fn multiline_error_summaries_stay_on_one_line() {
+        let error = AppError::Other(
+            "0. Failed to deploy symlink\n1. File exists\n\nCaused by:\n2. stale link".into(),
+        );
+        assert_eq!(error_summary(&error), "Failed to deploy symlink");
     }
 
     #[test]
