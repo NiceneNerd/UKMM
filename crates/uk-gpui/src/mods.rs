@@ -718,22 +718,31 @@ impl TableDelegate for ModsDelegate {
                 let enabled = entry.enabled;
                 let session = self.session.clone();
                 let view = self.view.clone();
-                Checkbox::new(("mod-enabled", id.0))
-                    .checked(enabled)
-                    .disabled(disabled)
-                    .aria_label(enable_accessible_label)
-                    .on_change(move |checked, _, cx| {
-                        cx.stop_propagation();
-                        let _ = dispatch_command(
-                            &view,
-                            &session,
-                            Command::SetEnabled {
-                                ids:     vec![id],
-                                enabled: *checked,
-                            },
-                            cx,
-                        );
-                    })
+                // Centered in the cell: the checkbox's own box is shorter
+                // than the row, so a bare child sits high.
+                div()
+                    .w_full()
+                    .h_full()
+                    .flex()
+                    .items_center()
+                    .child(
+                        Checkbox::new(("mod-enabled", id.0))
+                            .checked(enabled)
+                            .disabled(disabled)
+                            .aria_label(enable_accessible_label)
+                            .on_change(move |checked, _, cx| {
+                                cx.stop_propagation();
+                                let _ = dispatch_command(
+                                    &view,
+                                    &session,
+                                    Command::SetEnabled {
+                                        ids:     vec![id],
+                                        enabled: *checked,
+                                    },
+                                    cx,
+                                );
+                            }),
+                    )
                     .into_any_element()
             }
             1 => {
