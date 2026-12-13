@@ -29,31 +29,29 @@ pub fn run(ipc: Receiver<IpcMessage>, mode: Option<Platform>) -> Result<()> {
     let failure: Rc<RefCell<Option<anyhow_ext::Error>>> = Rc::new(RefCell::new(None));
 
     // Without GPUI Kit's embedded assets every `Icon` renders blank.
-    gpui_kit::application()
-        .with_assets(gpui_kit::assets::Assets)
-        .run({
-            let failure = failure.clone();
-            move |cx: &mut App| {
-                gpui_kit::init(cx);
-                assets::register_fonts(cx);
-                // A palette to open with; the persisted theme is applied once
-                // the state is known.
-                theme::apply(theme::Kind::FluentDark, 1., backdrop::DEFAULT_OPACITY, cx);
+    gpui_kit::application().with_assets(assets::AppAssets).run({
+        let failure = failure.clone();
+        move |cx: &mut App| {
+            gpui_kit::init(cx);
+            assets::register_fonts(cx);
+            // A palette to open with; the persisted theme is applied once
+            // the state is known.
+            theme::apply(theme::Kind::FluentDark, 1., backdrop::DEFAULT_OPACITY, cx);
 
-                let result = Bridge::open(ipc, mode).and_then(|bridge| {
-                    let state_path = state::state_file();
-                    gpui_kit::open_window(window_options(), cx, move |window, cx| {
-                        window.set_window_title(TITLE);
-                        shell::open(bridge, state_path, window, cx)
-                    })
-                    .map(|_| ())
-                });
-                if let Err(error) = result {
-                    *failure.borrow_mut() = Some(error);
-                    cx.quit();
-                }
+            let result = Bridge::open(ipc, mode).and_then(|bridge| {
+                let state_path = state::state_file();
+                gpui_kit::open_window(window_options(), cx, move |window, cx| {
+                    window.set_window_title(TITLE);
+                    shell::open(bridge, state_path, window, cx)
+                })
+                .map(|_| ())
+            });
+            if let Err(error) = result {
+                *failure.borrow_mut() = Some(error);
+                cx.quit();
             }
-        });
+        }
+    });
 
     match failure.borrow_mut().take() {
         Some(error) => Err(error),
