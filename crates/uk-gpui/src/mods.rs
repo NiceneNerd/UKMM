@@ -642,7 +642,21 @@ impl TableDelegate for ModsDelegate {
 
         div()
             .id(("mod-row", id.0))
-            .when(selected, |this| this.border_l_2().border_color(accent))
+            // The selection cue is an overlay, not a border, so toggling it
+            // never shifts the cells.
+            .when(selected, |this| {
+                this.relative().child(
+                    div().absolute().inset_0().bg(accent.alpha(0.2)).child(
+                        div()
+                            .absolute()
+                            .top_0()
+                            .bottom_0()
+                            .left_0()
+                            .w(px(2.))
+                            .bg(accent),
+                    ),
+                )
+            })
             .on_click(cx.listener(move |table, event: &ClickEvent, window, cx| {
                 let id = table.delegate().id_at(row_ix, cx).unwrap_or(id);
                 let view = table.delegate().view.clone();
