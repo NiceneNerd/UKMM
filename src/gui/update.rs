@@ -397,7 +397,8 @@ impl App {
         }
     }
 
-    /// Returns the clicked mod when it is selected, otherwise the whole selection.
+    /// Returns the whole selection when the clicked mod is selected, otherwise
+    /// just the clicked mod.
     pub(super) fn context_target(&self, clicked: ModId) -> Vec<ModId> {
         if self.selected.contains(&clicked) {
             self.selected.clone()

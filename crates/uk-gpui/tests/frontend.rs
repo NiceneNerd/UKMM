@@ -4479,6 +4479,58 @@ fn the_mod_context_menu_exposes_every_row_action(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn a_selection_labels_bulk_context_actions_with_their_count(cx: &mut TestAppContext) {
+    cx.update(gpui_kit::init);
+    let (_dir, session) = temp_session();
+    let snapshot = snapshot(vec![
+        mod_entry(1, "Charlie", true),
+        mod_entry(2, "Alpha", true),
+        mod_entry(3, "Bravo", true),
+    ]);
+    let (window, _mods, _view) = open_mods_window(cx, Arc::new(session), snapshot);
+
+    cx.update_window(window.into(), |_, window, cx| {
+        window.render_frame(cx);
+        window.click(("mod-row", 1usize), cx);
+        window.click_with_modifiers(
+            ("mod-row", 2usize),
+            Modifiers {
+                control: true,
+                ..Modifiers::default()
+            },
+            cx,
+        );
+        window.render_frame(cx);
+        window.right_click(("mod-row", 2usize), cx);
+    })
+    .expect("open the context menu for a selection");
+
+    cx.update_window(window.into(), |_, window, cx| {
+        window.render_frame(cx);
+        window.render_frame(cx);
+        for label in [
+            "Send to profile (2)",
+            "Dev Update (2)",
+            "Uninstall (2)",
+            "Disable (2)",
+            "Extract (2)",
+            "Move to start (2)",
+            "Move to end (2)",
+        ] {
+            visible_menu_item(window, label);
+        }
+        visible_menu_item(window, "Update");
+        visible_menu_item(window, "View folder");
+
+        window.within("popup-menu").click(3usize, cx);
+        window.render_frame(cx);
+        assert!(window.try_find("confirm-dialog-content").is_some());
+        window.press("escape", cx);
+    })
+    .expect("inspect the selection context menu");
+}
+
+#[gpui_kit::test]
 fn busy_state_gates_mod_actions(cx: &mut TestAppContext) {
     cx.update(gpui_kit::init);
     let (_dir, session) = temp_session();

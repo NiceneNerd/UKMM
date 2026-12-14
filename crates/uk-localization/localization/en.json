@@ -133,6 +133,7 @@
     "Mod_Send": "Send to profile",
     "Mod_Uninstall": "Uninstall",
     "Mod_Uninstall_Confirmation": "Are you sure you want to uninstall {mod_name}?",
+    "Mod_Uninstall_Confirmation_Multiple": "Are you sure you want to uninstall {count} selected mods?",
     "Mod_Unpack_Folder": "Select Directory to Unpack Mod(s)",
     "Mod_Update_Folder": "Update {mod_name} from Folder",
     "Mod_View": "View folder",

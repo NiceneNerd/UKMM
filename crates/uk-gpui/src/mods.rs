@@ -885,26 +885,27 @@ impl TableDelegate for ModsDelegate {
             .filter(|profile| profile.as_str() != self.view.read(cx).snapshot().profile.as_str())
             .cloned()
             .collect::<Vec<_>>();
-        let send_label = localizer.read(cx).get("Mod_Send");
+        let targets = ids.len();
+        let send_label = action_label(localizer.read(cx).get("Mod_Send"), targets);
         let update_label = localizer.read(cx).get("Generic_Update");
-        let dev_update_label = localizer.read(cx).get("Mod_Dev_Update");
-        let uninstall_label = localizer.read(cx).get("Mod_Uninstall");
-        let toggle_label = localizer.read(cx).get(if entry.enabled {
-            "Mod_Disable"
-        } else {
-            "Mod_Enable"
-        });
+        let dev_update_label = action_label(localizer.read(cx).get("Mod_Dev_Update"), targets);
+        let uninstall_label = action_label(localizer.read(cx).get("Mod_Uninstall"), targets);
+        let toggle_label = action_label(
+            localizer.read(cx).get(if entry.enabled {
+                "Mod_Disable"
+            } else {
+                "Mod_Enable"
+            }),
+            targets,
+        );
         let view_label = localizer.read(cx).get("Mod_View");
-        let extract_label = localizer.read(cx).get("Mod_Extract");
-        let move_start_label = localizer.read(cx).get("Mod_Move_Start");
-        let move_end_label = localizer.read(cx).get("Mod_Move_End");
+        let extract_label = action_label(localizer.read(cx).get("Mod_Extract"), targets);
+        let move_start_label = action_label(localizer.read(cx).get("Mod_Move_Start"), targets);
+        let move_end_label = action_label(localizer.read(cx).get("Mod_Move_End"), targets);
         let picker_title = localizer.read(cx).get("Mod_Select_Title");
         let picker_filters = file_picker_labels(localizer.read(cx));
         let unpack_title = localizer.read(cx).get("Mod_Unpack_Folder");
-        let prompt = format_message(localizer.read(cx).get("Mod_Uninstall_Confirmation"), &[(
-            "mod_name",
-            entry.meta.name.to_string(),
-        )]);
+        let prompt = uninstall_prompt(localizer.read(cx), &entry.meta.name, targets);
         let update_titles = ids
             .iter()
             .map(|target| {
@@ -1139,6 +1140,31 @@ fn context_target(selected: &[ModId], clicked: ModId) -> Vec<ModId> {
         selected.to_vec()
     } else {
         vec![clicked]
+    }
+}
+
+/// Bulk menu entries name their target count so the label matches what the
+/// action will do. Single-target actions keep the plain label.
+fn action_label(label: SharedString, targets: usize) -> SharedString {
+    if targets > 1 {
+        format!("{label} ({targets})").into()
+    } else {
+        label
+    }
+}
+
+/// Uninstalling one mod names it; uninstalling a selection counts it.
+fn uninstall_prompt(localizer: &Localizer, clicked: &str, targets: usize) -> String {
+    if targets > 1 {
+        format_message(localizer.get("Mod_Uninstall_Confirmation_Multiple"), &[(
+            "count",
+            targets.to_string(),
+        )])
+    } else {
+        format_message(localizer.get("Mod_Uninstall_Confirmation"), &[(
+            "mod_name",
+            clicked.to_string(),
+        )])
     }
 }
 
@@ -2270,6 +2296,33 @@ mod tests {
         let selected = [ModId(1), ModId(2)];
         assert_eq!(context_target(&selected, ModId(2)), selected);
         assert_eq!(context_target(&selected, ModId(3)), vec![ModId(3)]);
+    }
+
+    #[test]
+    fn bulk_menu_labels_name_the_target_count() {
+        assert_eq!(
+            action_label(SharedString::from("Uninstall"), 1),
+            SharedString::from("Uninstall")
+        );
+        assert_eq!(
+            action_label(SharedString::from("Uninstall"), 3),
+            SharedString::from("Uninstall (3)")
+        );
+    }
+
+    #[test]
+    fn uninstall_prompt_counts_a_selection() {
+        use uk_localization::LocLang;
+
+        let localizer = Localizer::new(LocLang::English);
+        assert_eq!(
+            uninstall_prompt(&localizer, "Fast Hestu", 1),
+            "Are you sure you want to uninstall Fast Hestu?"
+        );
+        assert_eq!(
+            uninstall_prompt(&localizer, "Fast Hestu", 3),
+            "Are you sure you want to uninstall 3 selected mods?"
+        );
     }
 
     #[test]

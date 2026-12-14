@@ -53,6 +53,16 @@ enum ContextMenuMessage {
     View,
 }
 
+/// Bulk context actions name their target count so the label matches what the
+/// action will do. Single-target actions keep the plain label.
+fn action_label(label: std::borrow::Cow<'static, str>, targets: usize) -> String {
+    if targets > 1 {
+        format!("{label} ({targets})")
+    } else {
+        label.into_owned()
+    }
+}
+
 impl App {
     pub fn render_modlist(&mut self, ui: &mut Ui) {
         static TEXT_HEIGHT: OnceLock<f32> = OnceLock::new();
@@ -338,15 +348,20 @@ impl App {
         let mut toggled = false;
         let mut ctx_action = None;
         let menu_enabled = entry.enabled;
+        let context_targets = self.context_target(id).len();
 
         let mut process_col_res = |res: Response| {
             clicked = clicked || res.clicked();
             hover = hover || res.hovered();
             drag_started = drag_started || res.drag_started();
             res.context_menu(|ui| {
-                if let Some(action) =
-                    Self::render_mod_context_menu(&self.core, &self.snap.profiles, menu_enabled, ui)
-                {
+                if let Some(action) = Self::render_mod_context_menu(
+                    &self.core,
+                    &self.snap.profiles,
+                    menu_enabled,
+                    context_targets,
+                    ui,
+                ) {
                     ctx_action.replace(action);
                 }
             });
@@ -461,9 +476,20 @@ impl App {
                     }
                 }
                 ContextMenuMessage::Uninstall => {
-                    let message = "Mod_Uninstall_Confirmation".localize();
-                    let vars =
-                        HashMap::from([("mod_name".to_string(), entry.meta.name.to_string())]);
+                    let (message, variable, value) = if ids.len() > 1 {
+                        (
+                            "Mod_Uninstall_Confirmation_Multiple".localize(),
+                            "count",
+                            ids.len().to_string(),
+                        )
+                    } else {
+                        (
+                            "Mod_Uninstall_Confirmation".localize(),
+                            "mod_name",
+                            entry.meta.name.to_string(),
+                        )
+                    };
+                    let vars = HashMap::from([(variable.to_string(), value)]);
                     let prompt = message.format(&vars).unwrap();
                     self.confirm = Some((Command::Uninstall(ids).into(), prompt));
                 }
@@ -511,10 +537,11 @@ impl App {
         core: &uk_app::model::Manager,
         profiles: &[uk_app::ProfileName],
         enabled: bool,
+        targets: usize,
         ui: &mut Ui,
     ) -> Option<ContextMenuMessage> {
         let mut result = None;
-        ui.menu_button("Mod_Send".localize(), |ui| {
+        ui.menu_button(action_label("Mod_Send".localize(), targets), |ui| {
             for profile in profiles
                 .iter()
                 .filter(|p| core.with_mod_manager(|mm| mm.profile().key() != p.as_str()))
@@ -529,20 +556,29 @@ impl App {
             ui.close_kind(egui::UiKind::Menu);
             result = Some(ContextMenuMessage::Update);
         }
-        if ui.button("Mod_Dev_Update".localize()).clicked() {
+        if ui
+            .button(action_label("Mod_Dev_Update".localize(), targets))
+            .clicked()
+        {
             ui.close_kind(egui::UiKind::Menu);
             result = Some(ContextMenuMessage::DevUpdate);
         }
-        if ui.button("Mod_Uninstall".localize()).clicked() {
+        if ui
+            .button(action_label("Mod_Uninstall".localize(), targets))
+            .clicked()
+        {
             ui.close_kind(egui::UiKind::Menu);
             result = Some(ContextMenuMessage::Uninstall);
         }
         if ui
-            .button(if enabled {
-                "Mod_Disable".localize()
-            } else {
-                "Mod_Enable".localize()
-            })
+            .button(action_label(
+                if enabled {
+                    "Mod_Disable".localize()
+                } else {
+                    "Mod_Enable".localize()
+                },
+                targets,
+            ))
             .clicked()
         {
             ui.close_kind(egui::UiKind::Menu);
@@ -552,15 +588,24 @@ impl App {
             ui.close_kind(egui::UiKind::Menu);
             result = Some(ContextMenuMessage::View);
         }
-        if ui.button("Mod_Extract".localize()).clicked() {
+        if ui
+            .button(action_label("Mod_Extract".localize(), targets))
+            .clicked()
+        {
             ui.close_kind(egui::UiKind::Menu);
             result = Some(ContextMenuMessage::Extract);
         }
-        if ui.button("Mod_Move_Start".localize()).clicked() {
+        if ui
+            .button(action_label("Mod_Move_Start".localize(), targets))
+            .clicked()
+        {
             ui.close_kind(egui::UiKind::Menu);
             result = Some(ContextMenuMessage::Move(0));
         }
-        if ui.button("Mod_Move_End".localize()).clicked() {
+        if ui
+            .button(action_label("Mod_Move_End".localize(), targets))
+            .clicked()
+        {
             ui.close_kind(egui::UiKind::Menu);
             result = Some(ContextMenuMessage::Move(9999));
         }
