@@ -394,25 +394,30 @@ impl ModsUi {
             .border_color(ui.border)
             .child(
                 design::command_bar(&ui)
-                    .h(px(32.))
-                    .px_2()
+                    .min_h(px(36.))
+                    .px_3()
+                    .py_1()
                     .flex()
                     .items_center()
                     .gap_2()
                     .child(
                         div()
+                            .text_sm()
                             .font_weight(gpui_kit::FontWeight::SEMIBOLD)
                             .text_color(ui.foreground)
                             .child(title),
                     )
                     .child(
                         div()
+                            .text_sm()
                             .text_color(
                                 gpui_kit::component::theme::Theme::global(cx).muted_foreground,
                             )
                             .child(files_title),
                     )
-                    .child(div().flex_1())
+                    // Keeps the buttons clear of the heading when the panel is
+                    // too narrow for the free space to do it.
+                    .child(div().flex_1().min_w(px(12.)))
                     .child(
                         Button::new("pending-apply")
                             .label(apply)
@@ -451,6 +456,7 @@ impl ModsUi {
                 div().px_3().pb_2().children(files.into_iter().map(|file| {
                     div()
                         .font(gpui_kit::font("Noto Sans Mono"))
+                        .text_size(px(12.5))
                         .child(file.to_string())
                 })),
                 window,
