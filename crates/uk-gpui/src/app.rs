@@ -2085,7 +2085,7 @@ impl Render for App {
                         .items_center()
                         .justify_center()
                         .child(
-                            design::card(gpui_kit::component::theme::Theme::global(cx))
+                            design::card(gpui_kit::component::theme::Theme::global(cx), cx)
                                 .id("busy-dialog")
                                 .test_support()
                                 .min_w(px(280.))

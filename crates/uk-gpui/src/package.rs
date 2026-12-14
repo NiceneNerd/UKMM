@@ -642,7 +642,7 @@ impl PackageUi {
                         .flex_col()
                         .gap_3()
                         .child(
-                            design::section(&ui, metadata_label)
+                            design::section(&ui, metadata_label, cx)
                                 .child(
                                     div()
                                         .w_full()
@@ -787,7 +787,7 @@ impl PackageUi {
                         .flex_col()
                         .gap_3()
                         .child(
-                            design::card(&ui)
+                            design::card(&ui, cx)
                                 .p_3()
                                 .flex()
                                 .items_center()
@@ -838,7 +838,7 @@ impl PackageUi {
                                 ),
                         )
                         .child(
-                            design::card(&ui)
+                            design::card(&ui, cx)
                                 .p_4()
                                 .flex()
                                 .flex_col()

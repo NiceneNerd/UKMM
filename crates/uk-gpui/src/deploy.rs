@@ -73,7 +73,7 @@ impl Render for DeployUi {
                         .id("deploy-empty")
                         .test_support()
                         .size_full()
-                        .child(design::empty_state(&ui, message)),
+                        .child(design::empty_state(&ui, message, cx)),
                 )
                 .into_any_element();
         };

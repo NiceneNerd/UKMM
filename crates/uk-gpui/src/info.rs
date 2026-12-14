@@ -545,7 +545,7 @@ impl Render for InfoUi {
                         .id("info-empty")
                         .test_support()
                         .size_full()
-                        .child(design::empty_state(&ui, message)),
+                        .child(design::empty_state(&ui, message, cx)),
                 )
                 .test_support()
                 .into_any_element();
@@ -582,7 +582,7 @@ impl Render for InfoUi {
                                 .gap_2()
                                 .child(self.render_hero(&entry, preview, cx))
                                 .child(
-                                    design::card(&ui)
+                                    design::card(&ui, cx)
                                         .id("info-summary")
                                         .test_support()
                                         .p_2()
@@ -605,7 +605,7 @@ impl Render for InfoUi {
                                 .flex_col()
                                 .gap_2()
                                 .child(
-                                    design::card(&ui)
+                                    design::card(&ui, cx)
                                         .id("info-details")
                                         .test_support()
                                         .p_2()

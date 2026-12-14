@@ -527,6 +527,15 @@ fn visible_menu_item(window: &Window, label: &str) -> ElementSnapshot {
         .unwrap_or_else(|| panic!("the visible popup menu has no {label:?} item"))
 }
 
+/// The picker's entries follow the theme list, so a test names the theme
+/// instead of its position.
+fn theme_option(kind: theme::Kind) -> usize {
+    theme::Kind::ALL
+        .iter()
+        .position(|candidate| *candidate == kind)
+        .expect("the picker lists every theme")
+}
+
 #[gpui_kit::test]
 fn the_language_picker_starts_on_the_current_language(cx: &mut TestAppContext) {
     cx.update(gpui_kit::init);
@@ -1455,7 +1464,13 @@ fn the_settings_panel_changes_the_theme(cx: &mut TestAppContext) {
             "the trigger shows the theme in use"
         );
         window.click("settings-theme-trigger", cx);
-        window.click(("settings-theme-option", 1usize), cx);
+        window.click(
+            (
+                "settings-theme-option",
+                theme_option(theme::Kind::SheikahSlate),
+            ),
+            cx,
+        );
     })
     .expect("select the Sheikah Slate theme");
 
@@ -1476,13 +1491,38 @@ fn the_settings_panel_changes_the_theme(cx: &mut TestAppContext) {
             "the trigger shows the theme that was picked"
         );
         window.click("settings-theme-trigger", cx);
-        window.click(("settings-theme-option", 2usize), cx);
+        window.click(
+            ("settings-theme-option", theme_option(theme::Kind::System)),
+            cx,
+        );
     })
     .expect("select the System theme");
     assert!(matches!(
         changes.borrow().last(),
         Some(SettingsUiEvent::Theme(theme::Kind::System))
     ));
+}
+
+#[gpui_kit::test]
+fn the_theme_picker_lists_every_theme(cx: &mut TestAppContext) {
+    cx.update(gpui_kit::init);
+    let (_dir, session) = temp_session();
+    let (window, _settings, _language) = open_settings_window(cx, Arc::new(session));
+
+    cx.update_window(window.into(), |_, window, cx| {
+        window.render_frame(cx);
+        window.click("settings-theme-trigger", cx);
+        window.render_frame(cx);
+        for kind in theme::Kind::ALL {
+            let option = window.find(("settings-theme-option", theme_option(kind)));
+            assert_eq!(
+                option.label(),
+                Some(kind.name()),
+                "{kind:?} is missing from the picker"
+            );
+        }
+    })
+    .expect("open the theme picker");
 }
 
 #[gpui_kit::test]
@@ -5556,7 +5596,13 @@ fn the_workbench_keeps_the_theme_selected_in_settings(cx: &mut TestAppContext) {
     cx.update_window(settings, |_, window, cx| {
         window.render_frame(cx);
         window.click("settings-theme-trigger", cx);
-        window.click(("settings-theme-option", 1usize), cx);
+        window.click(
+            (
+                "settings-theme-option",
+                theme_option(theme::Kind::SheikahSlate),
+            ),
+            cx,
+        );
     })
     .expect("select Sheikah Slate in the Settings window");
     cx.update_window(workbench.into(), |_, window, cx| {

@@ -57,13 +57,66 @@ fn line(bounds: Bounds<Pixels>, color: Hsla) -> gpui_kit::PaintQuad {
     )
 }
 
-pub fn card(theme: &Theme) -> Div {
-    div()
+pub fn card(theme: &Theme, cx: &App) -> Div {
+    let mut card = div()
         .bg(theme.muted)
         .rounded(theme.radius)
         .border_1()
         .border_color(theme.border)
         .shadow_sm()
+        .relative();
+    if let Some(frame) = classic_frame(cx) {
+        card = card.child(frame);
+    }
+    card
+}
+
+/// The classic desktop's raised edge: a highlight along the top and left, a
+/// shadow along the bottom and right. The frame is drawn first, so the
+/// content a caller adds later paints over it.
+fn classic_frame(cx: &App) -> Option<Div> {
+    let (highlight, shadow) = crate::theme::classic_edges(cx)?;
+    Some(
+        div()
+            .absolute()
+            .inset_0()
+            .child(
+                div()
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .right_0()
+                    .h(px(1.))
+                    .bg(highlight),
+            )
+            .child(
+                div()
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .bottom_0()
+                    .w(px(1.))
+                    .bg(highlight),
+            )
+            .child(
+                div()
+                    .absolute()
+                    .bottom_0()
+                    .left_0()
+                    .right_0()
+                    .h(px(1.))
+                    .bg(shadow),
+            )
+            .child(
+                div()
+                    .absolute()
+                    .top_0()
+                    .right_0()
+                    .bottom_0()
+                    .w(px(1.))
+                    .bg(shadow),
+            ),
+    )
 }
 
 /// Forces the dialog background opaque, overriding the window's translucent
@@ -87,17 +140,17 @@ pub fn section_header(theme: &Theme, title: impl Into<SharedString>) -> Div {
         )
 }
 
-pub fn section(theme: &Theme, title: impl Into<SharedString>) -> Div {
-    section_with(theme, title, false)
+pub fn section(theme: &Theme, title: impl Into<SharedString>, cx: &App) -> Div {
+    section_with(theme, title, false, cx)
 }
 
-pub fn section_compact(theme: &Theme, title: impl Into<SharedString>) -> Div {
-    section_with(theme, title, true)
+pub fn section_compact(theme: &Theme, title: impl Into<SharedString>, cx: &App) -> Div {
+    section_with(theme, title, true, cx)
 }
 
-fn section_with(theme: &Theme, title: impl Into<SharedString>, compact: bool) -> Div {
+fn section_with(theme: &Theme, title: impl Into<SharedString>, compact: bool, cx: &App) -> Div {
     let padding = if compact { px(12.) } else { px(16.) };
-    card(theme)
+    card(theme, cx)
         .p(padding)
         .flex()
         .flex_col()
@@ -181,7 +234,7 @@ pub fn content(compact: bool) -> Div {
         .py(margin)
 }
 
-pub fn empty_state(theme: &Theme, message: impl Into<SharedString>) -> Div {
+pub fn empty_state(theme: &Theme, message: impl Into<SharedString>, cx: &App) -> Div {
     div()
         .size_full()
         .flex()
@@ -189,12 +242,8 @@ pub fn empty_state(theme: &Theme, message: impl Into<SharedString>) -> Div {
         .justify_center()
         .p_8()
         .child(
-            div()
+            card(theme, cx)
                 .max_w(px(420.))
-                .rounded(theme.radius)
-                .bg(theme.muted)
-                .border_1()
-                .border_color(theme.border)
                 .px_6()
                 .py_5()
                 .text_color(theme.muted_foreground)

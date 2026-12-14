@@ -1929,7 +1929,7 @@ impl Render for ProfileManager {
                                         )
                                     })
                                     .when(!selected_mods.is_empty(), |this| {
-                                        this.child(design::card(&theme).p_4().children(
+                                        this.child(design::card(&theme, cx).p_4().children(
                                             selected_mods.iter().enumerate().map(
                                                 |(index, name)| {
                                                     div()

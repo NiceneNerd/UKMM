@@ -111,10 +111,17 @@ installation. Use it if you want, or don't; it's up to you.
   selection, drag indicators, and chart colors — so a panel reads as one color
   rather than several. The accent is the softer member of that family: primary
   actions stay calm while selection carries the saturation.
+  **Fluent Light** is its counterpart on Windows' light neutral surfaces.
+  **Material Light** and **Material Dark** paint the same workbench from
+  Material 3's baseline palettes: tonal surfaces, a purple primary, and
+  rounded corners.
   **Sheikah Slate** is modelled on the Sheikah Slate from Breath of the Wild:
   a navy ground with a faint blue grid behind the chrome, squared-off corners,
   stone hairlines between surfaces, and cyan for whatever is live — the
   selected page, the active tab, and the accent on buttons.
+  **Windows 9x** is the classic desktop: silver surfaces, navy selection,
+  square corners, and no soft shadows. The window frames UKMM's own cards with
+  the era's raised edge.
   **System** uses the desktop's light or dark palette and accent where
   available, or a platform preset if they can't be read. It updates as the
   desktop reports appearance changes, without changing UKMM's fonts or window

@@ -743,9 +743,9 @@ impl SettingsUi {
         let panel = cx.entity();
 
         let section = if self.narrow {
-            design::section_compact(ui, general)
+            design::section_compact(ui, general, cx)
         } else {
-            design::section(ui, general)
+            design::section(ui, general, cx)
         };
         section
             .id("settings-general")
@@ -1141,9 +1141,9 @@ impl SettingsUi {
         };
 
         let card = if self.narrow {
-            design::section_compact(ui, section)
+            design::section_compact(ui, section, cx)
         } else {
-            design::section(ui, section)
+            design::section(ui, section, cx)
         };
         card.id(section_id)
             .test_support()

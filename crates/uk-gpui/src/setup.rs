@@ -827,7 +827,7 @@ impl SetupWizard {
     fn render_welcome(&self, cx: &mut Context<Self>) -> AnyElement {
         let theme = Theme::global(cx);
         let localizer = self.localizer.clone();
-        design::section(theme, localizer.read(cx).get("Setup_Welcome_Title"))
+        design::section(theme, localizer.read(cx).get("Setup_Welcome_Title"), cx)
             .id("setup-page-welcome")
             .test_support()
             .child(
@@ -872,7 +872,7 @@ impl SetupWizard {
                 ]
             }
         };
-        design::section(&theme, localizer.read(cx).get("Setup_Platform_Title"))
+        design::section(&theme, localizer.read(cx).get("Setup_Platform_Title"), cx)
             .id("setup-page-platform")
             .test_support()
             .child(
@@ -1073,7 +1073,7 @@ impl SetupWizard {
         let config = platform_draft_ref(&self.draft, platform)
             .cloned()
             .unwrap_or_default();
-        let mut card = design::section(&theme, localizer.read(cx).get("Setup_Game_Title"))
+        let mut card = design::section(&theme, localizer.read(cx).get("Setup_Game_Title"), cx)
             .id("setup-page-game")
             .test_support();
         card = card.child(self.render_platform_tabs(cx)).child(
@@ -1320,7 +1320,7 @@ impl SetupWizard {
         let config = platform_draft_ref(&self.draft, platform)
             .cloned()
             .unwrap_or_default();
-        let card = design::section(&theme, localizer.read(cx).get("Setup_Deploy_Title"))
+        let card = design::section(&theme, localizer.read(cx).get("Setup_Deploy_Title"), cx)
             .id("setup-page-deployment")
             .test_support()
             .child(self.render_platform_tabs(cx))
@@ -1525,7 +1525,7 @@ impl SetupWizard {
             DumpDraft::ZArchive { aoc_dir, .. } => aoc_dir.is_some(),
             DumpDraft::Packages { dlc, .. } => !dlc.is_empty(),
         };
-        let card = design::section(&theme, localizer.read(cx).get("Setup_Review_Title"))
+        let card = design::section(&theme, localizer.read(cx).get("Setup_Review_Title"), cx)
             .id("setup-page-review")
             .test_support()
             .child(self.render_platform_tabs(cx))
@@ -1679,7 +1679,7 @@ impl SetupWizard {
     fn render_success(&self, cx: &mut Context<Self>) -> AnyElement {
         let theme = Theme::global(cx);
         let localizer = self.localizer.clone();
-        design::section(theme, localizer.read(cx).get("Setup_Success_Title"))
+        design::section(theme, localizer.read(cx).get("Setup_Success_Title"), cx)
             .id("setup-page-success")
             .test_support()
             .child(

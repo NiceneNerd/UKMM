@@ -1,9 +1,11 @@
-//! The GPUI frontend's themes: Fluent Dark and Sheikah Slate.
+//! The GPUI frontend's themes: Fluent, Material, Sheikah Slate and Windows 9x.
 //!
-//! **Fluent Dark** is the default, and **Sheikah Slate** is modelled on the
-//! Sheikah Slate from Breath of the Wild. **System** maps the desktop's
-//! palette to the same GPUI Kit tokens. The workbench keeps its layout, font
-//! stack and backdrop controls under every theme.
+//! **Fluent Dark** is the default. **Fluent Light** and the two **Material**
+//! themes paint the same workbench from a light or a Material 3 palette.
+//! **Sheikah Slate** is modelled on the Sheikah Slate from Breath of the Wild,
+//! and **Windows 9x** is the classic silver-and-navy desktop look.
+//! **System** maps the desktop's palette to the same GPUI Kit tokens. Every
+//! theme keeps the workbench's layout, font stack and backdrop controls.
 //!
 //! The font stack is the other half of the theme: GPUI resolves an explicit
 //! fallback *chain* per family (egui picked a fallback face per codepoint), so
@@ -28,19 +30,35 @@ use crate::backdrop;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
     FluentDark,
+    FluentLight,
+    MaterialLight,
+    MaterialDark,
     SheikahSlate,
+    Windows9x,
     System,
 }
 
 impl Kind {
     /// Every theme, in the order the picker lists them.
-    pub const ALL: [Kind; 3] = [Kind::FluentDark, Kind::SheikahSlate, Kind::System];
+    pub const ALL: [Kind; 7] = [
+        Kind::FluentDark,
+        Kind::FluentLight,
+        Kind::MaterialLight,
+        Kind::MaterialDark,
+        Kind::SheikahSlate,
+        Kind::Windows9x,
+        Kind::System,
+    ];
 
     /// The theme's English name, as the state file spells it.
     pub fn name(self) -> &'static str {
         match self {
             Kind::FluentDark => "Fluent Dark",
+            Kind::FluentLight => "Fluent Light",
+            Kind::MaterialLight => "Material Light",
+            Kind::MaterialDark => "Material Dark",
             Kind::SheikahSlate => "Sheikah Slate",
+            Kind::Windows9x => "Windows 9x",
             Kind::System => "System",
         }
     }
@@ -48,7 +66,11 @@ impl Kind {
     pub fn localization_key(self) -> &'static str {
         match self {
             Kind::FluentDark => "Settings_Theme_Fluent_Dark",
+            Kind::FluentLight => "Settings_Theme_Fluent_Light",
+            Kind::MaterialLight => "Settings_Theme_Material_Light",
+            Kind::MaterialDark => "Settings_Theme_Material_Dark",
             Kind::SheikahSlate => "Settings_Theme_Sheikah_Slate",
+            Kind::Windows9x => "Settings_Theme_Windows_9x",
             Kind::System => "Settings_Theme_System",
         }
     }
@@ -57,7 +79,11 @@ impl Kind {
     /// state file written by another build still opens.
     pub fn from_name(name: &str) -> Kind {
         match name {
+            "Fluent Light" => Kind::FluentLight,
+            "Material Light" => Kind::MaterialLight,
+            "Material Dark" => Kind::MaterialDark,
             "Sheikah Slate" => Kind::SheikahSlate,
+            "Windows 9x" => Kind::Windows9x,
             "System" => Kind::System,
             _ => Kind::FluentDark,
         }
@@ -67,37 +93,65 @@ impl Kind {
     pub fn palette(self) -> Palette {
         match self {
             Kind::FluentDark | Kind::System => FLUENT,
+            Kind::FluentLight => FLUENT_LIGHT,
+            Kind::MaterialLight => MATERIAL_LIGHT,
+            Kind::MaterialDark => MATERIAL_DARK,
             Kind::SheikahSlate => SHEIKAH,
+            Kind::Windows9x => WINDOWS_9X,
         }
+    }
+
+    /// The toolkit's mode, loaded before the palette is applied. System takes
+    /// the mode from the desktop instead.
+    pub fn mode(self) -> ThemeMode {
+        match self {
+            Kind::FluentDark | Kind::MaterialDark | Kind::SheikahSlate | Kind::System => {
+                ThemeMode::Dark
+            }
+            Kind::FluentLight | Kind::MaterialLight | Kind::Windows9x => ThemeMode::Light,
+        }
+    }
+
+    /// Whether the theme draws the toolkit's soft shadows.
+    pub fn shadow(self) -> bool {
+        !matches!(self, Kind::Windows9x)
     }
 
     pub fn radius(self) -> f32 {
         match self {
-            Kind::FluentDark | Kind::System => 6.,
+            Kind::FluentDark | Kind::FluentLight | Kind::System => 6.,
+            Kind::MaterialLight | Kind::MaterialDark => 8.,
             Kind::SheikahSlate => 2.,
+            Kind::Windows9x => 0.,
         }
     }
 
     pub fn radius_lg(self) -> f32 {
         match self {
-            Kind::FluentDark | Kind::System => 10.,
+            Kind::FluentDark | Kind::FluentLight | Kind::System => 10.,
+            Kind::MaterialLight | Kind::MaterialDark => 16.,
             Kind::SheikahSlate => 4.,
+            Kind::Windows9x => 0.,
         }
     }
 
     /// The Sheikah ground grid's color, or `None` for the other themes.
     pub fn grid(self) -> Option<Hsla> {
         match self {
-            Kind::FluentDark | Kind::System => None,
             Kind::SheikahSlate => Some(color(0x1B4766)),
+            _ => None,
         }
     }
 
-    /// The theme's single blue ramp for selection and data colors.
-    fn blues(self) -> Blues {
+    /// The theme's selection and data colors.
+    fn data(self) -> DataColors {
         match self {
-            Kind::FluentDark | Kind::System => FLUENT_BLUES,
-            Kind::SheikahSlate => SHEIKAH_BLUES,
+            Kind::FluentDark | Kind::System => FLUENT_DATA,
+            Kind::FluentLight => FLUENT_LIGHT_DATA,
+            Kind::MaterialLight => MATERIAL_LIGHT_DATA,
+            Kind::MaterialDark => MATERIAL_DARK_DATA,
+            Kind::SheikahSlate => SHEIKAH_DATA,
+            Kind::Windows9x => WINDOWS_9X_DATA,
         }
     }
 }
@@ -111,19 +165,31 @@ pub struct Palette {
     pub border: u32,
     pub foreground: u32,
     pub muted: u32,
-    pub bright: u32,
+    /// The text on the primary fill.
+    pub on_accent: u32,
+    /// The text on the secondary fill.
+    pub on_secondary: u32,
+    /// The text on the active fill.
+    pub on_active: u32,
+    /// The text on the success fill.
+    pub on_success: u32,
+    /// The text on the warning fill.
+    pub on_warning: u32,
+    /// The text on the danger fill.
+    pub on_danger: u32,
     pub accent: u32,
     pub accent_hover: u32,
     pub accent_dark: u32,
     pub accent_deep: u32,
     pub deep: u32,
     pub selection: u32,
+    pub link: u32,
     pub success: u32,
     pub warning: u32,
     pub danger: u32,
 }
 
-/// Fluent's muted accent frames content; `FLUENT_BLUES` supplies the saturated
+/// Fluent's muted accent frames content; `FLUENT_DATA` supplies the saturated
 /// selection and data colors.
 const FLUENT: Palette = Palette {
     background: 0x14171B,
@@ -133,24 +199,104 @@ const FLUENT: Palette = Palette {
     border: 0x343C46,
     foreground: 0xE3EAF0,
     muted: 0xA7B4C0,
-    bright: 0xF4F9FC,
+    on_accent: 0x0C1116,
+    on_secondary: 0xF4F9FC,
+    on_active: 0xF4F9FC,
+    on_success: 0x0C1116,
+    on_warning: 0x14171B,
+    on_danger: 0x0C1116,
     accent: 0x2CA0D1,
     accent_hover: 0x44B0DD,
     accent_dark: 0x1D6785,
     accent_deep: 0x17495E,
     deep: 0x0C1116,
     selection: 0x04719E,
+    link: 0x44B0DD,
     success: 0x48C78E,
     warning: 0xE3B341,
     danger: 0xF06A6A,
 };
 
-/// Fluent's selection/data ramp, lightest first. The accent is separate.
-const FLUENT_BLUES: Blues = Blues {
-    chart: [0x98D3EB, 0x51BEEC, 0x0DADF0, 0x0688BE, 0x025173],
-    active_border: 0x089BD8,
-    highlight: 0x51BEEC,
-    drag: 0x0688BE,
+/// Fluent's light palette: the same blue on Windows' light neutral surfaces.
+const FLUENT_LIGHT: Palette = Palette {
+    background: 0xF3F3F3,
+    surface: 0xFFFFFF,
+    surface_alt: 0xF6F6F6,
+    surface_hover: 0xE9E9E9,
+    border: 0xD6D6D6,
+    foreground: 0x1B1B1B,
+    muted: 0x5C5C5C,
+    on_accent: 0xFFFFFF,
+    on_secondary: 0x1B1B1B,
+    on_active: 0xFFFFFF,
+    on_success: 0xFFFFFF,
+    on_warning: 0x1B1B1B,
+    on_danger: 0xFFFFFF,
+    accent: 0x0078D4,
+    accent_hover: 0x2B88D8,
+    accent_dark: 0x005494,
+    accent_deep: 0x003E6B,
+    deep: 0xFFFFFF,
+    selection: 0x0078D4,
+    link: 0x0067C0,
+    success: 0x107C10,
+    warning: 0xEAA300,
+    danger: 0xC42B1C,
+};
+
+/// Material 3's baseline light scheme, with the surface containers as the
+/// panel and field backgrounds.
+const MATERIAL_LIGHT: Palette = Palette {
+    background: 0xFEF7FF,
+    surface: 0xF7F2FA,
+    surface_alt: 0xF3EDF7,
+    surface_hover: 0xECE6F0,
+    border: 0xCAC4D0,
+    foreground: 0x1D1B20,
+    muted: 0x49454F,
+    on_accent: 0xFFFFFF,
+    on_secondary: 0x4A4459,
+    on_active: 0x21005D,
+    on_success: 0xFFFFFF,
+    on_warning: 0xFFFFFF,
+    on_danger: 0xFFFFFF,
+    accent: 0x6750A4,
+    accent_hover: 0x8069B4,
+    accent_dark: 0xEADDFF,
+    accent_deep: 0xD0BCFF,
+    deep: 0xFFFFFF,
+    selection: 0x6750A4,
+    link: 0x6750A4,
+    success: 0x006C4E,
+    warning: 0x974800,
+    danger: 0xB3261E,
+};
+
+/// Material 3's baseline dark scheme.
+const MATERIAL_DARK: Palette = Palette {
+    background: 0x141218,
+    surface: 0x1D192B,
+    surface_alt: 0x211F26,
+    surface_hover: 0x2B2930,
+    border: 0x49454F,
+    foreground: 0xE6E0E9,
+    muted: 0xCAC4D0,
+    on_accent: 0x381E72,
+    on_secondary: 0xE8DEF8,
+    on_active: 0xEADDFF,
+    on_success: 0x003824,
+    on_warning: 0x462A00,
+    on_danger: 0x601410,
+    accent: 0xD0BCFF,
+    accent_hover: 0xEADDFF,
+    accent_dark: 0x4A4458,
+    accent_deep: 0x332D41,
+    deep: 0x0F0D13,
+    selection: 0x6750A4,
+    link: 0xD0BCFF,
+    success: 0x8CD6AF,
+    warning: 0xFFB95C,
+    danger: 0xF2B8B5,
 };
 
 /// Sheikah's navy ground, cyan live color, stone borders, and amber selection.
@@ -162,29 +308,103 @@ const SHEIKAH: Palette = Palette {
     border: 0x7A6544,
     foreground: 0xD6F3FF,
     muted: 0x7FA8BF,
-    bright: 0xEAFBFF,
+    on_accent: 0x060F17,
+    on_secondary: 0xEAFBFF,
+    on_active: 0xEAFBFF,
+    on_success: 0x060F17,
+    on_warning: 0x0A1624,
+    on_danger: 0x060F17,
     accent: 0x38D4FF,
     accent_hover: 0x6FE3FF,
-    accent_dark: 0x1C7F9E,
+    accent_dark: 0x17708C,
     accent_deep: 0x11485C,
     deep: 0x060F17,
     selection: 0x123F52,
+    link: 0x6FE3FF,
     success: 0x35E8B9,
     warning: 0xF5B83D,
     danger: 0xFF6B6B,
 };
 
+/// The classic desktop: silver surfaces, navy selection, and a teal accent.
+const WINDOWS_9X: Palette = Palette {
+    background: 0xC0C0C0,
+    surface: 0xC0C0C0,
+    surface_alt: 0xDFDFDF,
+    surface_hover: 0xE9E9E9,
+    border: 0x808080,
+    foreground: 0x000000,
+    muted: 0x6A6A6A,
+    on_accent: 0xFFFFFF,
+    on_secondary: 0x000000,
+    on_active: 0xFFFFFF,
+    on_success: 0xFFFFFF,
+    on_warning: 0x000000,
+    on_danger: 0xFFFFFF,
+    accent: 0x000080,
+    accent_hover: 0x1084D0,
+    accent_dark: 0x000080,
+    accent_deep: 0x000040,
+    deep: 0xFFFFFF,
+    selection: 0x000080,
+    link: 0x0000FF,
+    success: 0x008000,
+    warning: 0x808000,
+    danger: 0xAA0000,
+};
+
+/// Fluent's selection/data ramp, lightest first. The accent is separate.
+const FLUENT_DATA: DataColors = DataColors {
+    chart: [0x98D3EB, 0x51BEEC, 0x0DADF0, 0x0688BE, 0x025173],
+    active_border: 0x089BD8,
+    highlight: 0x51BEEC,
+    drag: 0x0688BE,
+};
+
+/// The light counterpart of Fluent's ramp, for the light surfaces.
+const FLUENT_LIGHT_DATA: DataColors = DataColors {
+    chart: [0x9CD3F5, 0x5FB6E9, 0x2A93D4, 0x0078D4, 0x005494],
+    active_border: 0x0078D4,
+    highlight: 0x0067C0,
+    drag: 0x005494,
+};
+
+/// Material's data colors follow its roles: primary, tertiary, success,
+/// warning, and the neutral on-surface variant.
+const MATERIAL_LIGHT_DATA: DataColors = DataColors {
+    chart: [0x6750A4, 0x7D5260, 0x006C4E, 0x974800, 0x625B71],
+    active_border: 0x6750A4,
+    highlight: 0x6750A4,
+    drag: 0xD0BCFF,
+};
+
+/// The dark counterpart of Material's roles.
+const MATERIAL_DARK_DATA: DataColors = DataColors {
+    chart: [0xD0BCFF, 0xEFB8C8, 0x8CD6AF, 0xFFB95C, 0xCAC4D0],
+    active_border: 0xD0BCFF,
+    highlight: 0xD0BCFF,
+    drag: 0x4A4458,
+};
+
 /// Sheikah's cyan selection/data ramp, lightest first.
-const SHEIKAH_BLUES: Blues = Blues {
+const SHEIKAH_DATA: DataColors = DataColors {
     chart: [0xA8E9FF, 0x6FDCFF, 0x38D4FF, 0x1AA8D6, 0x0B6E96],
     active_border: 0x2FC3EE,
     highlight: 0x7FE4FF,
     drag: 0x1AA8D6,
 };
 
-/// One blue ramp keeps charts, selection, drag indicators, and highlights on
-/// the same hue.
-struct Blues {
+/// The classic desktop's sixteen-color palette, in the order the charts use.
+const WINDOWS_9X_DATA: DataColors = DataColors {
+    chart: [0x000080, 0x008080, 0x008000, 0x800000, 0x808000],
+    active_border: 0x000080,
+    highlight: 0x000080,
+    drag: 0x000040,
+};
+
+/// One ramp keeps charts, selection, drag indicators, and highlights on the
+/// same family.
+struct DataColors {
     /// The five chart colors, lightest first.
     chart: [u32; 5],
     active_border: u32,
@@ -213,6 +433,15 @@ pub(crate) fn accent(cx: &App) -> Hsla {
     cx.try_global::<CurrentTheme>()
         .and_then(|current| current.accent)
         .unwrap_or_else(|| Theme::global(cx).accent)
+}
+
+/// The classic desktop's frame: a highlight along the top and left, a shadow
+/// along the bottom and right. Other themes draw no frame.
+pub(crate) fn classic_edges(cx: &App) -> Option<(Hsla, Hsla)> {
+    match current(cx) {
+        Kind::Windows9x => Some((color(0xFFFFFF), color(0x808080))),
+        _ => None,
+    }
 }
 
 /// The one translucent ground wash. Root and dock tokens stay transparent so
@@ -433,9 +662,11 @@ fn apply_palette(
     });
     // Reload even if the mode is unchanged. The built-in palettes only paint some fields, so a
     // switch from System Dark must start from a clean GPUI Kit palette too.
-    let mode = system
-        .as_ref()
-        .map_or(ThemeMode::Dark, |system| system.theme.mode);
+    let mode = match (&system, kind) {
+        (Some(system), _) => system.theme.mode,
+        (None, Kind::System) => ThemeMode::Dark,
+        (None, kind) => kind.mode(),
+    };
     Theme::change(mode, None, cx);
 
     if let Some(SystemPalette { theme: system, .. }) = system {
@@ -458,7 +689,7 @@ fn apply_builtin_palette(kind: Kind, cx: &mut App) {
         theme.font_family = "Noto Sans".into();
         theme.radius = gpui_kit::px(kind.radius());
         theme.radius_lg = gpui_kit::px(kind.radius_lg());
-        theme.shadow = true;
+        theme.shadow = kind.shadow();
         theme.focus_ring = true;
 
         let palette = kind.palette();
@@ -469,7 +700,9 @@ fn apply_builtin_palette(kind: Kind, cx: &mut App) {
         let border = color(palette.border);
         let foreground = color(palette.foreground);
         let muted = color(palette.muted);
-        let bright = color(palette.bright);
+        let on_accent = color(palette.on_accent);
+        let on_secondary = color(palette.on_secondary);
+        let on_active = color(palette.on_active);
         let accent = color(palette.accent);
         let accent_hover = color(palette.accent_hover);
         let accent_dark = color(palette.accent_dark);
@@ -482,26 +715,30 @@ fn apply_builtin_palette(kind: Kind, cx: &mut App) {
         colors.foreground = foreground;
         colors.border = border;
         colors.accent = accent;
-        colors.accent_foreground = bright;
+        colors.accent_foreground = on_accent;
 
         colors.primary = accent;
         colors.primary_hover = accent_hover;
         colors.primary_active = accent_deep;
-        colors.primary_foreground = bright;
+        colors.primary_foreground = on_accent;
 
         colors.secondary = surface_alt;
         colors.secondary_hover = surface_hover;
         colors.secondary_active = accent_dark;
-        colors.secondary_foreground = bright;
+        colors.secondary_foreground = on_secondary;
 
         colors.button = surface_alt;
         colors.button_hover = surface_hover;
         colors.button_active = accent_dark;
-        colors.button_foreground = bright;
+        colors.button_foreground = on_secondary;
         colors.button_primary = accent;
         colors.button_primary_hover = accent_hover;
         colors.button_primary_active = accent_deep;
-        colors.button_primary_foreground = bright;
+        colors.button_primary_foreground = on_accent;
+        colors.button_secondary = surface_alt;
+        colors.button_secondary_hover = surface_hover;
+        colors.button_secondary_active = accent_dark;
+        colors.button_secondary_foreground = on_secondary;
 
         colors.button_danger = danger.alpha(0.16);
         colors.button_danger_foreground = danger;
@@ -526,40 +763,42 @@ fn apply_builtin_palette(kind: Kind, cx: &mut App) {
         colors.table_active = accent_dark;
         colors.table_active_border = accent;
         colors.table_head = surface_alt;
-        colors.table_head_foreground = bright;
+        colors.table_head_foreground = foreground;
         colors.table_row_border = border;
 
         colors.tab_foreground = muted;
         colors.tab_active = accent_dark;
-        colors.tab_active_foreground = bright;
+        colors.tab_active_foreground = on_active;
 
         colors.title_bar_border = border;
         colors.status_bar_border = border;
         colors.selection = color(palette.selection);
-        colors.link = accent_hover;
+        colors.link = color(palette.link);
+        colors.link_hover = accent_hover;
+        colors.link_active = accent_dark;
         colors.ring = accent;
 
-        let blues = kind.blues();
-        colors.chart_1 = color(blues.chart[0]);
-        colors.chart_2 = color(blues.chart[1]);
-        colors.chart_3 = color(blues.chart[2]);
-        colors.chart_4 = color(blues.chart[3]);
-        colors.chart_5 = color(blues.chart[4]);
-        colors.list_active_border = color(blues.active_border);
-        colors.table_active_border = color(blues.active_border);
-        colors.list_highlight_foreground = color(blues.highlight);
-        colors.drag_border = color(blues.drag);
+        let data = kind.data();
+        colors.chart_1 = color(data.chart[0]);
+        colors.chart_2 = color(data.chart[1]);
+        colors.chart_3 = color(data.chart[2]);
+        colors.chart_4 = color(data.chart[3]);
+        colors.chart_5 = color(data.chart[4]);
+        colors.list_active_border = color(data.active_border);
+        colors.table_active_border = color(data.active_border);
+        colors.list_highlight_foreground = color(data.highlight);
+        colors.drag_border = color(data.drag);
         // The drop target is a wash, so what is under it stays visible.
-        colors.drop_target = color(blues.drag).alpha(0.22);
+        colors.drop_target = color(data.drag).alpha(0.22);
 
         colors.success = color(palette.success);
-        colors.success_foreground = bright;
+        colors.success_foreground = color(palette.on_success);
         colors.warning = color(palette.warning);
-        colors.warning_foreground = color(palette.background);
+        colors.warning_foreground = color(palette.on_warning);
         colors.danger = danger;
-        colors.danger_foreground = bright;
+        colors.danger_foreground = color(palette.on_danger);
         colors.info = accent;
-        colors.info_foreground = bright;
+        colors.info_foreground = on_accent;
 
         colors.switch = surface_alt;
         colors.switch_thumb = accent;
@@ -693,7 +932,7 @@ mod tests {
     fn switching_away_from_system_restores_each_builtin_palette(cx: &mut TestAppContext) {
         cx.update(gpui_kit::init);
         let native = NativeTheme::preset(Preset::Windows11).resolve(&ThemeContext::dark());
-        for kind in [Kind::FluentDark, Kind::SheikahSlate] {
+        for kind in Kind::ALL.into_iter().filter(|kind| *kind != Kind::System) {
             cx.update(|cx| apply(kind, 1., 0.5, cx));
             let before = cx.update(|cx| Theme::global(cx).tokens);
             let mapped = SystemPalette::map(&native).expect("map a bundled theme");
@@ -944,7 +1183,7 @@ mod tests {
         cx.update(|cx| apply(Kind::SheikahSlate, 1., backdrop::DEFAULT_OPACITY, cx));
 
         let colors = cx.update(|cx| Theme::global(cx).colors);
-        let anchor = color(SHEIKAH_BLUES.chart[4]);
+        let anchor = color(SHEIKAH_DATA.chart[4]);
         let roles = [
             colors.chart_1,
             colors.chart_2,
@@ -962,6 +1201,65 @@ mod tests {
                 "a Sheikah data role drifted off the ramp's hue: {role:?} vs {anchor:?}"
             );
         }
-        assert_eq!(colors.drop_target, color(SHEIKAH_BLUES.drag).alpha(0.22));
+        assert_eq!(colors.drop_target, color(SHEIKAH_DATA.drag).alpha(0.22));
+    }
+
+    #[gpui_kit::test]
+    fn every_theme_loads_the_mode_it_asks_for(cx: &mut TestAppContext) {
+        cx.update(gpui_kit::init);
+        for (kind, mode) in [
+            (Kind::FluentDark, ThemeMode::Dark),
+            (Kind::FluentLight, ThemeMode::Light),
+            (Kind::MaterialLight, ThemeMode::Light),
+            (Kind::MaterialDark, ThemeMode::Dark),
+            (Kind::SheikahSlate, ThemeMode::Dark),
+            (Kind::Windows9x, ThemeMode::Light),
+        ] {
+            cx.update(|cx| apply(kind, 1., backdrop::DEFAULT_OPACITY, cx));
+            assert_eq!(
+                cx.update(|cx| Theme::global(cx).mode),
+                mode,
+                "{kind:?} has to load as a {mode:?} theme"
+            );
+        }
+    }
+
+    #[gpui_kit::test]
+    fn the_classic_theme_is_square_and_shadowless(cx: &mut TestAppContext) {
+        cx.update(gpui_kit::init);
+        cx.update(|cx| apply(Kind::Windows9x, 1., backdrop::DEFAULT_OPACITY, cx));
+
+        let theme = cx.update(|cx| Theme::global(cx).clone());
+        assert_eq!(theme.radius, px(0.));
+        assert_eq!(theme.radius_lg, px(0.));
+        assert!(!theme.shadow, "the classic desktop draws no soft shadows");
+        assert_eq!(theme.colors.background, color(WINDOWS_9X.background));
+        assert_eq!(theme.colors.accent, color(WINDOWS_9X.accent));
+    }
+
+    #[gpui_kit::test]
+    fn every_theme_keeps_its_text_readable(cx: &mut TestAppContext) {
+        cx.update(gpui_kit::init);
+        for kind in Kind::ALL.into_iter().filter(|kind| *kind != Kind::System) {
+            cx.update(|cx| apply(kind, 1., backdrop::DEFAULT_OPACITY, cx));
+            let colors = cx.update(|cx| Theme::global(cx).colors);
+            let pairs = [
+                ("primary", colors.primary, colors.primary_foreground),
+                ("secondary", colors.secondary, colors.secondary_foreground),
+                ("active", colors.tab_active, colors.tab_active_foreground),
+                ("success", colors.success, colors.success_foreground),
+                ("warning", colors.warning, colors.warning_foreground),
+                ("danger", colors.danger, colors.danger_foreground),
+                (
+                    "table head",
+                    colors.table_head,
+                    colors.table_head_foreground,
+                ),
+            ];
+            for (name, fill, text) in pairs {
+                let ratio = srgb(text).contrast_ratio(srgb(fill));
+                assert!(ratio >= 4.5, "{kind:?} {name} text is too faint: {ratio}");
+            }
+        }
     }
 }
