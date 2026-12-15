@@ -15,7 +15,7 @@ use gpui_kit::{
 /// Caps form width so labels and inputs remain readable on wide windows.
 pub const CONTENT_WIDTH: f32 = 960.;
 
-const GRID_CELL: f32 = 20.;
+const GRID_CELL: f32 = 80.;
 
 /// Paints the Sheikah Slate's faint grid behind all surfaces.
 pub fn grid(color: Hsla) -> Canvas<(usize, usize)> {

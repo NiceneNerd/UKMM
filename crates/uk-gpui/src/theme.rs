@@ -150,7 +150,7 @@ impl Kind {
     /// The Sheikah ground grid's color, or `None` for the other themes.
     pub fn grid(self) -> Option<Hsla> {
         match self {
-            Kind::SheikahSlate => Some(color(0x1B4766)),
+            Kind::SheikahSlate => Some(color(0x162832)),
             _ => None,
         }
     }
@@ -318,27 +318,27 @@ const MATERIAL_DARK: Palette = Palette {
     danger: 0xF2B8B5,
 };
 
-/// Sheikah's navy ground, cyan live color, stone borders, and amber selection.
+/// Sheikah's dark, desaturated ground, cyan live color, and quiet stone borders.
 const SHEIKAH: Palette = Palette {
-    background: 0x0A1624,
-    surface: 0x0F2236,
-    surface_alt: 0x132B41,
-    surface_hover: 0x1C3C57,
-    border: 0x7A6544,
-    foreground: 0xD6F3FF,
-    muted: 0x7FA8BF,
+    background: 0x070D12,
+    surface: 0x0D181F,
+    surface_alt: 0x111F27,
+    surface_hover: 0x182B34,
+    border: 0x454137,
+    foreground: 0xD5E5EA,
+    muted: 0x8299A3,
     on_accent: 0x060F17,
     on_secondary: 0xEAFBFF,
     on_active: 0xEAFBFF,
     on_success: 0x060F17,
-    on_warning: 0x0A1624,
+    on_warning: 0x070D12,
     on_danger: 0x060F17,
     accent: 0x38D4FF,
     accent_hover: 0x6FE3FF,
-    active: 0x17708C,
+    active: 0x17414E,
     accent_deep: 0x11485C,
-    input: 0x060F17,
-    selection: 0x123F52,
+    input: 0x050B0F,
+    selection: 0x102F3A,
     progress: 0x17708C,
     link: 0x6FE3FF,
     success: 0x35E8B9,
@@ -1199,6 +1199,20 @@ mod tests {
             cx.update(|cx| current(cx)),
             Kind::SheikahSlate,
             "the applied theme has to be the current one"
+        );
+    }
+
+    #[gpui_kit::test]
+    fn the_sheikah_grid_stays_behind_the_chrome(cx: &mut TestAppContext) {
+        cx.update(gpui_kit::init);
+        cx.update(|cx| apply(Kind::SheikahSlate, 1., backdrop::DEFAULT_OPACITY, cx));
+
+        let grid = Kind::SheikahSlate.grid().expect("the Sheikah ground grid");
+        let ground = color(SHEIKAH.background);
+        let contrast = srgb(grid).contrast_ratio(srgb(ground));
+        assert!(
+            contrast < 1.5,
+            "the decorative grid must not compete with the interface: {contrast}"
         );
     }
 

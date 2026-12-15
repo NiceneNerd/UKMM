@@ -118,9 +118,10 @@ installation. Use it if you want, or don't; it's up to you.
   selected row takes the primary container's color with its matching text
   color. Where Roboto is installed, the interface uses it.
   **Sheikah Slate** is modelled on the Sheikah Slate from Breath of the Wild:
-  a navy ground with a faint blue grid behind the chrome, squared-off corners,
-  stone hairlines between surfaces, and cyan for whatever is live — the
-  selected page, the active tab, and the accent on buttons.
+  a near-black blue ground with a sparse, low-contrast grid behind the chrome,
+  squared-off corners, muted stone hairlines between surfaces, and cyan for
+  whatever is live — the selected page, the active tab, and the accent on
+  buttons.
   **Windows 9x** is the classic desktop: silver surfaces, solid navy selection
   with white text, square corners, and no soft shadows. UKMM's own panels,
   table headers, and field areas carry the era's two-step raised and sunken
