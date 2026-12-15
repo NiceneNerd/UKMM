@@ -12,7 +12,8 @@ use std::{
 
 use gpui_kit::{
     App, ClickEvent, Context, Div, Entity, FocusHandle, FontWeight, Image, ImageFormat,
-    IntoElement, ObjectFit, Render, SharedString, Stateful, Subscription, TestSupportExt, Window,
+    IntoElement, ObjectFit, Pixels, Render, SharedString, Stateful, Subscription, TestSupportExt,
+    Window,
     base::ObservedElement,
     component::{
         Disableable, Icon, Sizable, WindowExt,
@@ -782,18 +783,33 @@ pub fn hero_card(
         .flex_col()
         .justify_end()
         .child(match preview {
-            Some(preview) => hero_image(preview),
+            Some(preview) => hero_image(preview, theme.radius_lg),
             None => hero_placeholder(theme),
         })
-        .child(div().absolute().inset_0().bg(theme.background.alpha(0.25)))
-        .child(div().absolute().inset_0().bg(linear_gradient(
-            0.,
-            linear_color_stop(theme.background.alpha(0.94), 0.),
-            linear_color_stop(theme.background.alpha(0.), 1.),
-        )))
+        .child(
+            div()
+                .absolute()
+                .inset_0()
+                .rounded(theme.radius_lg)
+                .bg(theme.background.alpha(0.25)),
+        )
+        .child(
+            div()
+                .absolute()
+                .inset_0()
+                .rounded(theme.radius_lg)
+                .bg(linear_gradient(
+                    0.,
+                    linear_color_stop(theme.background.alpha(0.94), 0.),
+                    linear_color_stop(theme.background.alpha(0.), 1.),
+                )),
+        )
 }
 
-pub fn hero_image(preview: impl Into<gpui_kit::ImageSource>) -> gpui_kit::AnyElement {
+pub fn hero_image(
+    preview: impl Into<gpui_kit::ImageSource>,
+    radius: Pixels,
+) -> gpui_kit::AnyElement {
     div()
         .id("info-hero-image-layer")
         .test_support()
@@ -808,6 +824,9 @@ pub fn hero_image(preview: impl Into<gpui_kit::ImageSource>) -> gpui_kit::AnyEle
             img(preview.into())
                 .size_full()
                 .object_fit(ObjectFit::Cover)
+                // The card's overflow mask is rectangular, so the painted
+                // image and overlays need the corner radius themselves.
+                .rounded(radius)
                 .id("info-hero-image")
                 .test_support(),
         )
