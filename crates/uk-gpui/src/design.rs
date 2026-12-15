@@ -65,57 +65,67 @@ pub fn card(theme: &Theme, cx: &App) -> Div {
         .border_color(theme.border)
         .shadow_sm()
         .relative();
-    if let Some(frame) = classic_frame(cx) {
+    if let Some(frame) = classic_frame(cx, false) {
         card = card.child(frame);
     }
     card
 }
 
-/// The classic desktop's raised edge: a highlight along the top and left, a
-/// shadow along the bottom and right. The frame is drawn first, so the
-/// content a caller adds later paints over it.
-fn classic_frame(cx: &App) -> Option<Div> {
-    let (highlight, shadow) = crate::theme::classic_edges(cx)?;
+/// The classic desktop's two-step bevel: an outer and an inner edge. A raised
+/// frame lights the top and left; a sunken field lights the bottom and right.
+/// The frame is drawn first, so the content a caller adds later paints over it.
+pub(crate) fn classic_frame(cx: &App, sunken: bool) -> Option<Div> {
+    let edges = crate::theme::classic_edges(cx)?;
+    let (outer_light, outer_dark, inner_light, inner_dark) = if sunken {
+        (edges.shadow, edges.highlight, edges.frame, edges.face)
+    } else {
+        (edges.highlight, edges.frame, edges.face, edges.shadow)
+    };
+    let line = |color, vertical, offset: f32, end: bool| {
+        let line = div().absolute().bg(color);
+        match (vertical, end) {
+            (true, false) => {
+                line.top_0()
+                    .bottom_0()
+                    .left(px(offset))
+                    .w(px(1.))
+                    .into_any_element()
+            }
+            (true, true) => {
+                line.top_0()
+                    .bottom_0()
+                    .right(px(offset))
+                    .w(px(1.))
+                    .into_any_element()
+            }
+            (false, false) => {
+                line.left_0()
+                    .right_0()
+                    .top(px(offset))
+                    .h(px(1.))
+                    .into_any_element()
+            }
+            (false, true) => {
+                line.left_0()
+                    .right_0()
+                    .bottom(px(offset))
+                    .h(px(1.))
+                    .into_any_element()
+            }
+        }
+    };
     Some(
         div()
             .absolute()
             .inset_0()
-            .child(
-                div()
-                    .absolute()
-                    .top_0()
-                    .left_0()
-                    .right_0()
-                    .h(px(1.))
-                    .bg(highlight),
-            )
-            .child(
-                div()
-                    .absolute()
-                    .top_0()
-                    .left_0()
-                    .bottom_0()
-                    .w(px(1.))
-                    .bg(highlight),
-            )
-            .child(
-                div()
-                    .absolute()
-                    .bottom_0()
-                    .left_0()
-                    .right_0()
-                    .h(px(1.))
-                    .bg(shadow),
-            )
-            .child(
-                div()
-                    .absolute()
-                    .top_0()
-                    .right_0()
-                    .bottom_0()
-                    .w(px(1.))
-                    .bg(shadow),
-            ),
+            .child(line(outer_light, true, 0., false))
+            .child(line(outer_light, false, 0., false))
+            .child(line(outer_dark, true, 0., true))
+            .child(line(outer_dark, false, 0., true))
+            .child(line(inner_light, true, 1., false))
+            .child(line(inner_light, false, 1., false))
+            .child(line(inner_dark, true, 1., true))
+            .child(line(inner_dark, false, 1., true)),
     )
 }
 

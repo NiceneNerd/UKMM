@@ -114,19 +114,27 @@ installation. Use it if you want, or don't; it's up to you.
   **Fluent Light** is its counterpart on Windows' light neutral surfaces.
   **Material Light** and **Material Dark** paint the same workbench from
   Material 3's baseline palettes: tonal surfaces, a purple primary, and
-  rounded corners.
+  rounded corners. Cards use Material's 12 px radius, dialogs 28 px, and a
+  selected row takes the primary container's color with its matching text
+  color. Where Roboto is installed, the interface uses it.
   **Sheikah Slate** is modelled on the Sheikah Slate from Breath of the Wild:
   a navy ground with a faint blue grid behind the chrome, squared-off corners,
   stone hairlines between surfaces, and cyan for whatever is live — the
   selected page, the active tab, and the accent on buttons.
-  **Windows 9x** is the classic desktop: silver surfaces, navy selection,
-  square corners, and no soft shadows. The window frames UKMM's own cards with
-  the era's raised edge.
+  **Windows 9x** is the classic desktop: silver surfaces, solid navy selection
+  with white text, square corners, and no soft shadows. UKMM's own panels,
+  table headers, and field areas carry the era's two-step raised and sunken
+  edges, and the mod list's checkboxes are white sunken squares with a navy
+  check. Where MS Sans Serif or Tahoma is installed, the interface uses it.
   **System** uses the desktop's light or dark palette and accent where
   available, or a platform preset if they can't be read. It updates as the
   desktop reports appearance changes, without changing UKMM's fonts or window
   opacity setting. The selected theme applies to every UKMM window and is
   remembered between sessions.
+
+  The GPUI frontend uses system fonts throughout; no font files are bundled.
+  Each theme names a family with the platform's CJK faces behind it, so a
+  family you don't have installed falls back to the system UI font.
 - Most of the Packaging tab is self-explanatory if you understand [packaging
   UKMM mods](./mod_format.md).
 - Settings is not a docked tab: it opens in its own window from the gear

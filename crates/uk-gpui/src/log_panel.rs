@@ -424,7 +424,7 @@ impl LogUi {
                     .id("log-counts")
                     .test_support()
                     .flex_shrink_0()
-                    .font(gpui_kit::font("Noto Sans Mono"))
+                    .font(gpui_kit::font(Theme::global(cx).mono_font_family.clone()))
                     .text_size(px(12.))
                     .text_color(ui.muted_foreground)
                     .truncate()
@@ -539,8 +539,15 @@ impl Render for LogUi {
                             return div().into_any_element();
                         };
                         let color = level_color(&line, cx);
-                        render_row(line, index, color, theme.muted_foreground, theme.radius)
-                            .into_any_element()
+                        render_row(
+                            line,
+                            index,
+                            color,
+                            theme.muted_foreground,
+                            theme.radius,
+                            theme.mono_font_family.clone(),
+                        )
+                        .into_any_element()
                     })
                     .size_full(),
                 )
@@ -593,6 +600,7 @@ fn render_row(
     level_color: Hsla,
     muted_color: Hsla,
     radius: gpui_kit::Pixels,
+    mono: gpui_kit::SharedString,
 ) -> impl IntoElement {
     let target = if line.target.is_empty() {
         "—".to_string()
@@ -616,7 +624,7 @@ fn render_row(
             .flex()
             .items_start()
             .gap_2()
-            .font(gpui_kit::font("Noto Sans Mono"))
+            .font(gpui_kit::font(mono))
             .text_size(px(12.5))
             .line_height(px(LINE_HEIGHT))
             .cursor_pointer()

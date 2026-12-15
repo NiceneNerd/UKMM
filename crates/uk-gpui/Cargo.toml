@@ -22,7 +22,6 @@ tempfile = "3.3"
 tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.20", features = ["env-filter"] }
 uk-app = { path = "../uk-app" }
-uk-fonts = { path = "../uk-fonts" }
 uk-localization = { path = "../uk-localization" }
 
 [dev-dependencies]

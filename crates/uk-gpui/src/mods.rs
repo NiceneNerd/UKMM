@@ -455,13 +455,17 @@ impl ModsUi {
                 170.,
                 div().px_3().pb_2().children(files.into_iter().map(|file| {
                     div()
-                        .font(gpui_kit::font("Noto Sans Mono"))
+                        .font(gpui_kit::font(Theme::global(cx).mono_font_family.clone()))
                         .text_size(px(12.5))
                         .child(file.to_string())
                 })),
                 window,
                 cx,
             ))
+            .relative()
+            .when_some(design::classic_frame(cx, false), |this, frame| {
+                this.child(frame)
+            })
     }
 }
 
@@ -494,7 +498,11 @@ impl Render for ModsUi {
                     .overflow_hidden()
                     .track_focus(&self.focus)
                     .on_key_down(cx.listener(Self::handle_key_down))
-                    .child(table),
+                    .relative()
+                    .child(table)
+                    .when_some(design::classic_frame(cx, true), |this, frame| {
+                        this.child(frame)
+                    }),
             )
             .when(pending, |this| this.child(self.render_pending(window, cx)))
             .test_support()
@@ -631,6 +639,10 @@ impl TableDelegate for ModsDelegate {
             }))
             .child(label)
             .child(arrow)
+            .relative()
+            .when_some(design::classic_frame(cx, false), |this, frame| {
+                this.child(frame)
+            })
             .into_any_element()
     }
 
@@ -645,23 +657,29 @@ impl TableDelegate for ModsDelegate {
         };
         let selected = self.view.read(cx).selected().contains(&id);
         let accent = theme::accent(cx);
+        let selection = theme::selection(cx);
 
         div()
             .id(("mod-row", id.0))
             // The selection cue is an overlay, not a border, so toggling it
             // never shifts the cells.
             .when(selected, |this| {
-                this.relative().child(
-                    div().absolute().inset_0().bg(accent.alpha(0.2)).child(
-                        div()
-                            .absolute()
-                            .top_0()
-                            .bottom_0()
-                            .left_0()
-                            .w(px(2.))
-                            .bg(accent),
-                    ),
-                )
+                match selection {
+                    theme::Selection::AccentWash => {
+                        this.relative().child(
+                            div().absolute().inset_0().bg(accent.alpha(0.2)).child(
+                                div()
+                                    .absolute()
+                                    .top_0()
+                                    .bottom_0()
+                                    .left_0()
+                                    .w(px(2.))
+                                    .bg(accent),
+                            ),
+                        )
+                    }
+                    theme::Selection::Solid { fill, .. } => this.bg(fill),
+                }
             })
             .on_click(cx.listener(move |table, event: &ClickEvent, window, cx| {
                 let id = table.delegate().id_at(row_ix, cx).unwrap_or(id);
@@ -710,6 +728,11 @@ impl TableDelegate for ModsDelegate {
             return div().into_any_element();
         };
         let id = entry.id;
+        let selected = self.view.read(cx).selected().contains(&id);
+        let selected_text = match (selected, theme::selection(cx)) {
+            (true, theme::Selection::Solid { foreground, .. }) => Some(foreground),
+            _ => None,
+        };
         let name = entry.meta.name.to_string();
         let enable_accessible_label = format_message(
             self.localizer.read(cx).get("Mod_Enable_Accessible"),
@@ -731,7 +754,17 @@ impl TableDelegate for ModsDelegate {
                     .h_full()
                     .flex()
                     .items_center()
-                    .child(
+                    .child(if theme::current(cx) == theme::Kind::Windows9x {
+                        classic_checkbox(
+                            id,
+                            enabled,
+                            disabled,
+                            enable_accessible_label,
+                            view,
+                            session,
+                        )
+                        .into_any_element()
+                    } else {
                         Checkbox::new(("mod-enabled", id.0))
                             .checked(enabled)
                             .disabled(disabled)
@@ -747,14 +780,16 @@ impl TableDelegate for ModsDelegate {
                                     },
                                     cx,
                                 );
-                            }),
-                    )
+                            })
+                            .into_any_element()
+                    })
                     .into_any_element()
             }
             1 => {
                 div()
                     .w_full()
                     .truncate()
+                    .when_some(selected_text, |this, color| this.text_color(color))
                     .child(entry.meta.name.to_string())
                     .into_any_element()
             }
@@ -762,6 +797,7 @@ impl TableDelegate for ModsDelegate {
                 div()
                     .w_full()
                     .truncate()
+                    .when_some(selected_text, |this, color| this.text_color(color))
                     .child(
                         self.localizer
                             .read(cx)
@@ -772,6 +808,7 @@ impl TableDelegate for ModsDelegate {
             3 => {
                 div()
                     .w_full()
+                    .when_some(selected_text, |this, color| this.text_color(color))
                     .child(entry.meta.version.to_string())
                     .into_any_element()
             }
@@ -780,6 +817,7 @@ impl TableDelegate for ModsDelegate {
                 let priority = load_index_of(entries, entry.id).unwrap_or_default();
                 div()
                     .w_full()
+                    .when_some(selected_text, |this, color| this.text_color(color))
                     .child(priority.to_string())
                     .into_any_element()
             }
@@ -1131,6 +1169,53 @@ impl TableDelegate for ModsDelegate {
             )
             .into_any_element()
     }
+}
+
+/// The classic desktop's checkbox: a white sunken field with a navy check.
+/// The id matches the toolkit checkbox so keyboard and test addressing agree.
+fn classic_checkbox(
+    id: ModId,
+    enabled: bool,
+    disabled: bool,
+    label: String,
+    view: Entity<SessionView>,
+    session: Arc<Session>,
+) -> impl IntoElement {
+    div()
+        .id(("mod-enabled", id.0))
+        .w(px(13.))
+        .h(px(13.))
+        .bg(gpui_kit::rgb(0xFFFFFF))
+        .border_1()
+        .border_color(gpui_kit::rgb(0x808080))
+        .flex()
+        .items_center()
+        .justify_center()
+        .role(Role::CheckBox)
+        .aria_label(label)
+        .when(!disabled, |this| {
+            this.cursor_pointer().on_click(move |_, _, cx| {
+                cx.stop_propagation();
+                let _ = dispatch_command(
+                    &view,
+                    &session,
+                    Command::SetEnabled {
+                        ids:     vec![id],
+                        enabled: !enabled,
+                    },
+                    cx,
+                );
+            })
+        })
+        .when(enabled, |this| {
+            this.child(
+                div()
+                    .text_color(gpui_kit::rgb(0x000080))
+                    .text_size(px(11.))
+                    .child("✓"),
+            )
+        })
+        .test_support()
 }
 
 /// The ids a context action applies to: the whole selection when the clicked

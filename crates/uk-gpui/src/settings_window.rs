@@ -152,7 +152,7 @@ impl Render for SettingsWindow {
             // transparent (see `theme::apply_window_opacity`).
             .bg(theme::ground_wash(cx))
             .text_color(theme.foreground)
-            .font(theme::ui_font())
+            .font(theme::ui_font(cx))
             .when_some(theme::current(cx).grid(), |this, color| {
                 this.child(
                     div()

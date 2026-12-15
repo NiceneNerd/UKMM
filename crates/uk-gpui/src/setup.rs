@@ -1900,7 +1900,7 @@ impl Render for SetupWizard {
             .size_full()
             .flex()
             .flex_col()
-            .font(crate::theme::ui_font())
+            .font(crate::theme::ui_font(cx))
             .text_color(theme.foreground)
             .child(
                 div()

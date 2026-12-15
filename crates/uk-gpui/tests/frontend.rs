@@ -4571,6 +4571,36 @@ fn a_selection_labels_bulk_context_actions_with_their_count(cx: &mut TestAppCont
 }
 
 #[gpui_kit::test]
+fn the_classic_checkbox_toggles_a_mod(cx: &mut TestAppContext) {
+    cx.update(gpui_kit::init);
+    cx.update(|cx| theme::apply(theme::Kind::Windows9x, 1., 0.5, cx));
+    let (_dir, session) = temp_session();
+    let session = Arc::new(session);
+    let events = session.subscribe();
+    let snapshot = snapshot(vec![mod_entry(1, "Charlie", true)]);
+    let (window, _mods, _view) = open_mods_window(cx, session, snapshot);
+    assert_eq!(cx.read(|cx| theme::current(cx)), theme::Kind::Windows9x);
+
+    cx.update_window(window.into(), |_, window, cx| {
+        window.render_frame(cx);
+        assert_eq!(
+            window.find(("mod-enabled", 1usize)).label(),
+            Some("Enable mod Charlie")
+        );
+        window.click(("mod-enabled", 1usize), cx);
+    })
+    .expect("toggle the classic checkbox");
+
+    assert!(
+        matches!(
+            events.recv_timeout(std::time::Duration::from_secs(2)),
+            Ok(Event::JobStarted(_))
+        ),
+        "the classic checkbox did not dispatch SetEnabled"
+    );
+}
+
+#[gpui_kit::test]
 fn busy_state_gates_mod_actions(cx: &mut TestAppContext) {
     cx.update(gpui_kit::init);
     let (_dir, session) = temp_session();

@@ -1,8 +1,7 @@
 //! Startup: the application, its window, and its first frame.
 //!
 //! Everything here runs before the first frame, while changing global state is
-//! still safe: the text system gets its faces, the theme gets a palette, and
-//! the window gets its size.
+//! still safe: the theme gets a palette and the window gets its size.
 
 use std::{cell::RefCell, rc::Rc};
 
@@ -33,7 +32,6 @@ pub fn run(ipc: Receiver<IpcMessage>, mode: Option<Platform>) -> Result<()> {
         let failure = failure.clone();
         move |cx: &mut App| {
             gpui_kit::init(cx);
-            assets::register_fonts(cx);
             // A palette to open with; the persisted theme is applied once
             // the state is known.
             theme::apply(theme::Kind::FluentDark, 1., backdrop::DEFAULT_OPACITY, cx);

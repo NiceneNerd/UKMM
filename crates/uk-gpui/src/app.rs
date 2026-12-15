@@ -1818,7 +1818,7 @@ impl Render for App {
             return div()
                 .size_full()
                 .relative()
-                .font(theme::ui_font())
+                .font(theme::ui_font(cx))
                 .bg(theme::ground_wash(cx))
                 .text_color(gpui_kit::component::theme::Theme::global(cx).foreground)
                 .when_some(theme::current(cx).grid(), |this, color| {
@@ -1932,7 +1932,7 @@ impl Render for App {
             .flex()
             .flex_col()
             // The UI font carries the CJK fallback chain; see `theme::ui_font`.
-            .font(theme::ui_font())
+            .font(theme::ui_font(cx))
             // This root is the only place the frosted backdrop gets its tint:
             // the Root surface and the dock's tab groups paint a transparent
             // `tokens.background`, so a second wash would stack and hide it.

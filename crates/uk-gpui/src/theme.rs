@@ -9,7 +9,8 @@
 //!
 //! The font stack is the other half of the theme: GPUI resolves an explicit
 //! fallback *chain* per family (egui picked a fallback face per codepoint), so
-//! the UI font is "Noto Sans" with the bundled JP/KR/SC faces as fallbacks.
+//! each theme names a system family with the platform's CJK faces behind it.
+//! No font data is embedded; a missing family falls through to the next one.
 
 use gpui_kit::{
     App, BackgroundExecutor, Font, FontFallbacks, Global, Hsla, Rgba, Subscription, Task, Window,
@@ -101,6 +102,16 @@ impl Kind {
         }
     }
 
+    /// The system family the theme asks for. Nothing is embedded: a family the
+    /// platform doesn't have falls through to the next one in [`ui_font`].
+    pub fn font_family(self) -> &'static str {
+        match self {
+            Kind::MaterialLight | Kind::MaterialDark => "Roboto",
+            Kind::Windows9x => "MS Sans Serif",
+            _ => ".SystemUIFont",
+        }
+    }
+
     /// The toolkit's mode, loaded before the palette is applied. System takes
     /// the mode from the desktop instead.
     pub fn mode(self) -> ThemeMode {
@@ -120,7 +131,7 @@ impl Kind {
     pub fn radius(self) -> f32 {
         match self {
             Kind::FluentDark | Kind::FluentLight | Kind::System => 6.,
-            Kind::MaterialLight | Kind::MaterialDark => 8.,
+            Kind::MaterialLight | Kind::MaterialDark => 12.,
             Kind::SheikahSlate => 2.,
             Kind::Windows9x => 0.,
         }
@@ -129,7 +140,7 @@ impl Kind {
     pub fn radius_lg(self) -> f32 {
         match self {
             Kind::FluentDark | Kind::FluentLight | Kind::System => 10.,
-            Kind::MaterialLight | Kind::MaterialDark => 16.,
+            Kind::MaterialLight | Kind::MaterialDark => 28.,
             Kind::SheikahSlate => 4.,
             Kind::Windows9x => 0.,
         }
@@ -181,8 +192,10 @@ pub struct Palette {
     pub accent_hover: u32,
     pub accent_dark: u32,
     pub accent_deep: u32,
-    pub deep: u32,
+    /// The input border, and the dark themes' field background.
+    pub input: u32,
     pub selection: u32,
+    pub progress: u32,
     pub link: u32,
     pub success: u32,
     pub warning: u32,
@@ -209,8 +222,9 @@ const FLUENT: Palette = Palette {
     accent_hover: 0x44B0DD,
     accent_dark: 0x1D6785,
     accent_deep: 0x17495E,
-    deep: 0x0C1116,
+    input: 0x0C1116,
     selection: 0x04719E,
+    progress: 0x1D6785,
     link: 0x44B0DD,
     success: 0x48C78E,
     warning: 0xE3B341,
@@ -236,8 +250,9 @@ const FLUENT_LIGHT: Palette = Palette {
     accent_hover: 0x2B88D8,
     accent_dark: 0x005494,
     accent_deep: 0x003E6B,
-    deep: 0xFFFFFF,
+    input: 0xA6A6A6,
     selection: 0x0078D4,
+    progress: 0x0078D4,
     link: 0x0067C0,
     success: 0x107C10,
     warning: 0xEAA300,
@@ -264,8 +279,9 @@ const MATERIAL_LIGHT: Palette = Palette {
     accent_hover: 0x8069B4,
     accent_dark: 0xEADDFF,
     accent_deep: 0xD0BCFF,
-    deep: 0xFFFFFF,
+    input: 0x79747E,
     selection: 0x6750A4,
+    progress: 0x6750A4,
     link: 0x6750A4,
     success: 0x006C4E,
     warning: 0x974800,
@@ -291,8 +307,9 @@ const MATERIAL_DARK: Palette = Palette {
     accent_hover: 0xEADDFF,
     accent_dark: 0x4A4458,
     accent_deep: 0x332D41,
-    deep: 0x0F0D13,
+    input: 0x938F99,
     selection: 0x6750A4,
+    progress: 0xD0BCFF,
     link: 0xD0BCFF,
     success: 0x8CD6AF,
     warning: 0xFFB95C,
@@ -318,8 +335,9 @@ const SHEIKAH: Palette = Palette {
     accent_hover: 0x6FE3FF,
     accent_dark: 0x17708C,
     accent_deep: 0x11485C,
-    deep: 0x060F17,
+    input: 0x060F17,
     selection: 0x123F52,
+    progress: 0x17708C,
     link: 0x6FE3FF,
     success: 0x35E8B9,
     warning: 0xF5B83D,
@@ -345,8 +363,9 @@ const WINDOWS_9X: Palette = Palette {
     accent_hover: 0x1084D0,
     accent_dark: 0x000080,
     accent_deep: 0x000040,
-    deep: 0xFFFFFF,
+    input: 0x808080,
     selection: 0x000080,
+    progress: 0x000080,
     link: 0x0000FF,
     success: 0x008000,
     warning: 0x808000,
@@ -435,12 +454,57 @@ pub(crate) fn accent(cx: &App) -> Hsla {
         .unwrap_or_else(|| Theme::global(cx).accent)
 }
 
-/// The classic desktop's frame: a highlight along the top and left, a shadow
-/// along the bottom and right. Other themes draw no frame.
-pub(crate) fn classic_edges(cx: &App) -> Option<(Hsla, Hsla)> {
+/// The classic desktop's bevel colors. Other themes draw no frame.
+pub(crate) struct ClassicEdges {
+    pub highlight: Hsla,
+    pub face: Hsla,
+    pub shadow: Hsla,
+    pub frame: Hsla,
+}
+
+pub(crate) fn classic_edges(cx: &App) -> Option<ClassicEdges> {
+    (current(cx) == Kind::Windows9x).then(|| {
+        ClassicEdges {
+            highlight: color(0xFFFFFF),
+            face: color(0xDFDFDF),
+            shadow: color(0x808080),
+            frame: color(0x0A0A0A),
+        }
+    })
+}
+
+/// How a selected row is painted.
+#[derive(Clone, Copy)]
+pub(crate) enum Selection {
+    /// The accent wash and bar; the text keeps its color.
+    AccentWash,
+    /// A solid fill and a contrasting text color.
+    Solid { fill: Hsla, foreground: Hsla },
+}
+
+/// The selection treatment for the current theme. Material uses its primary
+/// container; the classic desktop uses a solid navy row.
+pub(crate) fn selection(cx: &App) -> Selection {
     match current(cx) {
-        Kind::Windows9x => Some((color(0xFFFFFF), color(0x808080))),
-        _ => None,
+        Kind::MaterialLight => {
+            Selection::Solid {
+                fill: color(0xEADDFF),
+                foreground: color(0x21005D),
+            }
+        }
+        Kind::MaterialDark => {
+            Selection::Solid {
+                fill: color(0x4A4458),
+                foreground: color(0xEADDFF),
+            }
+        }
+        Kind::Windows9x => {
+            Selection::Solid {
+                fill: color(0x000080),
+                foreground: color(0xFFFFFF),
+            }
+        }
+        _ => Selection::AccentWash,
     }
 }
 
@@ -457,16 +521,26 @@ pub fn ground_wash(cx: &App) -> Hsla {
         .unwrap_or_else(|| color(Kind::FluentDark.palette().background))
 }
 
-/// The UI font: bundled Noto Sans with the bundled CJK faces behind it, in the
-/// EGUI frontend's fallback order (`SC`, `KR`, `JP`).
-pub fn ui_font() -> Font {
+/// The UI font: the theme's system family, with the platform's CJK faces and
+/// the system UI font behind it. No faces are embedded; a family the platform
+/// doesn't have falls through to the next one.
+pub fn ui_font(cx: &App) -> Font {
+    let kind = current(cx);
+    let mut fallbacks = Vec::new();
+    if kind == Kind::Windows9x {
+        fallbacks.push("Tahoma".to_string());
+    }
+    #[cfg(target_os = "windows")]
+    fallbacks.extend(["Microsoft YaHei UI", "Yu Gothic UI", "Malgun Gothic"].map(str::to_string));
+    #[cfg(target_os = "macos")]
+    fallbacks.extend(["PingFang SC", "Hiragino Sans"].map(str::to_string));
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+    fallbacks
+        .extend(["Noto Sans CJK SC", "Noto Sans CJK JP", "WenQuanYi Zen Hei"].map(str::to_string));
+    fallbacks.push(".SystemUIFont".to_string());
     Font {
-        fallbacks: Some(FontFallbacks::from_fonts(vec![
-            "Noto Sans SC".to_string(),
-            "Noto Sans KR".to_string(),
-            "Noto Sans JP".to_string(),
-        ])),
-        ..font("Noto Sans")
+        fallbacks: Some(FontFallbacks::from_fonts(fallbacks)),
+        ..font(kind.font_family())
     }
 }
 
@@ -675,7 +749,7 @@ fn apply_palette(
             theme.tokens = system.tokens;
             theme.radius = system.radius;
             theme.radius_lg = system.radius_lg;
-            theme.font_family = "Noto Sans".into();
+            theme.font_family = Kind::System.font_family().into();
         });
     } else {
         apply_builtin_palette(kind, cx);
@@ -686,7 +760,7 @@ fn apply_palette(
 
 fn apply_builtin_palette(kind: Kind, cx: &mut App) {
     Theme::update(cx, |theme| {
-        theme.font_family = "Noto Sans".into();
+        theme.font_family = kind.font_family().into();
         theme.radius = gpui_kit::px(kind.radius());
         theme.radius_lg = gpui_kit::px(kind.radius_lg());
         theme.shadow = kind.shadow();
@@ -707,7 +781,7 @@ fn apply_builtin_palette(kind: Kind, cx: &mut App) {
         let accent_hover = color(palette.accent_hover);
         let accent_dark = color(palette.accent_dark);
         let accent_deep = color(palette.accent_deep);
-        let deep = color(palette.deep);
+        let input = color(palette.input);
         let danger = color(palette.danger);
 
         let colors = &mut theme.colors;
@@ -745,7 +819,7 @@ fn apply_builtin_palette(kind: Kind, cx: &mut App) {
         colors.button_danger_hover = danger.alpha(0.26);
         colors.button_danger_active = danger.alpha(0.36);
 
-        colors.input = deep;
+        colors.input = input;
         colors.muted = surface;
         colors.muted_foreground = muted;
         colors.popover = surface_alt;
@@ -806,8 +880,14 @@ fn apply_builtin_palette(kind: Kind, cx: &mut App) {
         colors.scrollbar = border.alpha(0.);
         colors.scrollbar_thumb = muted.alpha(0.65);
         colors.scrollbar_thumb_hover = muted;
+        if kind == Kind::Windows9x {
+            // The classic scrollbar has a silver track and a button-face thumb.
+            colors.scrollbar = color(0xC0C0C0);
+            colors.scrollbar_thumb = color(0xDFDFDF);
+            colors.scrollbar_thumb_hover = color(0xFFFFFF);
+        }
         colors.overlay = background.alpha(0.72);
-        colors.progress_bar = accent_dark;
+        colors.progress_bar = color(palette.progress);
         colors.group_box = surface;
         colors.group_box_foreground = foreground;
         colors.description_list_label = surface_alt;
@@ -832,6 +912,7 @@ pub fn apply_window_opacity(opacity: f32, cx: &mut App) {
     };
     let background = Theme::global(cx).colors.background;
     let clear = background.alpha(0.);
+    let classic = current(cx) == Kind::Windows9x;
     cx.set_global(GroundWash(background.alpha(opacity)));
     Theme::update(cx, |theme| {
         // The Root and dock paint the renderable token. In light mode Input also reads its
@@ -845,12 +926,14 @@ pub fn apply_window_opacity(opacity: f32, cx: &mut App) {
         let colors = &mut theme.colors;
         colors.background = solid;
         colors.sidebar = clear;
-        colors.list = clear;
+        // The classic desktop's list and table are white sunken fields, not a
+        // transparent wash over the silver ground.
+        colors.list = if classic { color(0xFFFFFF) } else { clear };
         colors.tab = clear;
         colors.tab_bar = clear;
         colors.title_bar = clear;
         colors.status_bar = clear;
-        colors.table = clear;
+        colors.table = if classic { color(0xFFFFFF) } else { clear };
         colors.table_even = colors.muted.alpha(0.25 * opacity);
     });
 }
@@ -902,7 +985,7 @@ mod tests {
                 assert_eq!(theme.tokens.accent.color, hover);
                 assert_eq!(theme.tokens.foreground.color, foreground);
                 assert_eq!(theme.font_size, px(17. * 1.25));
-                assert_eq!(theme.font_family.as_ref(), "Noto Sans");
+                assert_eq!(theme.font_family.as_ref(), ".SystemUIFont");
                 assert_eq!(
                     theme.tokens.background.background,
                     background.alpha(0.).into()
@@ -1235,6 +1318,62 @@ mod tests {
         assert!(!theme.shadow, "the classic desktop draws no soft shadows");
         assert_eq!(theme.colors.background, color(WINDOWS_9X.background));
         assert_eq!(theme.colors.accent, color(WINDOWS_9X.accent));
+    }
+
+    #[gpui_kit::test]
+    fn the_new_themes_use_their_own_shape_and_type(cx: &mut TestAppContext) {
+        cx.update(gpui_kit::init);
+        for kind in [Kind::MaterialLight, Kind::MaterialDark] {
+            cx.update(|cx| apply(kind, 1., backdrop::DEFAULT_OPACITY, cx));
+            let theme = cx.update(|cx| Theme::global(cx).clone());
+            assert_eq!(theme.radius, px(12.), "{kind:?} card radius");
+            assert_eq!(theme.radius_lg, px(28.), "{kind:?} dialog radius");
+            assert_eq!(theme.font_family.as_ref(), "Roboto");
+        }
+        cx.update(|cx| apply(Kind::Windows9x, 1., backdrop::DEFAULT_OPACITY, cx));
+        assert_eq!(
+            cx.update(|cx| Theme::global(cx).font_family.to_string()),
+            "MS Sans Serif"
+        );
+    }
+
+    #[gpui_kit::test]
+    fn solid_selections_have_contrasting_text(cx: &mut TestAppContext) {
+        cx.update(gpui_kit::init);
+        for kind in Kind::ALL.into_iter().filter(|kind| *kind != Kind::System) {
+            cx.update(|cx| apply(kind, 1., backdrop::DEFAULT_OPACITY, cx));
+            match cx.update(|cx| selection(cx)) {
+                Selection::Solid { fill, foreground } => {
+                    let ratio = srgb(foreground).contrast_ratio(srgb(fill));
+                    assert!(
+                        ratio >= 4.5,
+                        "{kind:?} selection text is too faint: {ratio}"
+                    );
+                }
+                Selection::AccentWash => {
+                    assert!(
+                        matches!(
+                            kind,
+                            Kind::FluentDark | Kind::FluentLight | Kind::SheikahSlate
+                        ),
+                        "{kind:?} unexpectedly uses the accent wash"
+                    )
+                }
+            }
+        }
+    }
+
+    #[gpui_kit::test]
+    fn only_the_classic_theme_draws_a_frame(cx: &mut TestAppContext) {
+        cx.update(gpui_kit::init);
+        for kind in Kind::ALL {
+            cx.update(|cx| apply(kind, 1., backdrop::DEFAULT_OPACITY, cx));
+            assert_eq!(
+                cx.update(|cx| classic_edges(cx).is_some()),
+                kind == Kind::Windows9x,
+                "{kind:?} has the wrong classic frame"
+            );
+        }
     }
 
     #[gpui_kit::test]
