@@ -87,7 +87,7 @@ pub enum Event {
     PackageMeta(Meta),
     /// A mod was packaged; the packer can reset.
     Packaged,
-    /// The newest release's changelog (we are ahead of it).
+    /// The current release's changelog on the first run after an update.
     Changelog(String),
     /// A newer release is available.
     UpdateAvailable(VersionResponse),

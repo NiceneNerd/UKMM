@@ -42,9 +42,9 @@ impl VersionResponse {
 #[derive(Debug)]
 pub enum ReleaseCheck {
     OfferUpdate(VersionResponse),
-    /// The running version is newer than the latest release.
+    /// The current release's notes on the first run after an update.
     Changelog(String),
-    /// The running version matches the latest release, or the check failed.
+    /// No update or unseen release notes are available, or the check failed.
     None,
 }
 
@@ -66,21 +66,44 @@ pub fn check_releases(core: &Manager) -> ReleaseCheck {
     let Ok(current_semver) = lenient_semver::parse(env!("CARGO_PKG_VERSION")) else {
         return ReleaseCheck::None;
     };
-    let betas = core.settings().check_updates == UpdatePreference::Beta
+    let settings = core.settings();
+    let betas = settings.check_updates == UpdatePreference::Beta
         || lenient_semver::parse("1.0.0").is_ok_and(|v| current_semver < v);
     releases.retain(|r| !r.prerelease || betas);
-    if let Some((release, release_ver)) = releases.first().and_then(|r| {
-        lenient_semver::parse(r.tag_name.trim_start_matches('v'))
-            .ok()
-            .map(|v| (r, v))
-    }) {
-        match release_ver.cmp(&current_semver) {
-            std::cmp::Ordering::Greater => ReleaseCheck::OfferUpdate(release.clone()),
-            std::cmp::Ordering::Less => ReleaseCheck::Changelog(release.description()),
-            std::cmp::Ordering::Equal => ReleaseCheck::None,
+    releases.first().map_or(ReleaseCheck::None, |release| {
+        classify_release(
+            release,
+            env!("CARGO_PKG_VERSION"),
+            settings.last_version.as_deref(),
+        )
+    })
+}
+
+fn classify_release(
+    release: &VersionResponse,
+    current_version: &str,
+    last_version: Option<&str>,
+) -> ReleaseCheck {
+    let (Ok(release_ver), Ok(current_semver)) = (
+        lenient_semver::parse(release.tag_name.trim_start_matches('v')),
+        lenient_semver::parse(current_version),
+    ) else {
+        return ReleaseCheck::None;
+    };
+    match release_ver.cmp(&current_semver) {
+        std::cmp::Ordering::Greater => ReleaseCheck::OfferUpdate(release.clone()),
+        std::cmp::Ordering::Equal => {
+            let updated = last_version
+                .and_then(|version| lenient_semver::parse(version).ok())
+                .is_some_and(|last_semver| last_semver < current_semver);
+            if updated {
+                ReleaseCheck::Changelog(release.description())
+            } else {
+                ReleaseCheck::None
+            }
         }
-    } else {
-        ReleaseCheck::None
+        // A development build is ahead of GitHub, not running an update.
+        std::cmp::Ordering::Less => ReleaseCheck::None,
     }
 }
 
@@ -250,6 +273,49 @@ fn find_binary(root: &Path, name: &str) -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn release(tag_name: &str) -> VersionResponse {
+        VersionResponse {
+            body: "Notes".into(),
+            name: "UKMM".into(),
+            tag_name: tag_name.into(),
+            prerelease: false,
+            assets: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn a_development_build_does_not_show_older_release_notes() {
+        let latest = release("v0.17.3");
+        assert!(matches!(
+            classify_release(&latest, "0.18.0", Some("0.17.3")),
+            ReleaseCheck::None
+        ));
+    }
+
+    #[test]
+    fn release_notes_only_appear_after_an_update() {
+        let current = release("v0.17.3");
+        assert!(matches!(
+            classify_release(&current, "0.17.3", Some("0.17.2")),
+            ReleaseCheck::Changelog(_)
+        ));
+        for last_version in [Some("0.17.3"), Some("0.18.0"), None, Some("invalid")] {
+            assert!(matches!(
+                classify_release(&current, "0.17.3", last_version),
+                ReleaseCheck::None
+            ));
+        }
+    }
+
+    #[test]
+    fn a_newer_release_is_still_offered() {
+        let latest = release("v0.18.0");
+        assert!(matches!(
+            classify_release(&latest, "0.17.3", Some("0.17.3")),
+            ReleaseCheck::OfferUpdate(version) if version.tag_name == "v0.18.0"
+        ));
+    }
 
     #[test]
     fn a_failed_replacement_restores_the_running_executable() {
