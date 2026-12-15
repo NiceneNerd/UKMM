@@ -191,7 +191,8 @@ pub struct Palette {
     pub on_danger: u32,
     pub accent: u32,
     pub accent_hover: u32,
-    pub accent_dark: u32,
+    /// The fill for selected and active controls.
+    pub active: u32,
     pub accent_deep: u32,
     /// The input border, and the dark themes' field background.
     pub input: u32,
@@ -221,7 +222,7 @@ const FLUENT: Palette = Palette {
     on_danger: 0x0C1116,
     accent: 0x2CA0D1,
     accent_hover: 0x44B0DD,
-    accent_dark: 0x1D6785,
+    active: 0x1D6785,
     accent_deep: 0x17495E,
     input: 0x0C1116,
     selection: 0x04719E,
@@ -243,13 +244,13 @@ const FLUENT_LIGHT: Palette = Palette {
     muted: 0x5C5C5C,
     on_accent: 0xFFFFFF,
     on_secondary: 0x1B1B1B,
-    on_active: 0xFFFFFF,
+    on_active: 0x005494,
     on_success: 0xFFFFFF,
     on_warning: 0x1B1B1B,
     on_danger: 0xFFFFFF,
     accent: 0x0078D4,
     accent_hover: 0x2B88D8,
-    accent_dark: 0x005494,
+    active: 0xD0E4F5,
     accent_deep: 0x003E6B,
     input: 0xA6A6A6,
     selection: 0x0078D4,
@@ -278,7 +279,7 @@ const MATERIAL_LIGHT: Palette = Palette {
     on_danger: 0xFFFFFF,
     accent: 0x6750A4,
     accent_hover: 0x8069B4,
-    accent_dark: 0xEADDFF,
+    active: 0xEADDFF,
     accent_deep: 0xD0BCFF,
     input: 0x79747E,
     selection: 0x6750A4,
@@ -306,7 +307,7 @@ const MATERIAL_DARK: Palette = Palette {
     on_danger: 0x601410,
     accent: 0xD0BCFF,
     accent_hover: 0xEADDFF,
-    accent_dark: 0x4A4458,
+    active: 0x4A4458,
     accent_deep: 0x332D41,
     input: 0x938F99,
     selection: 0x6750A4,
@@ -334,7 +335,7 @@ const SHEIKAH: Palette = Palette {
     on_danger: 0x060F17,
     accent: 0x38D4FF,
     accent_hover: 0x6FE3FF,
-    accent_dark: 0x17708C,
+    active: 0x17708C,
     accent_deep: 0x11485C,
     input: 0x060F17,
     selection: 0x123F52,
@@ -356,13 +357,13 @@ const WINDOWS_9X: Palette = Palette {
     muted: 0x6A6A6A,
     on_accent: 0xFFFFFF,
     on_secondary: 0x000000,
-    on_active: 0xFFFFFF,
+    on_active: 0x000000,
     on_success: 0xFFFFFF,
     on_warning: 0x000000,
     on_danger: 0xFFFFFF,
     accent: 0x000080,
     accent_hover: 0x1084D0,
-    accent_dark: 0x000080,
+    active: 0xDFDFDF,
     accent_deep: 0x000040,
     input: 0x808080,
     selection: 0x000080,
@@ -796,7 +797,7 @@ fn apply_builtin_palette(kind: Kind, cx: &mut App) {
         let on_active = color(palette.on_active);
         let accent = color(palette.accent);
         let accent_hover = color(palette.accent_hover);
-        let accent_dark = color(palette.accent_dark);
+        let active = color(palette.active);
         let accent_deep = color(palette.accent_deep);
         let input = color(palette.input);
         let danger = color(palette.danger);
@@ -815,12 +816,12 @@ fn apply_builtin_palette(kind: Kind, cx: &mut App) {
 
         colors.secondary = surface_alt;
         colors.secondary_hover = surface_hover;
-        colors.secondary_active = accent_dark;
+        colors.secondary_active = active;
         colors.secondary_foreground = on_secondary;
 
         colors.button = surface_alt;
         colors.button_hover = surface_hover;
-        colors.button_active = accent_dark;
+        colors.button_active = active;
         colors.button_foreground = on_secondary;
         colors.button_primary = accent;
         colors.button_primary_hover = accent_hover;
@@ -828,7 +829,7 @@ fn apply_builtin_palette(kind: Kind, cx: &mut App) {
         colors.button_primary_foreground = on_accent;
         colors.button_secondary = surface_alt;
         colors.button_secondary_hover = surface_hover;
-        colors.button_secondary_active = accent_dark;
+        colors.button_secondary_active = active;
         colors.button_secondary_foreground = on_secondary;
 
         colors.button_danger = danger.alpha(0.16);
@@ -846,19 +847,19 @@ fn apply_builtin_palette(kind: Kind, cx: &mut App) {
         colors.sidebar_accent = accent;
 
         colors.list_hover = surface;
-        colors.list_active = accent_dark;
+        colors.list_active = active;
         colors.list_even = surface;
         colors.list_head = surface_alt;
 
         colors.table_hover = surface;
-        colors.table_active = accent_dark;
+        colors.table_active = active;
         colors.table_active_border = accent;
         colors.table_head = surface_alt;
         colors.table_head_foreground = foreground;
         colors.table_row_border = border;
 
         colors.tab_foreground = muted;
-        colors.tab_active = accent_dark;
+        colors.tab_active = active;
         colors.tab_active_foreground = on_active;
 
         colors.title_bar_border = border;
@@ -866,7 +867,7 @@ fn apply_builtin_palette(kind: Kind, cx: &mut App) {
         colors.selection = color(palette.selection);
         colors.link = color(palette.link);
         colors.link_hover = accent_hover;
-        colors.link_active = accent_dark;
+        colors.link_active = accent;
         colors.ring = accent;
 
         let data = kind.data();
@@ -1408,6 +1409,23 @@ mod tests {
                 ("primary", colors.primary, colors.primary_foreground),
                 ("secondary", colors.secondary, colors.secondary_foreground),
                 ("active", colors.tab_active, colors.tab_active_foreground),
+                (
+                    "button active",
+                    colors.button_active,
+                    colors.button_foreground,
+                ),
+                (
+                    "secondary active",
+                    colors.secondary_active,
+                    colors.secondary_foreground,
+                ),
+                (
+                    "secondary button active",
+                    colors.button_secondary_active,
+                    colors.button_secondary_foreground,
+                ),
+                ("list active", colors.list_active, colors.foreground),
+                ("table active", colors.table_active, colors.foreground),
                 ("success", colors.success, colors.success_foreground),
                 ("warning", colors.warning, colors.warning_foreground),
                 ("danger", colors.danger, colors.danger_foreground),
