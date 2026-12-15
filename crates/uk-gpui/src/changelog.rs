@@ -131,7 +131,7 @@ pub fn show(
 
         dialog
             .title(title.clone())
-            .w(px(640.))
+            .w(px(960.))
             .centered()
             .bg(design::modal_bg(theme))
             .on_ok({
