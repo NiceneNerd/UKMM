@@ -125,7 +125,7 @@ installation. Use it if you want, or don't; it's up to you.
   with white text, square corners, and no soft shadows. UKMM's own panels,
   table headers, and field areas carry the era's two-step raised and sunken
   edges, and the mod list's checkboxes are white sunken squares with a navy
-  check. Where MS Sans Serif or Tahoma is installed, the interface uses it.
+  check. Where Tahoma is installed, the interface uses it.
   **System** uses the desktop's light or dark palette and accent where
   available, or a platform preset if they can't be read. It updates as the
   desktop reports appearance changes, without changing UKMM's fonts or window

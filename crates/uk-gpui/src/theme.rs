@@ -102,13 +102,14 @@ impl Kind {
         }
     }
 
-    /// The system family the theme asks for. Nothing is embedded: a family the
-    /// platform doesn't have falls through to the next one in [`ui_font`].
-    pub fn font_family(self) -> &'static str {
+    /// The system families the theme asks for, in preference order. Nothing is
+    /// embedded: the first installed family wins, and the system UI font is
+    /// always the last resort.
+    pub fn font_candidates(self) -> &'static [&'static str] {
         match self {
-            Kind::MaterialLight | Kind::MaterialDark => "Roboto",
-            Kind::Windows9x => "MS Sans Serif",
-            _ => ".SystemUIFont",
+            Kind::MaterialLight | Kind::MaterialDark => &["Roboto", ".SystemUIFont"],
+            Kind::Windows9x => &["Tahoma", ".SystemUIFont"],
+            _ => &[".SystemUIFont"],
         }
     }
 
@@ -521,11 +522,25 @@ pub fn ground_wash(cx: &App) -> Hsla {
         .unwrap_or_else(|| color(Kind::FluentDark.palette().background))
 }
 
+/// The first of the theme's candidate families that the text system actually
+/// has. GPUI cannot shape text from a family that isn't installed, so a retro
+/// name that resolves to nothing must not reach the toolkit's theme.
+fn resolve_font_family(kind: Kind, cx: &App) -> gpui_kit::SharedString {
+    let installed = cx.text_system().all_font_names();
+    kind.font_candidates()
+        .iter()
+        .find(|name| installed.iter().any(|candidate| candidate == *name))
+        .copied()
+        .unwrap_or(".SystemUIFont")
+        .into()
+}
+
 /// The UI font: the theme's system family, with the platform's CJK faces and
 /// the system UI font behind it. No faces are embedded; a family the platform
 /// doesn't have falls through to the next one.
 pub fn ui_font(cx: &App) -> Font {
     let kind = current(cx);
+    let family = resolve_font_family(kind, cx);
     let mut fallbacks = Vec::new();
     if kind == Kind::Windows9x {
         fallbacks.push("Tahoma".to_string());
@@ -540,7 +555,7 @@ pub fn ui_font(cx: &App) -> Font {
     fallbacks.push(".SystemUIFont".to_string());
     Font {
         fallbacks: Some(FontFallbacks::from_fonts(fallbacks)),
-        ..font(kind.font_family())
+        ..font(family)
     }
 }
 
@@ -744,12 +759,13 @@ fn apply_palette(
     Theme::change(mode, None, cx);
 
     if let Some(SystemPalette { theme: system, .. }) = system {
+        let font_family = resolve_font_family(Kind::System, cx);
         Theme::update(cx, |theme| {
             theme.colors = system.colors;
             theme.tokens = system.tokens;
             theme.radius = system.radius;
             theme.radius_lg = system.radius_lg;
-            theme.font_family = Kind::System.font_family().into();
+            theme.font_family = font_family;
         });
     } else {
         apply_builtin_palette(kind, cx);
@@ -759,8 +775,9 @@ fn apply_palette(
 }
 
 fn apply_builtin_palette(kind: Kind, cx: &mut App) {
+    let font_family = resolve_font_family(kind, cx);
     Theme::update(cx, |theme| {
-        theme.font_family = kind.font_family().into();
+        theme.font_family = font_family;
         theme.radius = gpui_kit::px(kind.radius());
         theme.radius_lg = gpui_kit::px(kind.radius_lg());
         theme.shadow = kind.shadow();
@@ -1328,12 +1345,17 @@ mod tests {
             let theme = cx.update(|cx| Theme::global(cx).clone());
             assert_eq!(theme.radius, px(12.), "{kind:?} card radius");
             assert_eq!(theme.radius_lg, px(28.), "{kind:?} dialog radius");
-            assert_eq!(theme.font_family.as_ref(), "Roboto");
+            assert!(
+                kind.font_candidates().contains(&theme.font_family.as_ref()),
+                "{kind:?} resolved to an unexpected family: {}",
+                theme.font_family
+            );
         }
         cx.update(|cx| apply(Kind::Windows9x, 1., backdrop::DEFAULT_OPACITY, cx));
-        assert_eq!(
-            cx.update(|cx| Theme::global(cx).font_family.to_string()),
-            "MS Sans Serif"
+        let family = cx.update(|cx| Theme::global(cx).font_family.clone());
+        assert!(
+            Kind::Windows9x.font_candidates().contains(&family.as_ref()),
+            "the classic theme resolved to an unexpected family: {family}"
         );
     }
 
