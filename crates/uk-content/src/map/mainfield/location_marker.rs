@@ -192,7 +192,7 @@ impl From<LocationMarker> for Byml {
             Some(i) => map.insert("Icon".into(), i.into()),
             None => None,
         };
-        match value.message_id.value() {
+        match value.message_id.value_ref() {
             Some(i) => map.insert("MessageID".into(), i.into()),
             None => None,
         };
@@ -206,7 +206,7 @@ impl From<LocationMarker> for Byml {
             Some(i) => map.insert("WarpDestMapName".into(), i.into()),
             None => None,
         };
-        match value.warp_dest_pos_name.value() {
+        match value.warp_dest_pos_name.value_ref() {
             Some(i) => map.insert("WarpDestPosName".into(), i.into()),
             None => None,
         };
