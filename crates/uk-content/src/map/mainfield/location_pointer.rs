@@ -84,7 +84,7 @@ impl From<LocationPointer> for Byml {
     fn from(val: LocationPointer) -> Self {
         let mut map: HashMap<String, Byml> = Default::default();
         map.insert("LocationPriority".into(), val.location_priority.expect("LocationPriority should have been read on diff").into());
-        match val.message_id.value() {
+        match val.message_id.value_ref() {
             Some(i) => map.insert("MessageID".into(), i.into()),
             None => None,
         };

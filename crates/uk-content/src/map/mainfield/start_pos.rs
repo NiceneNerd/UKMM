@@ -140,7 +140,7 @@ impl From<StartPos> for Byml {
             Some(p) => map.insert("PlayerState".into(), p.into()),
             None => None,
         };
-        match value.pos_name.value() {
+        match value.pos_name.value_ref() {
             Some(p) => map.insert("PosName".into(), p.into()),
             None => None,
         };

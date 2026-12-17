@@ -737,14 +737,7 @@ impl<T> Mergeable for DeleteValue<T> where T: Clone + PartialEq {
 
     #[inline]
     fn merge(&self, diff: &Self) -> Self {
-        match diff.deleted() {
-            true => Self::default(),
-            false => match (self.value_ref(), self.value_ref()) {
-                (_, Some(mod_)) => mod_.clone().into(),
-                (Some(orig), None) => orig.clone().into(),
-                (None, None) => Self::default(),
-            },
-        }
+        diff.or_else(|| self.clone())
     }
 }
 
@@ -763,7 +756,7 @@ impl<T> DeleteValue<T> where T: Clone {
         }
     }
 
-    pub fn or_else<F: FnOnce() -> Self>(self, f: F) -> Self {
+    pub fn or_else<F: FnOnce() -> Self>(&self, f: F) -> Self {
         match self.deleted() {
             true => self.clone(),
             false => match self.value_ref() {
