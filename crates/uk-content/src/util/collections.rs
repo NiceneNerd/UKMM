@@ -694,10 +694,7 @@ pub struct DeleteValue<T>(Option<T>, bool) where T: Clone;
 impl<T> Clone for DeleteValue<T> where T: Clone {
     #[inline]
     fn clone(&self) -> Self {
-        match &self.0 {
-            Some(x) => x.clone().into(),
-            None => None.into(),
-        }
+        Self(self.0.clone(), self.1)
     }
 
     #[inline]
@@ -730,21 +727,22 @@ impl<T> Default for DeleteValue<T> where T: Clone {
 impl<T> Mergeable for DeleteValue<T> where T: Clone + PartialEq {
     #[inline]
     fn diff(&self, other: &Self) -> Self {
-        match (&self.0, &other.0) {
+        match (self.value_ref(), other.value_ref()) {
             (Some(orig), Some(mod_)) => orig.ne(mod_).then(|| mod_.clone()).into(),
             (None, Some(mod_)) => mod_.clone().into(),
-            (Some(_), None) => DeleteValue::delete(),
-            (None, None) => Default::default(),
+            (Some(_), None) => Self::delete(),
+            (None, None) => Self::default(),
         }
     }
 
     #[inline]
     fn merge(&self, diff: &Self) -> Self {
-        match &diff.1 {
-            true => Self(None, false),
-            false => match (&self.0, &diff.0) {
+        match diff.deleted() {
+            true => Self::default(),
+            false => match (self.value_ref(), self.value_ref()) {
                 (_, Some(mod_)) => mod_.clone().into(),
-                (orig, None) => orig.clone().into(),
+                (Some(orig), None) => orig.clone().into(),
+                (None, None) => Self::default(),
             },
         }
     }
@@ -756,9 +754,9 @@ impl<T> DeleteValue<T> where T: Clone {
     }
 
     pub fn or(&self, other: Self) -> Self {
-        match self.1 {
+        match self.deleted() {
             true => self.clone(),
-            false => match &self.0 {
+            false => match self.value_ref() {
                 Some(i) => i.clone().into(),
                 None => other,
             },
@@ -766,9 +764,9 @@ impl<T> DeleteValue<T> where T: Clone {
     }
 
     pub fn or_else<F: FnOnce() -> Self>(self, f: F) -> Self {
-        match self.1 {
+        match self.deleted() {
             true => self.clone(),
-            false => match &self.0 {
+            false => match self.value_ref() {
                 Some(i) => i.clone().into(),
                 None => f(),
             }
@@ -788,12 +786,5 @@ impl<T> DeleteValue<T> where T: Clone {
     #[inline]
     pub fn deleted(&self) -> bool {
         self.1
-    }
-
-    pub fn as_deletion(&self) -> Self {
-        match self.value() {
-            Some(i) => i.into(),
-            None => DeleteValue::delete(),
-        }
     }
 }
