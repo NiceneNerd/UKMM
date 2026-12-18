@@ -263,8 +263,12 @@ impl ResourceReader {
             .map_err(|e| Arc::try_unwrap(e).unwrap_or_else(|e| anyhow::format_err!("{e}").into()))
     }
 
-    /// Returns the first available dump copy of `path`, preferring DLC, update,
-    /// then base-game files.
+    /// Returns whether `path` has an entry in the vanilla file map, without checking the dump.
+    pub fn has_vanilla_entry(&self, path: impl AsRef<Path>) -> bool {
+        self.file_map.contains_key(&canonicalize(path.as_ref()))
+    }
+
+    /// Reads `path` from the location selected by the vanilla file map.
     pub fn get_bytes_uncached(&self, path: impl AsRef<Path>) -> Result<Vec<u8>> {
         let canon = canonicalize(path.as_ref());
         // Drop the map guard before nested SARC lookups recurse into the map.
@@ -272,73 +276,57 @@ impl ResourceReader {
             .file_map
             .get(&canon)
             .with_context(|| jstr!("File {&canon} not in vanilla files"))?;
-        let mut last_error = None;
-        for (dump, file_path) in paths.iter().enumerate() {
-            if file_path.is_empty() {
-                continue;
-            }
-            let result = if file_path.contains("//") {
-                self.get_bytes_from_sarc(file_path, dump == 0)
-            } else {
-                match dump {
-                    0 => {
-                        self.source
-                            .get_aoc_file_data(&PathBuf::from(file_path.to_string()))
-                    }
-                    1 => {
-                        self.source
-                            .get_update_file_data(&PathBuf::from(file_path.to_string()))
-                    }
-                    2 => {
-                        self.source
-                            .get_base_file_data(&PathBuf::from(file_path.to_string()))
-                    }
-                    _ => unreachable!("An [Arc<&str>;3] cannot be longer than length 3"),
+        let Some((dump, file_path)) = paths
+            .iter()
+            .enumerate()
+            .find(|(_, file_path)| !file_path.is_empty())
+        else {
+            return Err(ROMError::FileNotFound(
+                canon,
+                self.source.host_path().into(),
+            ));
+        };
+        if file_path.contains("//") {
+            self.get_bytes_from_sarc(file_path, dump == 0)
+        } else {
+            match dump {
+                0 => {
+                    self.source
+                        .get_aoc_file_data(&PathBuf::from(file_path.to_string()))
                 }
-            };
-            match result {
-                Ok(data) => {
-                    if let Some(error) = last_error {
-                        log::warn!(
-                            "Using a fallback copy of {canon}: the preferred copy was unavailable \
-                             ({error})"
-                        );
-                    }
-                    return Ok(data);
+                1 => {
+                    self.source
+                        .get_update_file_data(&PathBuf::from(file_path.to_string()))
                 }
-                Err(error) => last_error = Some(error),
+                2 => {
+                    self.source
+                        .get_base_file_data(&PathBuf::from(file_path.to_string()))
+                }
+                _ => unreachable!("An [Arc<&str>;3] cannot be longer than length 3"),
             }
         }
-        Err(last_error
-            .unwrap_or_else(|| ROMError::FileNotFound(canon, self.source.host_path().into())))
     }
 
     pub fn get_aoc_bytes_uncached(&self, path: impl AsRef<Path>) -> Result<Vec<u8>> {
         let canon = canonicalize(path.as_ref());
-        self.file_map
+        // Drop the map guard before nested SARC lookups recurse into the map.
+        let paths = *self
+            .file_map
             .get(&canon)
-            .with_context(|| jstr!("File {&canon} not in vanilla files"))?
-            .iter()
-            .next()
-            .iter()
-            .find_map(|file_path| {
-                match file_path.is_empty() {
-                    false => {
-                        match file_path.contains("//") {
-                            false => {
-                                Some(
-                                    self.source
-                                        .get_aoc_file_data(&PathBuf::from(file_path.to_string())),
-                                )
-                            }
-                            true => Some(self.get_bytes_from_sarc(file_path, true)),
-                        }
-                    }
-                    true => None,
-                }
-            })
-            .transpose()?
-            .ok_or_else(|| ROMError::FileNotFound(canon, self.source.host_path().into()))
+            .with_context(|| jstr!("File {&canon} not in vanilla files"))?;
+        let file_path = paths[0];
+        if file_path.is_empty() {
+            return Err(ROMError::FileNotFound(
+                canon,
+                self.source.host_path().into(),
+            ));
+        }
+        if file_path.contains("//") {
+            self.get_bytes_from_sarc(file_path, true)
+        } else {
+            self.source
+                .get_aoc_file_data(&PathBuf::from(file_path.to_string()))
+        }
     }
 
     pub fn get_bytes_from_sarc(&self, nest_path: &str, aoc: bool) -> Result<Vec<u8>> {
@@ -438,27 +426,38 @@ mod tests {
         update
     }
 
-    #[test]
-    fn a_missing_update_copy_falls_back_to_the_base_dump() {
-        let dir = tempfile::tempdir().expect("create a temporary directory");
-        let content = make_content_dump(dir.path());
-        let update = make_update_dump(dir.path());
-
-        // ArrowRoot has both update and base locations in the shipped file map.
-        let mut inner = SarcWriter::new(RoeadEndian::Big);
-        inner.files.insert(
-            "Actor/AIProgram/ArrowRoot.baiprog".into(),
-            b"the arrow's AI program".to_vec(),
-        );
+    fn write_base_arrow(content: &Path, data: &[u8]) {
         let mut outer = SarcWriter::new(RoeadEndian::Big);
         outer.files.insert(
             "Actor/Pack/AncientArrow.sbactorpack".into(),
-            inner.to_binary(),
+            arrow_pack(data),
         );
-        std::fs::create_dir_all(content.join("Pack")).expect("create the pack folder");
+        std::fs::create_dir_all(content.join("Pack")).expect("create the base pack folder");
         std::fs::write(content.join("Pack/TitleBG.pack"), outer.to_binary())
-            .expect("write the base pack");
+            .expect("write the base TitleBG pack");
+    }
 
+    fn write_update_arrow(update: &Path, data: &[u8]) {
+        let pack = update.join("Actor/Pack/Weapon_Arrow_020.sbactorpack");
+        std::fs::create_dir_all(pack.parent().expect("the update pack has a parent"))
+            .expect("create the update actor pack folder");
+        std::fs::write(pack, arrow_pack(data)).expect("write the update actor pack");
+    }
+
+    fn arrow_pack(data: &[u8]) -> Vec<u8> {
+        let mut pack = SarcWriter::new(RoeadEndian::Big);
+        pack.files
+            .insert("Actor/AIProgram/ArrowRoot.baiprog".into(), data.to_vec());
+        pack.to_binary()
+    }
+
+    #[test]
+    fn the_mapped_update_copy_wins_over_the_base_copy() {
+        let dir = tempfile::tempdir().expect("create a temporary directory");
+        let content = make_content_dump(dir.path());
+        let update = make_update_dump(dir.path());
+        write_base_arrow(&content, b"base");
+        write_update_arrow(&update, b"update");
         let reader = ResourceReader::from_unpacked_dirs(
             Some(&content),
             Some(&update),
@@ -469,8 +468,27 @@ mod tests {
 
         let data = reader
             .get_bytes_uncached("Actor/AIProgram/ArrowRoot.baiprog")
-            .expect("the file should be found in the base dump");
-        assert_eq!(data, b"the arrow's AI program");
+            .expect("read the mapped update resource");
+        assert_eq!(data, b"update");
+    }
+
+    #[test]
+    fn a_missing_update_copy_does_not_fall_back_to_the_base_dump() {
+        let dir = tempfile::tempdir().expect("create a temporary directory");
+        let content = make_content_dump(dir.path());
+        let update = make_update_dump(dir.path());
+        write_base_arrow(&content, b"valid but wrong base copy");
+        let reader = ResourceReader::from_unpacked_dirs(
+            Some(&content),
+            Some(&update),
+            None::<&Path>,
+            uk_content::prelude::Endian::Big,
+        )
+        .expect("create the dump reader");
+
+        reader
+            .get_bytes_uncached("Actor/AIProgram/ArrowRoot.baiprog")
+            .expect_err("a valid base copy must not replace the missing update copy");
     }
 
     #[test]

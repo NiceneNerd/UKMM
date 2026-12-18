@@ -44,6 +44,20 @@ Also note that some desktop environments contain tools for setting environment
 variables. If you need help with this, ArchWiki has an [excellent article on
 the topic](https://wiki.archlinux.org/title/environment_variables).
 
+## UKMM cannot load a resource while merging
+
+Read the error details for the resource path and whether the failure came from
+the game dump or a mod.
+
+For a vanilla resource, verify the configured base, update, and DLC folders and
+the integrity of the affected dump. UKMM uses the copy selected by its vanilla
+file map and does not substitute an older copy from another dump tier. Redump
+that tier if the selected file or archive member is missing or corrupt.
+
+For a mod resource, the error should name the mod and resource. Reinstall or
+repackage the mod to repair a damaged archive. If a correctly packaged mod still
+fails, report the error to the mod author or to UKMM with those details.
+
 ## "No config for current platform"
 
 If you see this error, it means that, for some reason, you skipped the initial

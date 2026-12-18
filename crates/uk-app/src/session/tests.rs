@@ -17,7 +17,6 @@ use uk_mod::{
     ExclusiveOptionGroup, Manifest, Meta, ModOption, ModOptionGroup, ModPlatform, OptionGroup,
     pack::ModPacker,
 };
-use uk_testkit::fake_dump;
 
 use crate::{
     error::AppError,
@@ -175,16 +174,11 @@ fn temp_session() -> (tempfile::TempDir, Session) {
 // ----------------------------------------------------------------- helpers
 
 fn option_session(dir: &tempfile::TempDir) -> (PathBuf, PathBuf, Session) {
-    let content = fake_dump(dir.path());
-    let dump = Arc::new(
-        uk_reader::ResourceReader::from_unpacked_dirs(
-            Some(&content),
-            None::<&Path>,
-            None::<&Path>,
-            Endian::Big,
-        )
-        .expect("open synthetic dump for the option mod"),
-    );
+    let dump = uk_testkit::DumpBuilder::new(dir.path().join("dump"), Endian::Big)
+        .with_base_file("Map/MainField/A-1/A-1.00_Clustering.sblwp", [0_u8; 20])
+        .with_base_file("Map/MainField/A-1/A-1.01_Clustering.sblwp", [0_u8; 20])
+        .build()
+        .reader();
 
     let source = dir.path().join("option-mod-src");
     let base = source.join("content/base.txt");

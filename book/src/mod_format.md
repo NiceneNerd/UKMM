@@ -130,6 +130,10 @@ aoc:
 - Pack/AocMainField.pack
 ```
 
+Manifest entries cover root game files, not every canonical resource inside a
+SARC. When UKMM rebuilds a SARC, it finds nested resources by their canonical
+paths in the package even though they have no individual manifest entries.
+
 ### Resources
 
 All modified files, included nested files stored in SARCs, are stored at their

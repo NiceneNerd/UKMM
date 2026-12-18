@@ -37,7 +37,6 @@ use uk_content::{
     util::{HashMap, IndexSet},
 };
 use uk_reader::{ResourceLoader, ResourceReader};
-use uk_util::PathExt as UkPathExt;
 
 /// Identifies containers that are not UKMM mods so callers can try legacy conversion.
 #[derive(Debug, thiserror::Error)]
@@ -150,29 +149,28 @@ impl ParallelZipReader {
         self.borrow_files().keys()
     }
 
-    pub fn has_file(&self, file: impl AsRef<Path>) -> bool {
-        self.borrow_files().contains_key(file.as_ref())
+    fn get_optional_file(&self, file: impl AsRef<Path>) -> Result<Option<Vec<u8>>> {
+        fn inner(self_: &ParallelZipReader, file: &Path) -> Result<Option<Vec<u8>>> {
+            let metadata = self_.borrow_files().get(file);
+            let Some(metadata) = metadata else {
+                return Ok(None);
+            };
+            let mut reader = self_
+                .borrow_zip()
+                .read(metadata)
+                .with_context(|| format!("Failed to lookup file {} in ZIP", metadata.path))?;
+            let mut buffer = vec![0u8; metadata.size];
+            reader
+                .read_exact(&mut buffer)
+                .with_context(|| format!("Failed to read file {} from ZIP", metadata.path))?;
+            Ok(Some(buffer))
+        }
+        inner(self, file.as_ref())
     }
 
     pub fn get_file(&self, file: impl AsRef<Path>) -> Result<Vec<u8>> {
-        fn inner(self_: &ParallelZipReader, file: &Path) -> Result<Vec<u8>> {
-            self_
-                .borrow_files()
-                .get(file)
-                .with_context(|| format!("File {} not found in ZIP", file.display()))
-                .and_then(|file| {
-                    let mut reader = self_
-                        .borrow_zip()
-                        .read(file)
-                        .with_context(|| format!("Failed to lookup file {} in ZIP", file.path))?;
-                    let mut buffer = vec![0u8; file.size];
-                    reader
-                        .read_exact(&mut buffer)
-                        .with_context(|| format!("Failed to read file {} from ZIP", file.path))?;
-                    Ok(buffer)
-                })
-        }
-        inner(self, file.as_ref())
+        self.get_optional_file(file.as_ref())?
+            .with_context(|| format!("File {} not found in ZIP", file.as_ref().display()))
     }
 }
 
@@ -233,38 +231,67 @@ impl ResourceLoader for ModReader {
 }
 
 impl ModReader {
-    fn get_file_data(&self, name: impl AsRef<Path>) -> uk_reader::Result<Vec<u8>> {
-        fn inner(self_: &ModReader, name: &Path) -> uk_reader::Result<Vec<u8>> {
-            let canon = canonicalize(name);
-            if let Some(zip) = self_.zip.as_ref() {
-                if let Ok(data) = zip.get_file(canon.as_str()) {
-                    return Ok(self_
-                        .decompress(data.as_slice())
-                        .with_context(|| jstr!("Failed to decompress file {&canon} from mod"))?);
+    /// Reads one stored resource, returning `None` only when its path is absent.
+    fn read_stored(&self, path: &Path, canon: &str) -> Result<Option<Vec<u8>>> {
+        if let Some(zip) = self.zip.as_ref() {
+            let data = zip.get_optional_file(path).with_context(|| {
+                format!(
+                    "Failed to read resource {canon} from mod {}",
+                    self.meta.name
+                )
+            })?;
+            data.map(|data| self.decompress(data.as_slice()))
+                .transpose()
+                .with_context(|| {
+                    format!(
+                        "Failed to decompress resource {canon} from mod {}",
+                        self.meta.name
+                    )
+                })
+        } else {
+            let full_path = self.path.join(path);
+            match fs::read(&full_path) {
+                Ok(data) => Ok(Some(data)),
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+                Err(error) => {
+                    Err(error).with_context(|| {
+                        format!(
+                            "Failed to read resource {canon} from mod {} at {}",
+                            self.meta.name,
+                            full_path.display()
+                        )
+                    })
                 }
-            } else if let Some(path) = self_.path.join(canon.as_str()).exists_then() {
-                return Ok(fs::read(path)?);
             }
-            for opt in &self_.options {
-                let path = Path::new("options").join(&opt.path).join(canon.as_str());
-                if let Some(zip) = self_.zip.as_ref() {
-                    if let Ok(data) = zip.get_file(path) {
-                        return Ok(self_.decompress(data.as_slice()).with_context(|| {
-                            jstr!("Failed to decompress file {&canon} from mod")
-                        })?);
-                    }
-                } else if let Some(path) = self_.path.join(path).exists_then() {
-                    return Ok(fs::read(path)?);
-                }
-            }
-            Err(anyhow_ext::anyhow!(
-                "Failed to read file {} (canonical path {}) from mod",
-                name.display(),
-                canon
-            )
-            .into())
         }
-        inner(self, name.as_ref())
+    }
+
+    /// Finds the base or first enabled-option copy of a resource.
+    fn read_file_data(&self, name: impl AsRef<Path>) -> Result<Option<Vec<u8>>> {
+        let canon = canonicalize(name);
+        if let Some(data) = self.read_stored(Path::new(canon.as_str()), canon.as_str())? {
+            return Ok(Some(data));
+        }
+        for opt in &self.options {
+            let path = Path::new("options").join(&opt.path).join(canon.as_str());
+            if let Some(data) = self.read_stored(&path, canon.as_str())? {
+                return Ok(Some(data));
+            }
+        }
+        Ok(None)
+    }
+
+    fn get_file_data(&self, name: impl AsRef<Path>) -> uk_reader::Result<Vec<u8>> {
+        let canon = canonicalize(name.as_ref());
+        let data = self.read_file_data(name.as_ref())?.with_context(|| {
+            format!(
+                "Failed to find file {} (canonical path {}) from mod {}",
+                name.as_ref().display(),
+                canon,
+                self.meta.name
+            )
+        })?;
+        Ok(data)
     }
 
     #[inline]
@@ -423,70 +450,22 @@ impl ModReader {
         read_thumbnail(&self.path)
     }
 
-    /// Checks stored resources directly because the manifest omits SARC members.
-    fn has_file_data(&self, name: impl AsRef<Path>) -> bool {
-        let canon = canonicalize(name);
-        if let Some(zip) = self.zip.as_ref() {
-            if zip.has_file(canon.as_str()) {
-                return true;
-            }
-        } else if self.path.join(canon.as_str()).is_file() {
-            return true;
-        }
-        for opt in &self.options {
-            let path = Path::new("options").join(&opt.path).join(canon.as_str());
-            if let Some(zip) = self.zip.as_ref() {
-                if zip.has_file(&path) {
-                    return true;
-                }
-            } else if self.path.join(path).is_file() {
-                return true;
-            }
-        }
-        false
-    }
-
-    fn has_version(&self, name: &Path) -> bool {
-        self.has_file_data(name)
-            || self.has_file_data(format!("Aoc/0010/{}", name.to_string_lossy()))
-    }
-
+    /// Returns every base and enabled-option version, plus the AOC fallback.
+    /// An empty vector means this mod does not supply the resource.
     pub fn get_versions(&self, name: &Path) -> Result<Vec<Vec<u8>>> {
         let canon = canonicalize(name);
         let mut versions = Vec::with_capacity(1);
-        if let Some(zip) = self.zip.as_ref() {
-            if let Ok(data) = zip.get_file(canon.as_str()) {
-                versions.push(
-                    self.decompress(data.as_slice())
-                        .with_context(|| jstr!("Failed to decompress file {&canon} from mod"))?,
-                );
-            }
-        } else if let Some(path) = self.path.join(canon.as_str()).exists_then() {
-            versions.push(fs::read(path)?);
+        if let Some(data) = self.read_stored(Path::new(canon.as_str()), canon.as_str())? {
+            versions.push(data);
         }
         for opt in &self.options {
             let path = Path::new("options").join(&opt.path).join(canon.as_str());
-            if let Some(zip) = self.zip.as_ref() {
-                if let Ok(data) = zip.get_file(path) {
-                    versions.push(
-                        self.decompress(data.as_slice()).with_context(|| {
-                            jstr!("Failed to decompress file {&canon} from mod")
-                        })?,
-                    );
-                }
-            } else if let Some(path) = self.path.join(path).exists_then() {
-                versions.push(fs::read(path)?);
+            if let Some(data) = self.read_stored(&path, canon.as_str())? {
+                versions.push(data);
             }
         }
-        if let Ok(data) = self.get_aoc_file_data(name) {
+        if let Some(data) = self.read_file_data(format!("Aoc/0010/{}", name.to_string_lossy()))? {
             versions.push(data);
-        }
-        if versions.is_empty() {
-            bail!(
-                "Failed to find file {} (canonical path {}) from mod",
-                name.display(),
-                canon
-            )
         }
         Ok(versions)
     }
@@ -632,19 +611,38 @@ impl ModUnpacker {
                     (l2.short() == self.lang.short()).cmp(&(l1.short() == self.lang.short()))
                 })
             });
-            for mod_ in self.mods.iter() {
-                for lang in langs.iter() {
-                    if let Ok(packs) = mod_.get_versions(lang.message_path().as_str().as_ref()) {
-                        for pack in packs {
-                            let Some(MergeableResource::MessagePack(version)) =
-                                minicbor_ser::from_slice::<ResourceData>(&pack)?.take_mergeable()
-                            else {
-                                bail!("Broken mod language pack at {}", lang);
-                            };
-                            *base = base.merge(&version);
-                        }
-                        break;
+            for mod_ in &self.mods {
+                for lang in &langs {
+                    let packs = mod_
+                        .get_versions(lang.message_path().as_str().as_ref())
+                        .with_context(|| {
+                            format!(
+                                "Failed to read messages for {lang} from mod {}",
+                                mod_.meta.name
+                            )
+                        })?;
+                    if packs.is_empty() {
+                        continue;
                     }
+                    for pack in packs {
+                        let resource = minicbor_ser::from_slice::<ResourceData>(&pack)
+                            .with_context(|| {
+                                format!(
+                                    "Failed to deserialize messages for {lang} from mod {}",
+                                    mod_.meta.name
+                                )
+                            })?;
+                        let Some(MergeableResource::MessagePack(version)) =
+                            resource.take_mergeable()
+                        else {
+                            bail!(
+                                "Broken mod language pack for {lang} in mod {}",
+                                mod_.meta.name
+                            );
+                        };
+                        *base = base.merge(&version);
+                    }
+                    break;
                 }
             }
             let out = self
@@ -715,57 +713,54 @@ impl ModUnpacker {
                 .and_then(|n| n.to_str())
                 .unwrap_or_default(),
         );
-        let mut dump_error: Vec<anyhow_ext::Error> = vec![];
-        let res_result = self.dump.get_data(&filepath);
-        match res_result {
-            Ok(ref_res) => versions.push_back(ref_res),
-            Err(e) => {
-                log::trace!("{e}");
-                dump_error.push(e.into());
-            }
+        if self.dump.has_vanilla_entry(&filepath) {
+            let ref_res = self.dump.get_data(&filepath).with_context(|| {
+                format!(
+                    "Failed to load vanilla resource {filepath} (canonical path {canon}) from its \
+                     mapped dump location"
+                )
+            })?;
+            versions.push_back(ref_res);
         }
-        for (data, mod_) in self
-            .mods
-            .iter()
-            .filter(|mod_| mod_.has_version(filepath.as_ref()))
-            .filter_map(|mod_| {
-                mod_.get_versions(filepath.as_ref())
-                    .ok()
-                    .map(|d| d.into_iter().map(|d| (d, &mod_.meta.name)))
-            })
-            .flatten()
-        {
-            let res = minicbor_ser::from_slice(&data);
-            match res {
-                Ok(res) => versions.push_back(Arc::new(res)),
-                Err(e) => {
-                    let msg = format!("{}", e);
-                    if msg.contains("unknown variant") {
-                        bail!(
-                            "Error deserializing resource {canon} from mod {mod_}. This is \
-                             probably because this mod was built with an old, incompatible beta \
-                             of UKMM."
-                        );
-                    } else {
-                        bail!("Error deserializing resource {canon} from mod {mod_}. Error: {e}");
+        for mod_ in &self.mods {
+            let mod_versions = mod_.get_versions(filepath.as_ref()).with_context(|| {
+                format!(
+                    "Failed to read resource {canon} from mod {} at {}",
+                    mod_.meta.name,
+                    mod_.path.display()
+                )
+            })?;
+            for data in mod_versions {
+                let res = minicbor_ser::from_slice(&data);
+                match res {
+                    Ok(res) => versions.push_back(Arc::new(res)),
+                    Err(e) => {
+                        let mod_name = &mod_.meta.name;
+                        let msg = format!("{}", e);
+                        if msg.contains("unknown variant") {
+                            bail!(
+                                "Error deserializing resource {canon} from mod {mod_name}. This \
+                                 is probably because this mod was built with an old, incompatible \
+                                 beta of UKMM."
+                            );
+                        } else {
+                            bail!(
+                                "Error deserializing resource {canon} from mod {mod_name}. Error: \
+                                 {e}"
+                            );
+                        }
                     }
                 }
             }
         }
-        let base_version = versions
-            .pop_front()
-            .with_context(|| {
-                let mut err = anyhow_ext::anyhow!(
-                    "No copy of {} found in game dump or any mod. Sometimes this is a problem with the mod or \
-                    your game dump. However, it can also be a temporary cache error. If you know your dump and its \
-                    configuration are sound, try restarting UKMM. If it persists, copy the error details and post \
-                    as a comment to https://github.com/NiceneNerd/UKMM/issues/120.", filepath
-                );
-                for e in dump_error {
-                    err = e.context(err);
-                }
-                err
-            })?;
+        let base_version = versions.pop_front().with_context(|| {
+            anyhow_ext::anyhow!(
+                "No copy of {} found in game dump or any mod. Sometimes this is a problem with the mod or \
+                your game dump. However, it can also be a temporary cache error. If you know your dump and its \
+                configuration are sound, try restarting UKMM. If it persists, copy the error details and post \
+                as a comment to https://github.com/NiceneNerd/UKMM/issues/120.", filepath
+            )
+        })?;
         let is_modded = !versions.is_empty() || self.hashes.is_file_new(&canon);
         let data = match base_version.as_ref() {
             ResourceData::Binary(_) => {
@@ -913,6 +908,36 @@ mod tests {
 
     use super::*;
 
+    fn write_archive(path: &Path, manifest: Manifest, entries: &[(&str, Vec<u8>)]) {
+        let options = zip::write::SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Stored);
+        let mut zip = zip::ZipWriter::new(std::fs::File::create(path).unwrap());
+        zip.start_file("meta.yml", options).unwrap();
+        let mut meta = Meta::blank(crate::ModPlatform::Specific(Endian::Big));
+        meta.name = "Test Mod".into();
+        std::io::Write::write_all(
+            &mut zip,
+            uk_util::yaml::to_string(&meta).unwrap().as_bytes(),
+        )
+        .unwrap();
+        zip.start_file("manifest.yml", options).unwrap();
+        std::io::Write::write_all(
+            &mut zip,
+            uk_util::yaml::to_string(&manifest).unwrap().as_bytes(),
+        )
+        .unwrap();
+        for (name, data) in entries {
+            zip.start_file(*name, options).unwrap();
+            std::io::Write::write_all(&mut zip, data).unwrap();
+        }
+        zip.finish().unwrap();
+    }
+
+    fn encode_resource(resource: &ResourceData) -> Vec<u8> {
+        let data = minicbor_ser::to_vec(resource).unwrap();
+        zstd::bulk::compress(&data, 0).unwrap()
+    }
+
     #[test]
     fn archive_manifest_paths_and_svg_thumbnail_are_preserved() {
         let directory = tempfile::tempdir().unwrap();
@@ -962,42 +987,23 @@ mod tests {
         let mod_path = directory.path().join("mod.zip");
         let pack = "Actor/Pack/Item_Test_999.sbactorpack";
         let inner = "Actor/AIProgram/Item_Test_999.baiprog";
-        let options = zip::write::SimpleFileOptions::default()
-            .compression_method(zip::CompressionMethod::Stored);
-        let mut zip = zip::ZipWriter::new(std::fs::File::create(&mod_path).unwrap());
-        zip.start_file("meta.yml", options).unwrap();
-        std::io::Write::write_all(
-            &mut zip,
-            uk_util::yaml::to_string(&Meta::blank(crate::ModPlatform::Universal))
-                .unwrap()
-                .as_bytes(),
-        )
-        .unwrap();
         let manifest = Manifest {
             content_files: [pack.into()].into_iter().collect(),
             aoc_files:     Default::default(),
         };
-        zip.start_file("manifest.yml", options).unwrap();
-        std::io::Write::write_all(
-            &mut zip,
-            uk_util::yaml::to_string(&manifest).unwrap().as_bytes(),
-        )
-        .unwrap();
-        for (name, resource) in [
+        write_archive(&mod_path, manifest, &[
             (
                 "Actor/Pack/Item_Test_999.bactorpack",
-                ResourceData::Sarc(SarcMap {
+                encode_resource(&ResourceData::Sarc(SarcMap {
                     alignment: 0x1000,
                     files:     [String::from(inner)].into_iter().collect(),
-                }),
+                })),
             ),
-            (inner, ResourceData::Binary(b"nested resource".to_vec())),
-        ] {
-            zip.start_file(name, options).unwrap();
-            let data = minicbor_ser::to_vec(&resource).unwrap();
-            std::io::Write::write_all(&mut zip, &zstd::bulk::compress(&data, 0).unwrap()).unwrap();
-        }
-        zip.finish().unwrap();
+            (
+                inner,
+                encode_resource(&ResourceData::Binary(b"nested resource".to_vec())),
+            ),
+        ]);
 
         // `from_unpacked_dirs` requires this marker file.
         let content = directory.path().join("content");
@@ -1011,6 +1017,8 @@ mod tests {
             Endian::Big,
         )
         .unwrap();
+        assert!(!dump.has_vanilla_entry(pack));
+        assert!(!dump.has_vanilla_entry(inner));
         let out_dir = directory.path().join("out");
         ModUnpacker::new(
             Arc::new(dump),
@@ -1029,6 +1037,77 @@ mod tests {
             roead::yaz0::decompress_if(data).as_ref(),
             b"nested resource"
         );
+    }
+
+    #[test]
+    fn a_broken_mapped_stock_resource_fails_even_with_a_mod_copy() {
+        let directory = tempfile::tempdir().unwrap();
+        let dump = uk_testkit::DumpBuilder::new(directory.path().join("dump"), Endian::Big).build();
+        let mod_path = directory.path().join("mod.zip");
+        let file = "Model/Weapon_Sword_050.sbfres";
+        let canon = "Model/Weapon_Sword_050.bfres";
+        write_archive(
+            &mod_path,
+            Manifest {
+                content_files: [file.into()].into_iter().collect(),
+                aoc_files:     Default::default(),
+            },
+            &[(
+                canon,
+                encode_resource(&ResourceData::Binary(b"mod replacement".to_vec())),
+            )],
+        );
+        let dump_reader = dump.reader();
+        assert!(dump_reader.has_vanilla_entry(canon));
+
+        let error = ModUnpacker::new(
+            dump_reader,
+            Endian::Big,
+            Language::USen,
+            vec![ModReader::open(&mod_path, vec![]).unwrap()],
+            directory.path().join("out"),
+        )
+        .unpack()
+        .expect_err("a mod copy must not hide a broken mapped stock resource");
+        let message = format!("{error:?}");
+        assert!(message.contains("mapped dump location"), "{message}");
+        assert!(message.contains(canon), "{message}");
+    }
+
+    #[test]
+    fn a_corrupt_mod_resource_is_not_treated_as_absent() {
+        let directory = tempfile::tempdir().unwrap();
+        let file = "Model/Weapon_Sword_050.sbfres";
+        let canon = "Model/Weapon_Sword_050.bfres";
+        let dump = uk_testkit::DumpBuilder::new(directory.path().join("dump"), Endian::Big)
+            .with_update_file(file, b"stock".as_slice())
+            .build();
+        let mod_path = directory.path().join("mod.zip");
+        write_archive(
+            &mod_path,
+            Manifest {
+                content_files: [file.into()].into_iter().collect(),
+                aoc_files:     Default::default(),
+            },
+            &[(canon, b"not zstandard data".to_vec())],
+        );
+
+        let error = ModUnpacker::new(
+            dump.reader(),
+            Endian::Big,
+            Language::USen,
+            vec![ModReader::open(&mod_path, vec![]).unwrap()],
+            directory.path().join("out"),
+        )
+        .unpack()
+        .expect_err("a corrupt mod resource must fail instead of silently using stock data");
+        let message = format!("{error:?}");
+        assert!(
+            message.contains("Failed to decompress resource"),
+            "{message}"
+        );
+        assert!(message.contains(canon), "{message}");
+        assert!(message.contains("Test Mod"), "{message}");
     }
 
     #[test]
@@ -1124,6 +1203,7 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let dump = uk_testkit::DumpBuilder::new(directory.path().join("dump"), Endian::Big)
             .with_base_file("Pack/Bootup_USen.pack", bootup(&base_messages))
+            .with_update_file("Pack/Bootup_USen.pack", bootup(&base_messages))
             .build();
         let mod_path = uk_testkit::ModBuilder::new(
             directory.path().join("source"),

@@ -853,12 +853,16 @@ mod tests {
         .unwrap();
 
         let reader = ModReader::open(&packed, vec![]).unwrap();
-        assert!(
-            reader
-                .get_versions(Path::new("Actor/ActorLink/Test.bxml"))
-                .is_ok(),
+        let versions = reader
+            .get_versions(Path::new("Actor/ActorLink/Test.bxml"))
+            .expect("read the packed empty member");
+        assert_eq!(
+            versions.len(),
+            1,
             "the empty member must have data in the packed mod"
         );
+        let resource = minicbor_ser::from_slice::<ResourceData>(&versions[0]).unwrap();
+        assert_eq!(resource.as_binary(), Some(b"".as_slice()));
     }
 
     /// Packs a source folder whose meta file names an image, and returns the

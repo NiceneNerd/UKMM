@@ -868,3 +868,57 @@ mod rar_tests {
         }
     }
 }
+
+#[cfg(test)]
+mod init_tests {
+    use super::*;
+
+    #[test]
+    fn init_skips_an_unreadable_archive_and_keeps_valid_mods() {
+        let directory = tempfile::tempdir().expect("create a temporary directory");
+        let settings = Settings::load_from(&directory.path().join("config/settings.yml"));
+        let mods_dir = settings.read().mods_dir();
+        fs::create_dir_all(&mods_dir).expect("create the mod storage folder");
+        fs::write(mods_dir.join("broken.zip"), b"not a ZIP archive")
+            .expect("write the broken archive");
+        let good_path = uk_testkit::mod_zip_named(&mods_dir, "good.zip", "Good Mod");
+        let good = Mod::from_reader(ModReader::open(&good_path, vec![]).expect("open good mod"));
+        let good_hash = good.hash;
+        let profile = Profile::default();
+        profile.mods_mut().insert(good_hash, good);
+        profile.load_order_mut().push(good_hash);
+        let default_profile = settings.read().profiles_dir().join("Default");
+        fs::create_dir_all(&default_profile).expect("create the Default profile folder");
+        fs::write(
+            default_profile.join("profile.yml"),
+            uk_util::yaml::to_string(&profile).expect("serialize the profile"),
+        )
+        .expect("write the profile");
+
+        let manager = Manager::init(&settings).expect("initialize despite the broken archive");
+        let mods: Vec<_> = manager.all_mods().collect();
+        assert_eq!(mods.len(), 1);
+        assert_eq!(mods[0].meta.name, "Good Mod");
+    }
+
+    #[test]
+    fn init_loads_a_malformed_profile_as_empty_without_overwriting_it() {
+        let directory = tempfile::tempdir().expect("create a temporary directory");
+        let settings = Settings::load_from(&directory.path().join("config/settings.yml"));
+        let default_profile = settings.read().profiles_dir().join("Default");
+        fs::create_dir_all(&default_profile).expect("create the Default profile folder");
+        let profile_path = default_profile.join("profile.yml");
+        let malformed = "not: [valid";
+        fs::write(&profile_path, malformed).expect("write malformed profile YAML");
+
+        let manager = Manager::init(&settings).expect("initialize despite the malformed profile");
+        let profile = manager.profile();
+        assert!(profile.mods().is_empty());
+        assert!(profile.load_order().is_empty());
+        assert_eq!(
+            fs::read_to_string(profile_path).expect("read the malformed profile"),
+            malformed,
+            "initialization must not overwrite the damaged file"
+        );
+    }
+}

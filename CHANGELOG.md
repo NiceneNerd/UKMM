@@ -83,19 +83,16 @@ Changes from the GUI refactor branch `gui2` (not yet released):
   dictionary, matching the packer and normal mod reader.
 - Applying or remerging a fresh profile no longer fails when its merged folder has
   not been created yet.
-- Message resources nested in Bootup packs are merged from the archive contents
-  instead of being skipped when absent from the root manifest. Merging messages
-  also preserves the MSBT label-group count instead of replacing it with the entry
-  count.
+- Merging messages preserves the MSBT label-group count instead of replacing it
+  with the entry count.
 - Deleted entries in merge collections no longer truncate owned iteration or count as
   live values during lookup. Map lookups that restore a deleted entry now make it live
   again.
-- Merging now finds mod resources nested inside SARCs even though the mod's
-  manifest lists only the SARC itself. Mods that add new actor packs, such as
-  Crafting Project, no longer fail with "No copy ... found in game dump or any
-  mod".
-- A resource missing from the update dump now falls back to the base-game copy
-  instead of failing the merge. UKMM logs a warning when this happens.
+- Merging loads stock resources only from the location selected by the vanilla
+  file map. A broken mapped resource fails instead of substituting another
+  vanilla copy or treating a mod diff as the stock base.
+- An unreadable or corrupt resource in an installed mod now fails the merge with
+  the resource and mod identified instead of being treated as absent.
 - Adding a mod to another profile now keeps the mod's options and whether it
   is enabled. Adding a mod the profile already has is no longer an error.
 - Converting a BNP now inflates every SARC in it with the base game's files,
@@ -112,9 +109,9 @@ Changes from the GUI refactor branch `gui2` (not yet released):
   platform (Wii U = big endian, Switch = little endian) instead of guessing
   from the folder name, so a Switch dump under a folder named `content` is no
   longer misdetected.
-- Startup no longer fails when a single mod archive is unreadable or a
-  profile's `profile.yml` is malformed; the affected entry is skipped with a
-  warning instead.
+- Startup no longer aborts when a mod archive cannot be opened or a profile's
+  `profile.yml` cannot be read or parsed. UKMM skips the archive with a warning;
+  the profile loads empty with a warning.
 - Fixed game dump validation only checking the base game folder. UKMM now
   fails to save your settings if any of the content/update/DLC paths is
   wrong, not just the first one.
