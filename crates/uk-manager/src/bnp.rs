@@ -614,6 +614,7 @@ mod tests {
     use roead::{
         Endian as RoeadEndian,
         aamp::{Parameter, ParameterIO, ParameterListing, ParameterObject},
+        byml::{Byml, map},
         sarc::SarcWriter,
         yaz0::compress,
     };
@@ -1073,6 +1074,117 @@ mod tests {
             table.get("ItemName01").and_then(|p| p.as_str().ok()),
             Some("Item_B"),
             "the written item must be numbered from one"
+        );
+    }
+
+    /// A stock static map: an empty `Objs` array, yaz0-compressed.
+    fn stock_static_map() -> Vec<u8> {
+        let byml = map! { "Objs" => Byml::Array(vec![]) };
+        compress(byml.to_binary(RoeadEndian::Big))
+    }
+
+    fn dump_with_static_map(dir: &tempfile::TempDir) -> Arc<ResourceReader> {
+        DumpBuilder::new(dir.path().join("dump"), Endian::Big)
+            .with_update_file(
+                "Pack/TitleBG.pack",
+                sarc_bytes(&[("Map/MainField/A-1/A-1_Static.smubin", &stock_static_map())]),
+            )
+            .build()
+            .reader()
+    }
+
+    fn map_log(add: &str) -> String {
+        format!(r#"{{"A-1_Static": {{"Objs": {{"add": [{add}]}}}}}}"#)
+    }
+
+    #[test]
+    fn a_garbage_shipped_map_pack_is_rebuilt_from_the_dump() {
+        let dir = tempfile::tempdir().expect("create a temporary directory");
+        let dump = dump_with_static_map(&dir);
+        let root = dir.path().join("bnp");
+        std::fs::create_dir_all(root.join("content/Pack")).expect("create the pack folder");
+        std::fs::write(
+            root.join("content/Pack/TitleBG.pack"),
+            b"garbage, not a SARC",
+        )
+        .expect("write the garbage pack");
+        std::fs::create_dir_all(root.join("logs")).expect("create the logs folder");
+        std::fs::write(root.join("logs/map.yml"), map_log("")).expect("write the map log");
+
+        let converter = BnpConverter {
+            platform: Platform::WiiU,
+            game_lang: Language::USen,
+            dump,
+            content: "content",
+            aoc: "aoc/0010",
+            packs: Default::default(),
+            parent_packs: Default::default(),
+            current_root: root.clone(),
+            path: root.clone(),
+            opt_master_cache: Default::default(),
+            root_maps: Default::default(),
+            opt_maps: Default::default(),
+        };
+        converter.convert().expect("the conversion must succeed");
+
+        let pack =
+            std::fs::read(root.join("content/Pack/TitleBG.pack")).expect("read the rebuilt pack");
+        let sarc = roead::sarc::Sarc::new(pack).expect("the rebuilt pack must be a SARC");
+        assert!(
+            sarc.get_data("Map/MainField/A-1/A-1_Static.smubin")
+                .is_some(),
+            "the rebuilt pack must come from the game dump"
+        );
+    }
+
+    #[test]
+    fn a_static_map_edit_lands_inside_the_map_pack() {
+        let dir = tempfile::tempdir().expect("create a temporary directory");
+        let dump = dump_with_static_map(&dir);
+        let root = dir.path().join("bnp");
+        std::fs::create_dir_all(root.join("logs")).expect("create the logs folder");
+        std::fs::write(
+            root.join("logs/map.yml"),
+            map_log(r#"{HashId: 1234, Name: "Added"}"#),
+        )
+        .expect("write the map log");
+
+        let converter = BnpConverter {
+            platform: Platform::WiiU,
+            game_lang: Language::USen,
+            dump,
+            content: "content",
+            aoc: "aoc/0010",
+            packs: Default::default(),
+            parent_packs: Default::default(),
+            current_root: root.clone(),
+            path: root.clone(),
+            opt_master_cache: Default::default(),
+            root_maps: Default::default(),
+            opt_maps: Default::default(),
+        };
+        converter.convert().expect("the conversion must succeed");
+
+        let pack =
+            std::fs::read(root.join("content/Pack/TitleBG.pack")).expect("read the converted pack");
+        let sarc = roead::sarc::Sarc::new(pack).expect("parse the converted pack");
+        let data = sarc
+            .get_data("Map/MainField/A-1/A-1_Static.smubin")
+            .expect("the static map must be inside the pack");
+        let map = Byml::from_binary(roead::yaz0::decompress_if(data)).expect("parse the map");
+        let objects = map.as_map().expect("the map is a map").get("Objs");
+        let objects = objects
+            .and_then(|o| o.as_array().ok())
+            .expect("the map has objects");
+        assert!(
+            objects.iter().any(|obj| {
+                obj.as_map()
+                    .ok()
+                    .and_then(|m| m.get("HashId"))
+                    .and_then(|h| h.as_int().ok())
+                    == Some(1234)
+            }),
+            "the map edit must be inside the pack the game reads"
         );
     }
 

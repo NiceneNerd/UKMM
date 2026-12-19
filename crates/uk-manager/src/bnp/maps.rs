@@ -212,10 +212,25 @@ impl BnpConverter {
             } else {
                 "Pack/TitleBG.pack"
             });
-        let root_pack = if let Ok(bytes) = std::fs::read(&dest_path) {
-            Sarc::new(bytes).ok()
-        } else {
-            None
+        let root_pack = match std::fs::read(&dest_path) {
+            Ok(bytes) => {
+                match Sarc::new(bytes) {
+                    Ok(pack) => Some(pack),
+                    Err(e) => {
+                        log::warn!(
+                            "BNP shipped an unparseable {} — rebuilding it from the game dump: \
+                             {e:?}",
+                            dest_path.display()
+                        );
+                        None
+                    }
+                }
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+            Err(e) => {
+                return Err(anyhow_ext::Error::from(e))
+                    .with_context(|| format!("Failed to read {}", dest_path.display()));
+            }
         };
         let dump_pack = if has_aoc_dump {
             Sarc::new(self.get_master_aoc_bytes("Pack/AocMainField.pack")?)?
@@ -246,8 +261,9 @@ impl BnpConverter {
         };
         for map in maps.iter() {
             let canon = map.key();
-            // char 30 will always be S - Static - or D - Dynamic
-            if canon.chars().nth(30).expect("Infallible") == 'S' {
+            // The canonical name carries the load type: `..._Static.smubin`
+            // lives inside the map pack, `..._Dynamic.smubin` is a loose file.
+            if canon.ends_with("_Static.smubin") {
                 merged_pack.add_file(canon, map.value().clone());
             } else {
                 let out = dynamic_prefix.join(canon);
