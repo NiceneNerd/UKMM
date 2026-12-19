@@ -485,23 +485,31 @@ impl Manager {
     }
 
     /// Iterate all mods which modify any files in the given manifest.
-    pub fn mods_by_manifest<'a: 'm, 'm>(
-        &'a self,
-        ref_manifest: &'m Manifest,
-    ) -> impl Iterator<Item = Mod> + 'm {
+    /// Collects all enabled mods which modify any files in the given manifest.
+    ///
+    /// A mod whose manifest cannot be read is an error: without it the mod
+    /// would be silently left out of a limited merge.
+    pub fn mods_by_manifest(&self, ref_manifest: &Manifest) -> Result<Vec<Mod>> {
         let ref_edits_text = !ref_manifest.languages().is_empty();
-        self.mods().filter(move |mod_| {
-            match mod_.manifest() {
-                Ok(manifest) => {
-                    !ref_manifest
-                        .content_files
-                        .is_disjoint(&manifest.content_files)
-                        || !ref_manifest.aoc_files.is_disjoint(&manifest.aoc_files)
-                        || (ref_edits_text && !manifest.languages().is_empty())
-                }
-                Err(_) => false,
+        let mut selected = Vec::new();
+        for mod_ in self.mods() {
+            let manifest = mod_.manifest().with_context(|| {
+                format!(
+                    "Failed to read the manifest of mod {} at {}",
+                    mod_.meta.name,
+                    mod_.path.display()
+                )
+            })?;
+            let intersects = !ref_manifest
+                .content_files
+                .is_disjoint(&manifest.content_files)
+                || !ref_manifest.aoc_files.is_disjoint(&manifest.aoc_files)
+                || (ref_edits_text && !manifest.languages().is_empty());
+            if intersects {
+                selected.push(mod_);
             }
-        })
+        }
+        Ok(selected)
     }
 
     /// Add a mod to the list of installed mods. This function assumes that the
@@ -961,6 +969,60 @@ mod manifest_tests {
     use uk_content::prelude::Endian;
 
     use super::*;
+
+    fn install_mods(directory: &tempfile::TempDir, names: &[&str]) -> (Manager, Vec<Mod>) {
+        let settings = Settings::load_from(&directory.path().join("config/settings.yml"));
+        let dump = uk_testkit::DumpBuilder::new(directory.path().join("dump"), Endian::Big).build();
+        let manager = Manager::init(&settings).expect("initialize the mod manager");
+        let mut installed = Vec::new();
+        for (i, name) in names.iter().enumerate() {
+            let zip = uk_testkit::ModBuilder::new(
+                directory.path().join(["source", &i.to_string()].concat()),
+                name,
+                Endian::Big,
+            )
+            .with_file("content/a.txt", b"modded".as_slice())
+            .pack(
+                directory
+                    .path()
+                    .join(["mod", &i.to_string(), ".zip"].concat()),
+                &dump,
+            );
+            installed.push(manager.add(&zip, None).expect("install the mod"));
+        }
+        (manager, installed)
+    }
+
+    #[test]
+    fn a_manifest_error_stops_manifest_selection() {
+        let directory = tempfile::tempdir().expect("create a temporary directory");
+        let (manager, installed) = install_mods(&directory, &["Shared Mod"]);
+        let installed_path = manager
+            .get_mod(installed[0].hash())
+            .expect("installed mod")
+            .path;
+        fs::write(&installed_path, b"not a zip").expect("corrupt the installed archive");
+        let error = manager
+            .mods_by_manifest(&Manifest::default())
+            .expect_err("a broken manifest must stop the selection");
+        assert!(
+            format!("{error:?}").contains("Shared Mod"),
+            "the error must name the mod: {error:?}"
+        );
+    }
+
+    #[test]
+    fn mods_that_list_the_same_file_are_all_selected() {
+        let directory = tempfile::tempdir().expect("create a temporary directory");
+        let (manager, _) = install_mods(&directory, &["Shared Mod", "Shared Mod 2"]);
+        let selected = manager
+            .mods_by_manifest(&Manifest {
+                content_files: ["a.txt"].into_iter().map(Into::into).collect(),
+                ..Default::default()
+            })
+            .expect("select the mods");
+        assert_eq!(selected.len(), 2, "both mods list the same file");
+    }
 
     #[test]
     fn a_changed_archive_is_not_served_from_the_manifest_cache() {

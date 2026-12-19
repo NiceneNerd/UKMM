@@ -380,9 +380,9 @@ impl Manager {
         let unpacker = if let Some(mut manifest) = manifest {
             log::info!("Manifest provided, applying limited changes");
             let mut total_manifest = Manifest::default();
-            let mods = mod_manager
-                .read()
-                .mods_by_manifest(&manifest)
+            let mods = mod_manager.read().mods_by_manifest(&manifest)?;
+            let mods = mods
+                .into_iter()
                 .map(|m| {
                     ModReader::open(&m.path, m.enabled_options.clone())
                         .inspect(|m| total_manifest.extend(&m.manifest))
