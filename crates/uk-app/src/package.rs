@@ -39,7 +39,13 @@ pub fn package_mod(
 /// which the caller should fold into the pending set for the next merge.
 pub fn dev_update_mod(core: &Manager, mod_: Mod, source: impl AsRef<Path>) -> Result<Manifest> {
     let mut dirty = Manifest::default();
-    dirty.extend(&mod_.manifest().unwrap_or_default());
+    let manifest = mod_.manifest().with_context(|| {
+        format!(
+            "Failed to read the manifest of the mod at {}",
+            mod_.path.display()
+        )
+    })?;
+    dirty.extend(&manifest);
     let hash = mod_.hash();
     let Some(dump) = core.settings().dump() else {
         return Err(AppError::DumpMissing.into());
@@ -146,5 +152,24 @@ mod tests {
         let yaml = uk_util::yaml::to_string(&meta).expect("serialize the mod metadata");
         std::fs::write(&path, yaml).expect("write the mod metadata");
         assert_eq!(parse_meta(&path).expect("parse the mod metadata"), meta);
+    }
+
+    #[test]
+    fn a_dev_update_fails_when_the_installed_manifest_cannot_be_read() {
+        let directory = tempfile::tempdir().expect("create a temporary directory");
+        let path = uk_testkit::mod_zip_named(directory.path(), "mod.zip", "Dev Update Mod");
+        let mod_ = Mod::from_reader(ModReader::open(&path, vec![]).expect("open the mod"));
+        std::fs::write(&path, b"not a zip").expect("corrupt the installed archive");
+        let settings = uk_manager::settings::Settings::load_from(
+            &directory.path().join("config/settings.yml"),
+        );
+        let core = uk_manager::core::Manager::init_with(settings).expect("initialize the manager");
+
+        let error = dev_update_mod(&core, mod_, directory.path().join("source"))
+            .expect_err("the dev update must fail");
+        assert!(
+            format!("{error:?}").contains("Dev Update Mod"),
+            "the error must name the mod: {error:?}"
+        );
     }
 }
