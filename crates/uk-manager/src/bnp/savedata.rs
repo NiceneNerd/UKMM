@@ -29,9 +29,9 @@ impl BnpConverter {
                 }
                 if let Some(del) = diff.remove("del") {
                     for hash in del.into_array()?.into_iter() {
-                        let hash = hash
-                            .as_i32()
-                            .context("Failed to parse savedata delete hash from BNP log")?;
+                        let hash = hash.as_i32().with_context(|| {
+                            format!("Failed to parse savedata delete hash {hash:?} from BNP log")
+                        })?;
                         if let Some(flag) = data.flags.iter_full_mut().find(|f| f.0.hash == hash) {
                             *flag.1 = true;
                         }

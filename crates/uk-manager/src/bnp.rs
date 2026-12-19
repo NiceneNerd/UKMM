@@ -806,6 +806,10 @@ mod tests {
             format!("{error:?}").contains("EventInfo.product.sbyml"),
             "the error must name the resource: {error:?}"
         );
+        assert!(
+            format!("{error:?}").contains("Bootup.pack"),
+            "the error must name the pack: {error:?}"
+        );
     }
 
     #[test]
@@ -824,16 +828,17 @@ mod tests {
             format!("{error:?}").contains("ResidentActors.byml"),
             "the error must name the resource: {error:?}"
         );
+        assert!(
+            format!("{error:?}").contains("Bootup.pack"),
+            "the error must name the pack: {error:?}"
+        );
     }
 
     #[test]
     fn a_corrupt_stock_actorinfo_fails_the_conversion() {
         let dir = tempfile::tempdir().expect("create a temporary directory");
         let dump = DumpBuilder::new(dir.path().join("dump"), Endian::Big)
-            .with_update_file(
-                "Actor/ActorInfo.product.sbyml",
-                b"garbage bytes, not a BYML",
-            )
+            .with_update_file("Actor/ActorInfo.product.sbyml", b"bad")
             .build()
             .reader();
         let converter = converter_with_log(&dir, dump, "logs/actorinfo.yml", "{}");
@@ -902,6 +907,10 @@ mod tests {
             format!("{error:?}").contains("gamedata.ssarc"),
             "the error must name the resource: {error:?}"
         );
+        assert!(
+            format!("{error:?}").contains("Bootup.pack"),
+            "the error must name the pack: {error:?}"
+        );
     }
 
     #[test]
@@ -939,6 +948,10 @@ mod tests {
         assert!(
             format!("{error:?}").contains("savedataformat.ssarc"),
             "the error must name the resource: {error:?}"
+        );
+        assert!(
+            format!("{error:?}").contains("Bootup.pack"),
+            "the error must name the pack: {error:?}"
         );
     }
 
@@ -1026,6 +1039,20 @@ mod tests {
             .reader()
     }
 
+    /// The drop table the conversion wrote, read back out of the pack.
+    fn converted_drop_table(dir: &tempfile::TempDir) -> roead::aamp::ParameterObject {
+        let pack = std::fs::read(dir.path().join("bnp/content/Pack/Bootup.pack"))
+            .expect("read the converted pack");
+        let sarc = roead::sarc::Sarc::new(pack).expect("parse the converted pack");
+        let data = sarc
+            .get_data("Actor/DropTable/Animal_Bear_A.bdrop")
+            .expect("read the converted drop table");
+        let pio = ParameterIO::from_binary(data).expect("parse the converted drop table");
+        pio.object("TestTable")
+            .expect("the converted table")
+            .clone()
+    }
+
     #[test]
     fn an_underride_against_a_corrupt_stock_drop_table_fails_the_conversion() {
         let dir = tempfile::tempdir().expect("create a temporary directory");
@@ -1048,7 +1075,7 @@ mod tests {
     #[test]
     fn an_underride_for_an_item_absent_from_a_valid_stock_table_skips_it_and_counts_columns() {
         let dir = tempfile::tempdir().expect("create a temporary directory");
-        let dump = dump_with_drop_table(&dir, &stock_drop_table("RealTable", "Stock_Item", 0.9));
+        let dump = dump_with_drop_table(&dir, &stock_drop_table("TestTable", "Stock_Item", 0.9));
         let converter = converter_with_log(
             &dir,
             dump,
@@ -1057,14 +1084,7 @@ mod tests {
         );
         converter.convert().expect("the conversion must succeed");
 
-        let pack = std::fs::read(dir.path().join("bnp/content/Pack/Bootup.pack"))
-            .expect("read the converted pack");
-        let sarc = roead::sarc::Sarc::new(pack).expect("parse the converted pack");
-        let data = sarc
-            .get_data("Actor/DropTable/Animal_Bear_A.bdrop")
-            .expect("read the converted drop table");
-        let pio = ParameterIO::from_binary(data).expect("parse the converted drop table");
-        let table = pio.object("TestTable").expect("the converted table");
+        let table = converted_drop_table(&dir);
         assert_eq!(
             table.get("ColumnNum").and_then(|p| p.as_int().ok()),
             Some(1),
@@ -1074,6 +1094,40 @@ mod tests {
             table.get("ItemName01").and_then(|p| p.as_str().ok()),
             Some("Item_B"),
             "the written item must be numbered from one"
+        );
+        assert_eq!(
+            table.get("ItemProbability01").and_then(|p| p.as_f32().ok()),
+            Some(0.5),
+            "the written item must keep its probability"
+        );
+        assert!(
+            table.get("ItemName02").is_none(),
+            "the skipped item must not leave a column behind"
+        );
+    }
+
+    #[test]
+    fn an_underride_resolves_to_the_stock_probability() {
+        let dir = tempfile::tempdir().expect("create a temporary directory");
+        let dump = dump_with_drop_table(&dir, &stock_drop_table("TestTable", "Stock_Item", 0.9));
+        let converter = converter_with_log(
+            &dir,
+            dump,
+            "logs/drops.json",
+            &drops_json(r#""Stock_Item":"UNDERRIDE_CONST""#),
+        );
+        converter.convert().expect("the conversion must succeed");
+
+        let table = converted_drop_table(&dir);
+        assert_eq!(
+            table.get("ItemName01").and_then(|p| p.as_str().ok()),
+            Some("Stock_Item"),
+            "the underride item must be written"
+        );
+        assert_eq!(
+            table.get("ItemProbability01").and_then(|p| p.as_f32().ok()),
+            Some(0.9),
+            "the underride item must take the stock probability"
         );
     }
 
@@ -1185,6 +1239,112 @@ mod tests {
                     == Some(1234)
             }),
             "the map edit must be inside the pack the game reads"
+        );
+    }
+
+    #[test]
+    fn a_malformed_resident_entry_fails_the_conversion() {
+        let dir = tempfile::tempdir().expect("create a temporary directory");
+        let stock = Byml::Array(vec![map! {
+            "name"     => Byml::String("Resident_A".into()),
+            "only_res" => Byml::Bool(false),
+        }]);
+        let dump = dump_with_bootup_member(
+            &dir,
+            "Actor/ResidentActors.byml",
+            &stock.to_binary(RoeadEndian::Big),
+        );
+        let converter =
+            converter_with_log(&dir, dump, "logs/residents.yml", "Resident_B: not a map\n");
+        let error = converter
+            .convert()
+            .expect_err("a malformed resident entry must fail the conversion");
+        assert!(
+            format!("{error:?}").contains("Resident_B"),
+            "the error must name the entry: {error:?}"
+        );
+    }
+
+    #[test]
+    fn a_malformed_savedata_delete_hash_fails_the_conversion() {
+        let dir = tempfile::tempdir().expect("create a temporary directory");
+        let mut pack = SaveDataPack::default();
+        pack.0.insert("game_data.sav".into(), SaveData {
+            header: SaveDataHeader {
+                file_name: "game_data.sav".into(),
+                ..Default::default()
+            },
+            flags:  [Flag {
+                name: "Test_Flag".into(),
+                hash: 1234,
+            }]
+            .into_iter()
+            .collect(),
+        });
+        let stock = pack.into_binary(Endian::Big);
+        let dump = dump_with_bootup_member(&dir, "GameData/savedataformat.ssarc", &stock);
+        let converter = converter_with_log(
+            &dir,
+            dump,
+            "logs/savedata.yml",
+            "del:\n  - not an integer\n",
+        );
+        let error = converter
+            .convert()
+            .expect_err("a malformed savedata delete hash must fail the conversion");
+        assert!(
+            format!("{error:?}").contains("not an integer"),
+            "the error must name the offending value: {error:?}"
+        );
+    }
+
+    #[test]
+    fn a_dynamic_map_edit_is_written_loose() {
+        let dir = tempfile::tempdir().expect("create a temporary directory");
+        let dump = DumpBuilder::new(dir.path().join("dump"), Endian::Big)
+            .with_update_file(
+                "Pack/TitleBG.pack",
+                sarc_bytes(&[("Map/MainField/A-1/A-1_Static.smubin", &stock_static_map())]),
+            )
+            .with_update_file("Map/MainField/A-1/A-1_Dynamic.smubin", stock_static_map())
+            .build()
+            .reader();
+        let root = dir.path().join("bnp");
+        std::fs::create_dir_all(root.join("logs")).expect("create the logs folder");
+        std::fs::write(
+            root.join("logs/map.yml"),
+            r#"{"A-1_Dynamic": {"Objs": {"add": [{HashId: 4321, Name: "Added"}]}}}"#,
+        )
+        .expect("write the map log");
+
+        let converter = BnpConverter {
+            platform: Platform::WiiU,
+            game_lang: Language::USen,
+            dump,
+            content: "content",
+            aoc: "aoc/0010",
+            packs: Default::default(),
+            parent_packs: Default::default(),
+            current_root: root.clone(),
+            path: root.clone(),
+            opt_master_cache: Default::default(),
+            root_maps: Default::default(),
+            opt_maps: Default::default(),
+        };
+        converter.convert().expect("the conversion must succeed");
+
+        let loose = root.join("content/Map/MainField/A-1/A-1_Dynamic.smubin");
+        assert!(
+            loose.is_file(),
+            "a dynamic map must be written as a loose file"
+        );
+        let pack =
+            std::fs::read(root.join("content/Pack/TitleBG.pack")).expect("read the converted pack");
+        let sarc = roead::sarc::Sarc::new(pack).expect("parse the converted pack");
+        assert!(
+            sarc.get_data("Map/MainField/A-1/A-1_Dynamic.smubin")
+                .is_none(),
+            "a dynamic map must not go into the pack"
         );
     }
 

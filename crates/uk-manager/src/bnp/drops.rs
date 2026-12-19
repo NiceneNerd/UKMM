@@ -27,20 +27,25 @@ struct DropTable {
     items: FxHashMap<String, ProbabilityValue>,
 }
 
-const UNDERRIDE: &str = "UNDERRIDE_CONST";
-
 impl BnpConverter {
     pub fn handle_drops(&self) -> Result<()> {
         let drops_path = self.current_root.join("logs/drops.json");
         if drops_path.exists() {
             log::debug!("Processing drops log");
             let text = fs::read_to_string(drops_path)?;
-            let do_refs = text.contains(UNDERRIDE);
             let drops: DropDiff = serde_json::from_str(&text)?;
             drops
                 .into_par_iter()
                 .try_for_each(|(path, tables)| -> Result<()> {
-                    let ref_drop = if do_refs {
+                    // Only a path that actually uses UNDERRIDE needs its stock
+                    // drop table; the others keep the old leniency.
+                    let needs_refs = tables.values().any(|table| {
+                        table
+                            .items
+                            .values()
+                            .any(|prob| matches!(prob, ProbabilityValue::Underride(_)))
+                    });
+                    let ref_drop = if needs_refs {
                         let resource = self
                             .dump
                             .get_data(path.split("//").last().context("Bad drop diff")?)
@@ -81,26 +86,47 @@ impl BnpConverter {
                             for (item_name, prob) in table.items {
                                 let prob = match prob {
                                     ProbabilityValue::Underride(_) => {
-                                        let underride = ref_drop
+                                        let stock_table = ref_drop
                                             .as_ref()
-                                            .and_then(|r| r.0.get(table_name.as_str()))
-                                            .and_then(|table| {
-                                                let p = table.0.iter().position(|(_, v)| {
-                                                    v.as_str()
-                                                        .map(|v| v == item_name)
-                                                        .unwrap_or(false)
-                                                });
-                                                p.and_then(|i| table.0.values().nth(i + 1))
-                                                    .and_then(|v| v.as_f32().ok())
-                                            });
+                                            .and_then(|r| r.0.get(table_name.as_str()));
+                                        let underride = match stock_table {
+                                            Some(stock_table) => {
+                                                let position =
+                                                    stock_table.0.iter().position(|(_, v)| {
+                                                        v.as_str()
+                                                            .map(|v| v == item_name)
+                                                            .unwrap_or(false)
+                                                    });
+                                                match position {
+                                                    Some(i) => {
+                                                        stock_table
+                                                            .0
+                                                            .values()
+                                                            .nth(i + 1)
+                                                            .and_then(|v| v.as_f32().ok())
+                                                    }
+                                                    None => None,
+                                                }
+                                            }
+                                            None => None,
+                                        };
                                         match underride {
                                             Some(v) => v,
                                             None => {
-                                                log::warn!(
-                                                    "UNDERRIDE item {item_name} in table \
-                                                     {table_name} is absent from the stock drop \
-                                                     table; skipping it"
-                                                );
+                                                if stock_table.is_none() {
+                                                    log::warn!(
+                                                        "The stock drop table {table_name} is \
+                                                         absent; skipping the UNDERRIDE item \
+                                                         {item_name}"
+                                                    );
+                                                } else {
+                                                    log::warn!(
+                                                        "UNDERRIDE item {item_name} is absent \
+                                                         from the stock drop table {table_name}, \
+                                                         or has no numeric probability; skipping \
+                                                         it"
+                                                    );
+                                                }
                                                 continue;
                                             }
                                         }
