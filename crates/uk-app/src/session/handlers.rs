@@ -275,11 +275,24 @@ impl State {
                     .find(|m| m.hash() == old.0)
                     .cloned()
                     .with_context(|| format!("Mod {} is not installed", old.0))?;
+                // Both manifests are read before anything is written, so a
+                // broken archive cannot leave a half-replaced mod installed.
+                let old_manifest = old_mod.manifest().with_context(|| {
+                    format!(
+                        "Failed to read the manifest of the installed mod {} at {}",
+                        old_mod.meta.name,
+                        old_mod.path.display()
+                    )
+                })?;
+                let new_manifest = mod_.manifest_with_options(&picks).with_context(|| {
+                    format!(
+                        "Failed to read the manifest of the mod at {}",
+                        mod_.path.display()
+                    )
+                })?;
                 let mut dirty = Manifest::default();
-                // The files the old mod supplied, before it is replaced.
-                if let Ok(manifest) = old_mod.manifest() {
-                    dirty.extend(&manifest);
-                }
+                dirty.extend(&old_manifest);
+                dirty.extend(&new_manifest);
                 // The staged file takes the installed file's place.
                 if mod_.path != old_mod.path {
                     fs_err::copy(&mod_.path, &old_mod.path)
@@ -288,35 +301,34 @@ impl State {
                 let new_mod = core.with_mod_manager(|mm| -> Result<Mod> {
                     let new_mod = mm.replace(mod_, old_mod.hash())?;
                     if !picks.is_empty() {
-                        mm.set_enabled_options(new_mod.hash(), picks)?;
+                        mm.set_enabled_options(new_mod.hash(), picks.clone())?;
                     }
                     Ok(new_mod)
                 })?;
-                if let Ok(manifest) = new_mod.manifest() {
-                    dirty.extend(&manifest);
-                }
                 (ModId(new_mod.hash()), dirty, true, Some(old))
             }
             None => {
-                core.with_mod_manager(|manager| {
+                let manifest = mod_.manifest_with_options(&picks).with_context(|| {
+                    format!(
+                        "Failed to read the manifest of the mod at {}",
+                        mod_.path.display()
+                    )
+                })?;
+                let id = core.with_mod_manager(|manager| {
                     let installed = manager.add(&mod_.path, None)?;
-                    let id = ModId(installed.hash());
                     if !picks.is_empty() {
-                        manager.set_enabled_options(id.0, picks)?;
+                        manager.set_enabled_options(installed.hash(), picks.clone())?;
                     }
-                    Ok::<_, anyhow_ext::Error>((id, Manifest::default(), false, None))
-                })?
+                    Ok::<_, anyhow_ext::Error>(ModId(installed.hash()))
+                })?;
+                let mut dirty = Manifest::default();
+                dirty.extend(&manifest);
+                (id, dirty, false, None)
             }
         };
         core.with_mod_manager(|mm| mm.save())?;
         self.refresh_mods();
-        if updated {
-            self.dirty_current_mut().extend(&dirty);
-        } else if let Some(mod_) = self.mods.iter().find(|m| m.hash() == id.0)
-            && let Ok(manifest) = mod_.manifest()
-        {
-            self.dirty_current_mut().extend(&manifest);
-        }
+        self.dirty_current_mut().extend(&dirty);
         self.emit_pending();
         if updated {
             self.emit(Event::Updated {

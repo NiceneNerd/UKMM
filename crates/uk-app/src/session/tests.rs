@@ -1258,6 +1258,45 @@ fn update_from_path_replaces_the_installed_file() {
 }
 
 #[test]
+fn a_replacement_with_a_corrupt_installed_archive_fails_and_keeps_the_old_file() {
+    let (dir, session) = temp_session();
+    let rx = session.subscribe();
+    let old = Fixture::new("Test Mod")
+        .with_version("1.0.0")
+        .with_file("content/a.txt")
+        .write(dir.path(), "old.zip");
+    let id = install(&session, &rx, &old);
+
+    let installed_path = session
+        .core()
+        .with_mod_manager(|manager| manager.get_mod(id.0).expect("installed mod").path);
+    std::fs::write(&installed_path, b"not a zip").expect("corrupt the installed archive");
+
+    let new = Fixture::new("Test Mod")
+        .with_version("2.0.0")
+        .with_file("content/a.txt")
+        .write(dir.path(), "new.zip");
+    let (events, result) = run(&session, &rx, Command::UpdateFromPath {
+        id,
+        path: new,
+        meta: None,
+    });
+    result.expect("open the replacement");
+    let candidate = ready_candidate(&events);
+    let (_, result) = run(&session, &rx, Command::Install(candidate));
+    let error = result.expect_err("the replacement must fail");
+    assert!(
+        format!("{error:?}").contains("Test Mod"),
+        "the error must name the mod: {error:?}"
+    );
+    assert_eq!(
+        std::fs::read(&installed_path).expect("read the installed archive"),
+        b"not a zip".to_vec(),
+        "the installed archive must not be overwritten"
+    );
+}
+
+#[test]
 fn switching_to_a_profile_created_outside_ukmm_works() {
     let (_dir, session) = temp_session();
     let rx = session.subscribe();
