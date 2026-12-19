@@ -1,7 +1,7 @@
-use anyhow_ext::Result;
+use anyhow_ext::{Context, Result};
 use fs_err as fs;
 use roead::byml::Byml;
-use uk_content::{prelude::Resource, resource::SaveDataPack};
+use uk_content::{data::savedata::Flag, prelude::Resource, resource::SaveDataPack};
 
 use super::BnpConverter;
 
@@ -13,34 +13,37 @@ impl BnpConverter {
             let mut diff = Byml::from_text(fs::read_to_string(save_path)?)?.into_map()?;
             let base =
                 self.get_from_master_sarc("Pack/Bootup.pack//GameData/savedataformat.ssarc")?;
-            if let Ok(mut base) = SaveDataPack::from_binary(base) {
-                if let Some(data) = base.0.get_mut("game_data.sav") {
-                    if let Some(add) = diff.remove("add") {
-                        data.flags.extend(
-                            add.as_array()?
-                                .iter()
-                                .filter_map(|flag| flag.try_into().ok()),
-                        )
+            let mut base = SaveDataPack::from_binary(base).with_context(|| {
+                "Failed to parse stock GameData/savedataformat.ssarc from Pack/Bootup.pack"
+            })?;
+            if let Some(data) = base.0.get_mut("game_data.sav") {
+                if let Some(add) = diff.remove("add") {
+                    let mut flags = Vec::new();
+                    for flag in add.as_array()? {
+                        let flag: Flag = flag.try_into().with_context(|| {
+                            format!("Failed to parse savedata flag from BNP log: {flag:?}")
+                        })?;
+                        flags.push(flag);
                     }
-                    if let Some(del) = diff.remove("del") {
-                        for hash in del.into_array()?.into_iter() {
-                            if let Some(flag) = data
-                                .flags
-                                .iter_full_mut()
-                                .find(|f| f.0.hash == hash.as_i32().unwrap_or(0))
-                            {
-                                *flag.1 = true;
-                            }
-                        }
-                        data.flags.delete();
-                    }
+                    data.flags.extend(flags);
                 }
-                self.inject_into_sarc(
-                    "Pack/Bootup.pack//GameData/savedataformat.ssarc",
-                    base.into_binary(self.platform.into()),
-                    false,
-                )?;
+                if let Some(del) = diff.remove("del") {
+                    for hash in del.into_array()?.into_iter() {
+                        let hash = hash
+                            .as_i32()
+                            .context("Failed to parse savedata delete hash from BNP log")?;
+                        if let Some(flag) = data.flags.iter_full_mut().find(|f| f.0.hash == hash) {
+                            *flag.1 = true;
+                        }
+                    }
+                    data.flags.delete();
+                }
             }
+            self.inject_into_sarc(
+                "Pack/Bootup.pack//GameData/savedataformat.ssarc",
+                base.into_binary(self.platform.into()),
+                false,
+            )?;
         }
         Ok(())
     }

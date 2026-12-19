@@ -612,7 +612,12 @@ mod tests {
     use std::{path::Path, sync::Arc};
 
     use roead::{Endian as RoeadEndian, sarc::SarcWriter, yaz0::compress};
-    use uk_content::{constants::Language, prelude::Endian};
+    use uk_content::{
+        constants::Language,
+        data::savedata::{Flag, SaveData, SaveDataHeader},
+        prelude::{Endian, Resource as _},
+        resource::{GameDataPack, SaveDataPack},
+    };
     use uk_reader::ResourceReader;
     use uk_testkit::DumpBuilder;
 
@@ -876,6 +881,93 @@ mod tests {
         assert!(
             format!("{error:?}").contains("Msg_USen.product.ssarc"),
             "the error must name the resource: {error:?}"
+        );
+    }
+
+    #[test]
+    fn a_corrupt_stock_gamedata_fails_the_conversion() {
+        let dir = tempfile::tempdir().expect("create a temporary directory");
+        let dump = dump_with_bootup_member(&dir, "GameData/gamedata.ssarc", b"garbage, not a SARC");
+        let converter = converter_with_log(&dir, dump, "logs/gamedata.yml", "{}");
+        let error = converter
+            .convert()
+            .expect_err("corrupt stock gamedata must fail the conversion");
+        assert!(
+            format!("{error:?}").contains("gamedata.ssarc"),
+            "the error must name the resource: {error:?}"
+        );
+    }
+
+    #[test]
+    fn a_malformed_gamedata_flag_fails_the_conversion() {
+        let dir = tempfile::tempdir().expect("create a temporary directory");
+        let stock = GameDataPack::default().into_binary(Endian::Big);
+        let dump = dump_with_bootup_member(&dir, "GameData/gamedata.ssarc", &stock);
+        let converter = converter_with_log(
+            &dir,
+            dump,
+            "logs/gamedata.yml",
+            "f32_data:\n  add:\n    Bad_Flag_Name:\n      not: a flag\n",
+        );
+        let error = converter
+            .convert()
+            .expect_err("a malformed gamedata flag must fail the conversion");
+        assert!(
+            format!("{error:?}").contains("Bad_Flag_Name"),
+            "the error must name the flag: {error:?}"
+        );
+    }
+
+    #[test]
+    fn a_corrupt_stock_savedata_fails_the_conversion() {
+        let dir = tempfile::tempdir().expect("create a temporary directory");
+        let dump = dump_with_bootup_member(
+            &dir,
+            "GameData/savedataformat.ssarc",
+            b"garbage, not a SARC",
+        );
+        let converter = converter_with_log(&dir, dump, "logs/savedata.yml", "{}");
+        let error = converter
+            .convert()
+            .expect_err("corrupt stock savedata must fail the conversion");
+        assert!(
+            format!("{error:?}").contains("savedataformat.ssarc"),
+            "the error must name the resource: {error:?}"
+        );
+    }
+
+    #[test]
+    fn a_malformed_savedata_log_entry_fails_the_conversion() {
+        let dir = tempfile::tempdir().expect("create a temporary directory");
+        let mut pack = SaveDataPack::default();
+        pack.0.insert("game_data.sav".into(), SaveData {
+            header: SaveDataHeader {
+                file_name: "game_data.sav".into(),
+                ..Default::default()
+            },
+            // A flag is needed: an empty save writes no `.bgsvdata` member
+            // at all, so the pack would come back empty.
+            flags:  [Flag {
+                name: "Test_Flag".into(),
+                hash: 1234,
+            }]
+            .into_iter()
+            .collect(),
+        });
+        let stock = pack.into_binary(Endian::Big);
+        let dump = dump_with_bootup_member(&dir, "GameData/savedataformat.ssarc", &stock);
+        let converter = converter_with_log(
+            &dir,
+            dump,
+            "logs/savedata.yml",
+            "add:\n  - garbage entry that is not a flag\n",
+        );
+        let error = converter
+            .convert()
+            .expect_err("a malformed savedata entry must fail the conversion");
+        assert!(
+            format!("{error:?}").contains("savedata"),
+            "the error must name the log: {error:?}"
         );
     }
 
