@@ -27,13 +27,14 @@ impl BnpConverter {
                     .map(AreaData)?;
             let areadata =
                 self.get_from_master_sarc("Pack/Bootup.pack//Ecosystem/AreaData.sbyml")?;
-            if let Ok(data) = AreaData::from_binary(areadata) {
-                self.inject_into_sarc(
-                    "Pack/Bootup.pack//Ecosystem/AreaData.sbyml",
-                    data.merge(&diff).into_binary(self.platform.into()),
-                    false,
-                )?;
-            }
+            let data = AreaData::from_binary(areadata).with_context(|| {
+                "Failed to parse stock Ecosystem/AreaData.sbyml from Pack/Bootup.pack"
+            })?;
+            self.inject_into_sarc(
+                "Pack/Bootup.pack//Ecosystem/AreaData.sbyml",
+                data.merge(&diff).into_binary(self.platform.into()),
+                false,
+            )?;
         }
         Ok(())
     }

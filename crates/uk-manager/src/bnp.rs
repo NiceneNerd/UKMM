@@ -718,6 +718,125 @@ mod tests {
         );
     }
 
+    /// BNP root with a single `logs/<name>` log, and a converter over `dump`.
+    fn converter_with_log(
+        dir: &tempfile::TempDir,
+        dump: Arc<ResourceReader>,
+        log: &str,
+        log_data: &str,
+    ) -> BnpConverter {
+        let root = dir.path().join("bnp");
+        std::fs::create_dir_all(root.join("logs")).expect("create the logs directory");
+        std::fs::write(root.join(log), log_data).expect("write the log");
+        BnpConverter {
+            platform: Platform::WiiU,
+            game_lang: Language::USen,
+            dump,
+            content: "content",
+            aoc: "aoc/0010",
+            packs: Default::default(),
+            parent_packs: Default::default(),
+            current_root: root.clone(),
+            path: root.clone(),
+            opt_master_cache: Default::default(),
+            root_maps: Default::default(),
+            opt_maps: Default::default(),
+        }
+    }
+
+    fn dump_with_bootup_member(
+        dir: &tempfile::TempDir,
+        member: &str,
+        data: &[u8],
+    ) -> Arc<ResourceReader> {
+        // The real game serves Pack/Bootup.pack from the update tier; the file
+        // map resolves it there, so the fake dump must too.
+        DumpBuilder::new(dir.path().join("dump"), Endian::Big)
+            .with_update_file("Pack/Bootup.pack", sarc_bytes(&[(member, data)]))
+            .build()
+            .reader()
+    }
+
+    #[test]
+    fn a_corrupt_stock_areadata_fails_the_conversion() {
+        let dir = tempfile::tempdir().expect("create a temporary directory");
+        let dump = dump_with_bootup_member(
+            &dir,
+            "Ecosystem/AreaData.sbyml",
+            b"garbage bytes, not a BYML",
+        );
+        let converter = converter_with_log(&dir, dump, "logs/areadata.yml", "{}");
+        let error = converter
+            .convert()
+            .expect_err("corrupt stock AreaData must fail the conversion");
+        assert!(
+            format!("{error:?}").contains("AreaData.sbyml"),
+            "the error must name the resource: {error:?}"
+        );
+        assert!(
+            format!("{error:?}").contains("Bootup.pack"),
+            "the error must name the pack: {error:?}"
+        );
+    }
+
+    #[test]
+    fn a_corrupt_stock_eventinfo_fails_the_conversion() {
+        let dir = tempfile::tempdir().expect("create a temporary directory");
+        let dump = dump_with_bootup_member(
+            &dir,
+            "Event/EventInfo.product.sbyml",
+            b"garbage bytes, not a BYML",
+        );
+        let converter = converter_with_log(&dir, dump, "logs/eventinfo.yml", "{}");
+        let error = converter
+            .convert()
+            .expect_err("corrupt stock EventInfo must fail the conversion");
+        assert!(
+            format!("{error:?}").contains("EventInfo.product.sbyml"),
+            "the error must name the resource: {error:?}"
+        );
+    }
+
+    #[test]
+    fn a_corrupt_stock_residents_fails_the_conversion() {
+        let dir = tempfile::tempdir().expect("create a temporary directory");
+        let dump = dump_with_bootup_member(
+            &dir,
+            "Actor/ResidentActors.byml",
+            b"garbage bytes, not a BYML",
+        );
+        let converter = converter_with_log(&dir, dump, "logs/residents.yml", "{}");
+        let error = converter
+            .convert()
+            .expect_err("corrupt stock ResidentActors must fail the conversion");
+        assert!(
+            format!("{error:?}").contains("ResidentActors.byml"),
+            "the error must name the resource: {error:?}"
+        );
+    }
+
+    #[test]
+    fn a_corrupt_stock_actorinfo_fails_the_conversion() {
+        let dir = tempfile::tempdir().expect("create a temporary directory");
+        let dump = DumpBuilder::new(dir.path().join("dump"), Endian::Big)
+            .with_update_file(
+                "Actor/ActorInfo.product.sbyml",
+                b"garbage bytes, not a BYML",
+            )
+            .build()
+            .reader();
+        let converter = converter_with_log(&dir, dump, "logs/actorinfo.yml", "{}");
+        let error = converter
+            .convert()
+            .expect_err("corrupt stock ActorInfo must fail the conversion");
+        // The reader canonicalizes .sbyml to .byml, so the error names the
+        // canonical resource.
+        assert!(
+            format!("{error:?}").contains("ActorInfo.product"),
+            "the error must name the resource: {error:?}"
+        );
+    }
+
     #[test]
     fn a_bnp_directory_converts_against_a_fake_dump() {
         let dir = tempfile::tempdir().expect("create a temporary directory");

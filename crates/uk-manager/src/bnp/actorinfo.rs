@@ -26,15 +26,18 @@ impl BnpConverter {
                     .collect::<Result<_>>()
                     .map(ActorInfo)?;
             let actorinfo = self.get_master_data("Actor/ActorInfo.product.sbyml")?;
-            if let Some(MergeableResource::ActorInfo(info)) = actorinfo.as_mergeable() {
-                fs::create_dir_all(self.current_root.join(self.content).join("Actor"))?;
-                fs::write(
-                    self.current_root
-                        .join(self.content)
-                        .join("Actor/ActorInfo.product.sbyml"),
-                    compress(info.merge(&diff).into_binary(self.platform.into())),
-                )?;
-            }
+            let Some(MergeableResource::ActorInfo(info)) = actorinfo.as_mergeable() else {
+                anyhow_ext::bail!(
+                    "Failed to parse stock Actor/ActorInfo.product.sbyml from the game dump"
+                );
+            };
+            fs::create_dir_all(self.current_root.join(self.content).join("Actor"))?;
+            fs::write(
+                self.current_root
+                    .join(self.content)
+                    .join("Actor/ActorInfo.product.sbyml"),
+                compress(info.merge(&diff).into_binary(self.platform.into())),
+            )?;
         }
         Ok(())
     }
