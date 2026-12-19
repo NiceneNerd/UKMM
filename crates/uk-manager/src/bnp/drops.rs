@@ -41,19 +41,26 @@ impl BnpConverter {
                 .into_par_iter()
                 .try_for_each(|(path, tables)| -> Result<()> {
                     let ref_drop = if do_refs {
-                        self.dump
+                        let resource = self
+                            .dump
                             .get_data(path.split("//").last().context("Bad drop diff")?)
-                            .ok()
-                            .and_then(|res| {
-                                res.as_mergeable().and_then(|m| {
-                                    match m {
-                                        uk_content::resource::MergeableResource::DropTable(d) => {
-                                            Some(d.clone())
-                                        }
-                                        _ => None,
-                                    }
-                                })
-                            })
+                            .with_context(|| {
+                                format!(
+                                    "Failed to read the stock drop table for {path}, referenced \
+                                     by an UNDERRIDE entry"
+                                )
+                            })?;
+                        match resource.as_mergeable() {
+                            Some(uk_content::resource::MergeableResource::DropTable(d)) => {
+                                Some(d.clone())
+                            }
+                            _ => {
+                                anyhow_ext::bail!(
+                                    "Failed to parse the stock drop table for {path}, referenced \
+                                     by an UNDERRIDE entry"
+                                )
+                            }
+                        }
                     } else {
                         None
                     };
@@ -70,6 +77,46 @@ impl BnpConverter {
                                 })),
                         )
                         .with_objects(tables.into_iter().map(|(table_name, table)| {
+                            let mut pairs: Vec<(String, Parameter)> = Vec::new();
+                            for (item_name, prob) in table.items {
+                                let prob = match prob {
+                                    ProbabilityValue::Underride(_) => {
+                                        let underride = ref_drop
+                                            .as_ref()
+                                            .and_then(|r| r.0.get(table_name.as_str()))
+                                            .and_then(|table| {
+                                                let p = table.0.iter().position(|(_, v)| {
+                                                    v.as_str()
+                                                        .map(|v| v == item_name)
+                                                        .unwrap_or(false)
+                                                });
+                                                p.and_then(|i| table.0.values().nth(i + 1))
+                                                    .and_then(|v| v.as_f32().ok())
+                                            });
+                                        match underride {
+                                            Some(v) => v,
+                                            None => {
+                                                log::warn!(
+                                                    "UNDERRIDE item {item_name} in table \
+                                                     {table_name} is absent from the stock drop \
+                                                     table; skipping it"
+                                                );
+                                                continue;
+                                            }
+                                        }
+                                    }
+                                    ProbabilityValue::Value(v) => v,
+                                };
+                                let index = pairs.len() / 2 + 1;
+                                pairs.push((
+                                    format!("ItemName{index:02}"),
+                                    Parameter::String64(Box::new(item_name.as_str().into())),
+                                ));
+                                pairs.push((
+                                    format!("ItemProbability{index:02}"),
+                                    Parameter::F32(prob),
+                                ));
+                            }
                             (
                                 table_name.clone(),
                                 ParameterObject::new()
@@ -91,50 +138,9 @@ impl BnpConverter {
                                     )
                                     .with_parameter(
                                         "ColumnNum",
-                                        Parameter::I32(table.items.len() as i32),
+                                        Parameter::I32(pairs.len() as i32 / 2),
                                     )
-                                    .with_parameters(table.items.into_iter().enumerate().flat_map(
-                                        |(i, (item_name, prob))| {
-                                            let i = i + 1;
-                                            let prob = match prob {
-                                                ProbabilityValue::Underride(_) => {
-                                                    let underride = ref_drop
-                                                        .as_ref()
-                                                        .and_then(|r| r.0.get(table_name.as_str()))
-                                                        .and_then(|table| {
-                                                            let p = table.0.iter().position(
-                                                                |(_, v)| {
-                                                                    v.as_str()
-                                                                        .map(|v| v == item_name)
-                                                                        .unwrap_or(false)
-                                                                },
-                                                            );
-                                                            p.and_then(|i| {
-                                                                table.0.values().nth(i + 1)
-                                                            })
-                                                            .and_then(|v| v.as_f32().ok())
-                                                        });
-                                                    match underride {
-                                                        Some(v) => v,
-                                                        None => return vec![],
-                                                    }
-                                                }
-                                                ProbabilityValue::Value(v) => v,
-                                            };
-                                            vec![
-                                                (
-                                                    format!("ItemName{i:02}"),
-                                                    Parameter::String64(Box::new(
-                                                        item_name.as_str().into(),
-                                                    )),
-                                                ),
-                                                (
-                                                    format!("ItemProbability{i:02}"),
-                                                    Parameter::F32(prob),
-                                                ),
-                                            ]
-                                        },
-                                    )),
+                                    .with_parameters(pairs),
                             )
                         }));
                     self.inject_into_sarc(

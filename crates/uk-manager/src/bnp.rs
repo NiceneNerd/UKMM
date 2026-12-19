@@ -611,7 +611,12 @@ pub fn convert_bnp(core: &crate::core::Manager, path: &Path) -> Result<PathBuf> 
 mod tests {
     use std::{path::Path, sync::Arc};
 
-    use roead::{Endian as RoeadEndian, sarc::SarcWriter, yaz0::compress};
+    use roead::{
+        Endian as RoeadEndian,
+        aamp::{Parameter, ParameterIO, ParameterListing, ParameterObject},
+        sarc::SarcWriter,
+        yaz0::compress,
+    };
     use uk_content::{
         constants::Language,
         data::savedata::{Flag, SaveData, SaveDataHeader},
@@ -968,6 +973,106 @@ mod tests {
         assert!(
             format!("{error:?}").contains("savedata"),
             "the error must name the log: {error:?}"
+        );
+    }
+
+    /// A stock drop table: the BCML `drops.json` layout, with one table
+    /// holding one item.
+    fn stock_drop_table(table_name: &str, item_name: &str, probability: f32) -> Vec<u8> {
+        ParameterIO::new()
+            .with_object(
+                "Header",
+                ParameterObject::new()
+                    .with_parameter("TableNum", Parameter::I32(1))
+                    .with_parameter(
+                        "Table01",
+                        Parameter::String64(Box::new(table_name.to_string().into())),
+                    ),
+            )
+            .with_object(
+                table_name,
+                ParameterObject::new()
+                    .with_parameter("RepeatNumMin", Parameter::I32(1))
+                    .with_parameter("RepeatNumMax", Parameter::I32(1))
+                    .with_parameter("ApproachType", Parameter::I32(1))
+                    .with_parameter("OccurrenceSpeedType", Parameter::I32(1))
+                    .with_parameter("ColumnNum", Parameter::I32(1))
+                    .with_parameter(
+                        "ItemName01",
+                        Parameter::String64(Box::new(item_name.to_string().into())),
+                    )
+                    .with_parameter("ItemProbability01", Parameter::F32(probability)),
+            )
+            .to_binary()
+    }
+
+    fn drops_json(items: &str) -> String {
+        format!(
+            r#"{{"Pack/Bootup.pack//Actor/DropTable/Animal_Bear_A.bdrop": {{"TestTable":
+             {{"repeat_num_min":1,"repeat_num_max":1,"approach_type":1,
+               "occurrence_speed_type":1,"items":{{{items}}}}}}}}}"#
+        )
+    }
+
+    fn dump_with_drop_table(dir: &tempfile::TempDir, table: &[u8]) -> Arc<ResourceReader> {
+        DumpBuilder::new(dir.path().join("dump"), Endian::Big)
+            .with_update_file("Pack/Bootup.pack", sarc_bytes(&[]))
+            .with_update_file(
+                "Actor/Pack/Animal_Bear_A.sbactorpack",
+                sarc_bytes(&[("Actor/DropTable/Animal_Bear_A.bdrop", table)]),
+            )
+            .build()
+            .reader()
+    }
+
+    #[test]
+    fn an_underride_against_a_corrupt_stock_drop_table_fails_the_conversion() {
+        let dir = tempfile::tempdir().expect("create a temporary directory");
+        let dump = dump_with_drop_table(&dir, b"garbage, not an AAMP");
+        let converter = converter_with_log(
+            &dir,
+            dump,
+            "logs/drops.json",
+            &drops_json(r#""Item_A":"UNDERRIDE_CONST""#),
+        );
+        let error = converter
+            .convert()
+            .expect_err("a corrupt stock drop table must fail the conversion");
+        assert!(
+            format!("{error:?}").contains("Animal_Bear_A.bdrop"),
+            "the error must name the drop table: {error:?}"
+        );
+    }
+
+    #[test]
+    fn an_underride_for_an_item_absent_from_a_valid_stock_table_skips_it_and_counts_columns() {
+        let dir = tempfile::tempdir().expect("create a temporary directory");
+        let dump = dump_with_drop_table(&dir, &stock_drop_table("RealTable", "Stock_Item", 0.9));
+        let converter = converter_with_log(
+            &dir,
+            dump,
+            "logs/drops.json",
+            &drops_json(r#""Item_A":"UNDERRIDE_CONST","Item_B":0.5"#),
+        );
+        converter.convert().expect("the conversion must succeed");
+
+        let pack = std::fs::read(dir.path().join("bnp/content/Pack/Bootup.pack"))
+            .expect("read the converted pack");
+        let sarc = roead::sarc::Sarc::new(pack).expect("parse the converted pack");
+        let data = sarc
+            .get_data("Actor/DropTable/Animal_Bear_A.bdrop")
+            .expect("read the converted drop table");
+        let pio = ParameterIO::from_binary(data).expect("parse the converted drop table");
+        let table = pio.object("TestTable").expect("the converted table");
+        assert_eq!(
+            table.get("ColumnNum").and_then(|p| p.as_int().ok()),
+            Some(1),
+            "ColumnNum must count the columns actually written"
+        );
+        assert_eq!(
+            table.get("ItemName01").and_then(|p| p.as_str().ok()),
+            Some("Item_B"),
+            "the written item must be numbered from one"
         );
     }
 
