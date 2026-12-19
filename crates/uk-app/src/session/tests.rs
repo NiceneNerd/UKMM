@@ -30,9 +30,12 @@ use crate::{
 
 /// Mod metadata plus the files the fixture writes.
 struct Fixture {
-    meta:    Meta,
-    files:   Vec<String>,
+    meta: Meta,
+    files: Vec<String>,
     options: Vec<ModOption>,
+    /// Writes the mod without its option manifests, as a mod whose option
+    /// folders were stripped would look.
+    missing_option_manifests: bool,
 }
 
 impl Fixture {
@@ -43,6 +46,7 @@ impl Fixture {
             meta,
             files: vec![],
             options: vec![],
+            missing_option_manifests: false,
         }
     }
 
@@ -89,6 +93,13 @@ impl Fixture {
         self
     }
 
+    /// Writes the mod without the option manifests, as a mod whose option
+    /// folders were stripped would look.
+    fn without_option_manifests(mut self) -> Self {
+        self.missing_option_manifests = true;
+        self
+    }
+
     /// Writes the mod as a UKMM zip.
     fn write(self, dir: &Path, file_name: &str) -> PathBuf {
         // Build the manifest through YAML so its string types match the mod format.
@@ -125,6 +136,9 @@ impl Fixture {
                 .expect("write fixture content entry");
         }
         for option in &self.options {
+            if self.missing_option_manifests {
+                continue;
+            }
             let entry = option.manifest_path();
             zip.start_file(
                 entry
@@ -589,6 +603,47 @@ fn options_prompt_gates_required_groups() {
 
 /// A batch must not fail on a mod that needs option picks: it emits the prompt, and resolving the
 /// prompt installs the mod afterwards.
+#[test]
+fn an_install_whose_option_manifest_is_missing_fails_naming_the_option() {
+    let (dir, session) = temp_session();
+    let rx = session.subscribe();
+    let path = Fixture::new("Option Mod")
+        .with_required_option("group", "a")
+        .without_option_manifests()
+        .write(dir.path(), "option.zip");
+
+    let (events, result) = run(&session, &rx, Command::Open {
+        path: path.clone(),
+        meta: None,
+    });
+    result.expect("open succeeds");
+    let prompt = inspections(&events)
+        .iter()
+        .find_map(|inspection| {
+            match inspection {
+                Inspection::NeedsOptions(prompt) => Some(prompt.clone()),
+                _ => None,
+            }
+        })
+        .expect("NeedsOptions inspection");
+    let pick = prompt.groups()[0].options()[0].clone();
+    let candidate = prompt
+        .clone()
+        .resolve(vec![pick])
+        .expect("required group is satisfied");
+
+    let (_, result) = run(&session, &rx, Command::Install(candidate));
+    let error = result.expect_err("a missing option manifest must fail the install");
+    assert!(
+        format!("{error:?}").contains("group"),
+        "the error must name the option: {error:?}"
+    );
+    assert!(
+        snapshot(&session).entries.is_empty(),
+        "the mod must not be installed"
+    );
+}
+
 #[test]
 fn install_batch_prompts_for_options_instead_of_failing() {
     let (dir, session) = temp_session();
@@ -1288,6 +1343,10 @@ fn a_replacement_with_a_corrupt_installed_archive_fails_and_keeps_the_old_file()
     assert!(
         format!("{error:?}").contains("Test Mod"),
         "the error must name the mod: {error:?}"
+    );
+    assert!(
+        format!("{error:?}").contains("manifest"),
+        "the error must say what failed: {error:?}"
     );
     assert_eq!(
         std::fs::read(&installed_path).expect("read the installed archive"),

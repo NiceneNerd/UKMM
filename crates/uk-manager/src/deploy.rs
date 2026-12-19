@@ -486,7 +486,54 @@ fn deploy_symlink(src: &Path, dest: &Path, type_: &str) -> Result<()> {
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
 mod tests {
+    use uk_content::prelude::Endian;
+
     use super::*;
+    use crate::settings::PlatformSettings;
+
+    #[test]
+    fn a_limited_merge_stops_when_an_enabled_mods_manifest_cannot_be_read() {
+        let directory = tempfile::tempdir().expect("create a temporary directory");
+        let settings = Settings::load_from(&directory.path().join("config/settings.yml"));
+        let dump = uk_testkit::DumpBuilder::new(directory.path().join("dump"), Endian::Big).build();
+        settings.write().wiiu_config = Some(PlatformSettings {
+            language: Language::USen,
+            profile: "Default".into(),
+            dump: dump.reader(),
+            deploy_config: None,
+        });
+        let core = crate::core::Manager::init_with(settings).expect("initialize the manager");
+        let zip =
+            uk_testkit::ModBuilder::new(directory.path().join("source"), "Merge Mod", Endian::Big)
+                .with_file("content/a.txt", b"modded".as_slice())
+                .pack(directory.path().join("mod.zip"), &dump);
+        let installed =
+            core.with_mod_manager(|manager| manager.add(&zip, None).expect("install the mod"));
+        let path = core.with_mod_manager(|manager| {
+            manager
+                .get_mod(installed.hash())
+                .expect("installed mod")
+                .path
+        });
+        fs::write(&path, b"not a zip").expect("corrupt the installed archive");
+
+        let merged = core.settings().merged_dir();
+        let manifest = Manifest {
+            content_files: ["a.txt"].into_iter().map(Into::into).collect(),
+            ..Default::default()
+        };
+        let error = core
+            .with_deploy_manager(|manager| manager.apply(Some(manifest)))
+            .expect_err("a limited merge must stop when a mod's manifest cannot be read");
+        assert!(
+            format!("{error:?}").contains("Merge Mod"),
+            "the error must name the mod: {error:?}"
+        );
+        assert!(
+            !merged.exists() || fs::read_dir(&merged).unwrap().next().is_none(),
+            "the merged output must not be touched"
+        );
+    }
 
     #[cfg(unix)]
     #[test]

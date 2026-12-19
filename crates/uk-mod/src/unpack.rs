@@ -354,8 +354,21 @@ impl ModReader {
         let mut manifest: Manifest =
             uk_util::yaml::from_str(&fs::read_to_string(path.join("manifest.yml"))?)?;
         for option in &options {
-            let opt_manifest: Manifest =
-                uk_util::yaml::from_str(&fs::read_to_string(path.join(option.manifest_path()))?)?;
+            let opt_manifest: Manifest = uk_util::yaml::from_str(
+                &fs::read_to_string(path.join(option.manifest_path())).with_context(|| {
+                    format!(
+                        "Mod missing option manifest file for option {} ({})",
+                        option.name,
+                        option.manifest_path().display()
+                    )
+                })?,
+            )
+            .with_context(|| {
+                format!(
+                    "Failed to parse option manifest file for option {}",
+                    option.name
+                )
+            })?;
             manifest.content_files.extend(opt_manifest.content_files);
             manifest.aoc_files.extend(opt_manifest.aoc_files);
         }
@@ -409,16 +422,30 @@ impl ModReader {
             let opt_manifest = zip
                 .borrow_files()
                 .get(opt.manifest_path().as_path())
-                .context("Mod missing option manifest file")?;
+                .with_context(|| {
+                    format!(
+                        "Mod missing option manifest file for option {} ({})",
+                        opt.name,
+                        opt.manifest_path().display()
+                    )
+                })?;
             size = opt_manifest.size;
             let mut reader = zip.borrow_zip().read(opt_manifest)?;
             read = reader.read(&mut buffer)?;
             if read != size {
-                bail!("Failed to read option manifest file from mod")
+                bail!(
+                    "Failed to read option manifest file from mod for option {}",
+                    opt.name
+                )
             }
             let opt_manifest =
                 uk_util::yaml::from_str::<Manifest>(std::str::from_utf8(&buffer[..read])?)
-                    .context("Failed to parse option manifest file")?;
+                    .with_context(|| {
+                        format!(
+                            "Failed to parse option manifest file for option {}",
+                            opt.name
+                        )
+                    })?;
             manifest.content_files.extend(opt_manifest.content_files);
             manifest.aoc_files.extend(opt_manifest.aoc_files);
         }

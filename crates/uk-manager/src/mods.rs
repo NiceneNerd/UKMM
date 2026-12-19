@@ -24,7 +24,7 @@ use crate::{
 };
 
 type ManifestCache =
-    LazyLock<RwLock<HashMap<(usize, Vec<PathBuf>), (ArchiveStamp, Arc<Manifest>)>>>;
+    LazyLock<RwLock<HashMap<(PathBuf, usize, Vec<PathBuf>), (ArchiveStamp, Arc<Manifest>)>>>;
 
 /// The size and modification time of a mod archive. A manifest is only reused
 /// while the archive it was read from is unchanged.
@@ -99,6 +99,7 @@ impl Mod {
     pub fn manifest_with_options(&self, options: impl AsRef<[ModOption]>) -> Result<Arc<Manifest>> {
         static MANIFEST_CACHE: ManifestCache = LazyLock::new(|| RwLock::new(HashMap::default()));
         let key = (
+            self.path.clone(),
             self.hash,
             options.as_ref().iter().map(|o| o.path.clone()).collect(),
         );
@@ -127,7 +128,11 @@ impl Mod {
                     self.path.display()
                 )
             })?;
-        if let Some(stamp) = stamp {
+        // Only cache the manifest if the archive did not change while it was
+        // being read; otherwise the stamp would describe different bytes.
+        if let Some(stamp) = stamp
+            && ArchiveStamp::of(&self.path).as_ref() == Some(&stamp)
+        {
             MANIFEST_CACHE
                 .write()
                 .insert(key, (stamp, manifest.clone()));
@@ -484,7 +489,6 @@ impl Manager {
         self.all_mods().filter(|m| m.enabled)
     }
 
-    /// Iterate all mods which modify any files in the given manifest.
     /// Collects all enabled mods which modify any files in the given manifest.
     ///
     /// A mod whose manifest cannot be read is an error: without it the mod
@@ -493,13 +497,9 @@ impl Manager {
         let ref_edits_text = !ref_manifest.languages().is_empty();
         let mut selected = Vec::new();
         for mod_ in self.mods() {
-            let manifest = mod_.manifest().with_context(|| {
-                format!(
-                    "Failed to read the manifest of mod {} at {}",
-                    mod_.meta.name,
-                    mod_.path.display()
-                )
-            })?;
+            let manifest = mod_
+                .manifest()
+                .with_context(|| "Failed to select the mods that modify the requested files")?;
             let intersects = !ref_manifest
                 .content_files
                 .is_disjoint(&manifest.content_files)
@@ -553,7 +553,8 @@ impl Manager {
         } else {
             stored_path.parent().map(fs::create_dir_all).transpose()?;
             if mod_path.is_file() {
-                fs::copy(mod_path, &stored_path).context("Failed to copy mod to storage folder")?;
+                util::atomic_copy(mod_path, &stored_path)
+                    .context("Failed to copy mod to storage folder")?;
             } else {
                 util::copy_dir(mod_path, &stored_path)
                     .context("Failed to copy mod to storage folder")?;
@@ -1009,6 +1010,10 @@ mod manifest_tests {
             format!("{error:?}").contains("Shared Mod"),
             "the error must name the mod: {error:?}"
         );
+        assert!(
+            format!("{error:?}").contains("manifest"),
+            "the error must say what failed: {error:?}"
+        );
     }
 
     #[test]
@@ -1022,6 +1027,14 @@ mod manifest_tests {
             })
             .expect("select the mods");
         assert_eq!(selected.len(), 2, "both mods list the same file");
+        assert_eq!(
+            selected[0].meta.name, "Shared Mod",
+            "the mods must come back in load order"
+        );
+        assert_eq!(
+            selected[1].meta.name, "Shared Mod 2",
+            "the mods must come back in load order"
+        );
     }
 
     #[test]
@@ -1037,10 +1050,15 @@ mod manifest_tests {
         let installed = manager.add(&zip, None).expect("install the mod");
         let mod_ = manager.get_mod(installed.hash()).expect("installed mod");
         mod_.manifest().expect("read the manifest once");
+        let original = fs::read(&mod_.path).expect("read the installed archive");
         fs::write(&mod_.path, b"not a zip").expect("corrupt the installed archive");
         let error = mod_
             .manifest()
             .expect_err("the cached manifest must not survive the archive");
         assert!(format!("{error:?}").contains("Cached Mod"), "{error:?}");
+
+        // A failure must not be cached either: a repaired archive reads again.
+        fs::write(&mod_.path, original).expect("repair the installed archive");
+        mod_.manifest().expect("a repaired archive must read again");
     }
 }

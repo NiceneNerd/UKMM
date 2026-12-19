@@ -20,6 +20,24 @@ pub fn copy_dir<T: AsRef<Path>, U: AsRef<Path>>(src: T, dst: U) -> anyhow_ext::R
     Ok(())
 }
 
+/// Copies a file over another without ever leaving the destination
+/// half-written: the copy lands in a sibling temp file that is renamed over
+/// the destination only once it is complete.
+pub fn atomic_copy(src: impl AsRef<Path>, dst: impl AsRef<Path>) -> anyhow_ext::Result<()> {
+    let src = src.as_ref();
+    let dst = dst.as_ref();
+    let temp = dst.with_file_name(format!(
+        ".{}.ukmm-tmp",
+        dst.file_name().unwrap_or_default().to_string_lossy()
+    ));
+    let result = fs_err::copy(src, &temp).and_then(|_| fs_err::rename(&temp, dst));
+    if result.is_err() {
+        // Leave the destination as it was.
+        let _ = fs_err::remove_file(&temp);
+    }
+    result.with_context(|| format!("Failed to copy {} to {}", src.display(), dst.display()))
+}
+
 pub fn hardlink_dir<T: AsRef<Path>, U: AsRef<Path>>(src: T, dst: U) -> anyhow_ext::Result<()> {
     for p in jwalk::WalkDir::new(&src) {
         let from = p?.path();
@@ -260,5 +278,55 @@ pub fn extract_7z(file: &Path, folder: &Path) -> anyhow_ext::Result<()> {
         }
     } else {
         Ok(sevenz_rust::decompress_file(file, folder)?)
+    }
+}
+
+#[cfg(test)]
+mod atomic_copy_tests {
+    use super::*;
+
+    #[test]
+    fn a_failed_copy_leaves_the_destination_untouched() {
+        let directory = tempfile::tempdir().expect("create a temporary directory");
+        let destination = directory.path().join("mod.zip");
+        fs_err::write(&destination, b"the old mod").expect("write the destination");
+
+        let error = atomic_copy(directory.path().join("missing.zip"), &destination)
+            .expect_err("copying a missing file must fail");
+        assert!(format!("{error:?}").contains("missing.zip"), "{error:?}");
+        assert_eq!(
+            fs_err::read(&destination).expect("read the destination"),
+            b"the old mod".to_vec(),
+            "the destination must keep its contents"
+        );
+        assert_eq!(
+            fs_err::read_dir(directory.path())
+                .expect("read the directory")
+                .count(),
+            1,
+            "no temp file must be left behind"
+        );
+    }
+
+    #[test]
+    fn a_successful_copy_replaces_the_destination() {
+        let directory = tempfile::tempdir().expect("create a temporary directory");
+        let source = directory.path().join("new.zip");
+        let destination = directory.path().join("mod.zip");
+        fs_err::write(&source, b"the new mod").expect("write the source");
+        fs_err::write(&destination, b"the old mod").expect("write the destination");
+
+        atomic_copy(&source, &destination).expect("copy the file");
+        assert_eq!(
+            fs_err::read(&destination).expect("read the destination"),
+            b"the new mod".to_vec()
+        );
+        assert_eq!(
+            fs_err::read_dir(directory.path())
+                .expect("read the directory")
+                .count(),
+            2,
+            "no temp file must be left behind"
+        );
     }
 }

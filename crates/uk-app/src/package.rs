@@ -39,12 +39,9 @@ pub fn package_mod(
 /// which the caller should fold into the pending set for the next merge.
 pub fn dev_update_mod(core: &Manager, mod_: Mod, source: impl AsRef<Path>) -> Result<Manifest> {
     let mut dirty = Manifest::default();
-    let manifest = mod_.manifest().with_context(|| {
-        format!(
-            "Failed to read the manifest of the mod at {}",
-            mod_.path.display()
-        )
-    })?;
+    let manifest = mod_
+        .manifest()
+        .with_context(|| "Failed to read the manifest of the mod being updated")?;
     dirty.extend(&manifest);
     let hash = mod_.hash();
     let Some(dump) = core.settings().dump() else {
@@ -170,6 +167,10 @@ mod tests {
         assert!(
             format!("{error:?}").contains("Dev Update Mod"),
             "the error must name the mod: {error:?}"
+        );
+        assert!(
+            format!("{error:?}").contains("manifest"),
+            "the error must say what failed: {error:?}"
         );
     }
 }

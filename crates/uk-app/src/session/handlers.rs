@@ -277,25 +277,18 @@ impl State {
                     .with_context(|| format!("Mod {} is not installed", old.0))?;
                 // Both manifests are read before anything is written, so a
                 // broken archive cannot leave a half-replaced mod installed.
-                let old_manifest = old_mod.manifest().with_context(|| {
-                    format!(
-                        "Failed to read the manifest of the installed mod {} at {}",
-                        old_mod.meta.name,
-                        old_mod.path.display()
-                    )
-                })?;
-                let new_manifest = mod_.manifest_with_options(&picks).with_context(|| {
-                    format!(
-                        "Failed to read the manifest of the mod at {}",
-                        mod_.path.display()
-                    )
-                })?;
+                let old_manifest = old_mod
+                    .manifest()
+                    .with_context(|| "Failed to read the manifest of the installed mod")?;
+                let new_manifest = mod_
+                    .manifest_with_options(&picks)
+                    .with_context(|| "Failed to read the manifest of the mod being installed")?;
                 let mut dirty = Manifest::default();
                 dirty.extend(&old_manifest);
                 dirty.extend(&new_manifest);
                 // The staged file takes the installed file's place.
                 if mod_.path != old_mod.path {
-                    fs_err::copy(&mod_.path, &old_mod.path)
+                    uk_manager::util::atomic_copy(&mod_.path, &old_mod.path)
                         .with_context(|| format!("Failed to replace {}", old_mod.path.display()))?;
                 }
                 let new_mod = core.with_mod_manager(|mm| -> Result<Mod> {
@@ -308,12 +301,9 @@ impl State {
                 (ModId(new_mod.hash()), dirty, true, Some(old))
             }
             None => {
-                let manifest = mod_.manifest_with_options(&picks).with_context(|| {
-                    format!(
-                        "Failed to read the manifest of the mod at {}",
-                        mod_.path.display()
-                    )
-                })?;
+                let manifest = mod_
+                    .manifest_with_options(&picks)
+                    .with_context(|| "Failed to read the manifest of the mod being installed")?;
                 let id = core.with_mod_manager(|manager| {
                     let installed = manager.add(&mod_.path, None)?;
                     if !picks.is_empty() {
