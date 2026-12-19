@@ -837,6 +837,48 @@ mod tests {
         );
     }
 
+    fn texts_json() -> String {
+        r#"{"USen": {"StaticMsg/SpecialStatus.msyt": {"AddLifePlus_Name":
+            {"contents": [{"text": "Durability Up +"}]}}}}"#
+            .to_string()
+    }
+
+    #[test]
+    fn a_missing_stock_language_pack_is_an_error_not_a_panic() {
+        let dir = tempfile::tempdir().expect("create a temporary directory");
+        let dump = DumpBuilder::new(dir.path().join("dump"), Endian::Big)
+            .build()
+            .reader();
+        let converter = converter_with_log(&dir, dump, "logs/texts.json", &texts_json());
+        let error = converter
+            .convert()
+            .expect_err("a missing stock language pack must fail the conversion");
+        assert!(
+            format!("{error:?}").contains("USen"),
+            "the error must name the language: {error:?}"
+        );
+    }
+
+    #[test]
+    fn a_corrupt_stock_message_pack_fails_the_conversion() {
+        let dir = tempfile::tempdir().expect("create a temporary directory");
+        let dump = DumpBuilder::new(dir.path().join("dump"), Endian::Big)
+            .with_update_file(
+                "Pack/Bootup_USen.pack",
+                sarc_bytes(&[("Message/Msg_USen.product.ssarc", b"garbage, not a SARC")]),
+            )
+            .build()
+            .reader();
+        let converter = converter_with_log(&dir, dump, "logs/texts.json", &texts_json());
+        let error = converter
+            .convert()
+            .expect_err("a corrupt stock message pack must fail the conversion");
+        assert!(
+            format!("{error:?}").contains("Msg_USen.product.ssarc"),
+            "the error must name the resource: {error:?}"
+        );
+    }
+
     #[test]
     fn a_bnp_directory_converts_against_a_fake_dump() {
         let dir = tempfile::tempdir().expect("create a temporary directory");
