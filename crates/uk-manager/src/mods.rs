@@ -23,7 +23,26 @@ use crate::{
     util::{self, HashMap, extract_7z},
 };
 
-type ManifestCache = LazyLock<RwLock<HashMap<(usize, Vec<PathBuf>), Result<Arc<Manifest>>>>>;
+type ManifestCache =
+    LazyLock<RwLock<HashMap<(usize, Vec<PathBuf>), (ArchiveStamp, Arc<Manifest>)>>>;
+
+/// The size and modification time of a mod archive. A manifest is only reused
+/// while the archive it was read from is unchanged.
+#[derive(Clone, PartialEq, Eq)]
+struct ArchiveStamp {
+    len: u64,
+    modified: Option<std::time::SystemTime>,
+}
+
+impl ArchiveStamp {
+    fn of(path: &Path) -> Option<Self> {
+        let metadata = fs::metadata(path).ok()?;
+        Some(Self {
+            len: metadata.len(),
+            modified: metadata.modified().ok(),
+        })
+    }
+}
 
 #[serde_as]
 #[derive(Clone, Serialize, Deserialize)]
@@ -83,23 +102,37 @@ impl Mod {
             self.hash,
             options.as_ref().iter().map(|o| o.path.clone()).collect(),
         );
-        let cached = MANIFEST_CACHE.read().get(&key).map(|result| {
-            match result {
-                Ok(manifest) => Ok(manifest.clone()),
-                Err(e) => Err(anyhow::format_err!("{:?}", e)),
-            }
-        });
-        if let Some(result) = cached {
-            return result;
+        // Only archives are cached: reading a directory mod's manifest is
+        // cheap, and a directory's timestamp does not change when a file
+        // inside it does.
+        let stamp = self
+            .path
+            .is_file()
+            .then(|| ArchiveStamp::of(&self.path))
+            .flatten();
+        if let Some(stamp) = &stamp
+            && let Some((cached, manifest)) = MANIFEST_CACHE.read().get(&key)
+            && cached == stamp
+        {
+            return Ok(manifest.clone());
         }
-
         // Do not hold the write lock during archive I/O; a racing duplicate load
         // is cheaper than blocking every reader.
-        let loaded = ModReader::open(&self.path, options.as_ref()).map(|r| Arc::new(r.manifest));
-        match MANIFEST_CACHE.write().entry(key).or_insert(loaded) {
-            Ok(manifest) => Ok(manifest.clone()),
-            Err(e) => Err(anyhow::format_err!("{:?}", e)),
+        let manifest = ModReader::open(&self.path, options.as_ref())
+            .map(|reader| Arc::new(reader.manifest))
+            .with_context(|| {
+                format!(
+                    "Failed to read the manifest of mod {} at {}",
+                    self.meta.name,
+                    self.path.display()
+                )
+            })?;
+        if let Some(stamp) = stamp {
+            MANIFEST_CACHE
+                .write()
+                .insert(key, (stamp, manifest.clone()));
         }
+        Ok(manifest)
     }
 
     pub fn state_eq(&self, other: &Self) -> bool {
@@ -920,5 +953,32 @@ mod init_tests {
             malformed,
             "initialization must not overwrite the damaged file"
         );
+    }
+}
+
+#[cfg(test)]
+mod manifest_tests {
+    use uk_content::prelude::Endian;
+
+    use super::*;
+
+    #[test]
+    fn a_changed_archive_is_not_served_from_the_manifest_cache() {
+        let directory = tempfile::tempdir().expect("create a temporary directory");
+        let settings = Settings::load_from(&directory.path().join("config/settings.yml"));
+        let dump = uk_testkit::DumpBuilder::new(directory.path().join("dump"), Endian::Big).build();
+        let zip =
+            uk_testkit::ModBuilder::new(directory.path().join("source"), "Cached Mod", Endian::Big)
+                .with_file("content/a.txt", b"modded".as_slice())
+                .pack(directory.path().join("mod.zip"), &dump);
+        let manager = Manager::init(&settings).expect("initialize the mod manager");
+        let installed = manager.add(&zip, None).expect("install the mod");
+        let mod_ = manager.get_mod(installed.hash()).expect("installed mod");
+        mod_.manifest().expect("read the manifest once");
+        fs::write(&mod_.path, b"not a zip").expect("corrupt the installed archive");
+        let error = mod_
+            .manifest()
+            .expect_err("the cached manifest must not survive the archive");
+        assert!(format!("{error:?}").contains("Cached Mod"), "{error:?}");
     }
 }
