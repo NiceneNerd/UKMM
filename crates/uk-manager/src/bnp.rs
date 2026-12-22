@@ -306,10 +306,22 @@ impl BnpConverter {
                     {
                         inflate_sarc(&mut sarc, &stripped, parent_sarc);
                     }
-                    if let Ok(base_sarc) = base_sarc
+                    match base_sarc
                         .and_then(|data| Ok(Sarc::new(data).map_err(anyhow_ext::Error::from)?))
                     {
-                        inflate_sarc(&mut sarc, &stripped, base_sarc);
+                        Ok(base_sarc) => inflate_sarc(&mut sarc, &stripped, base_sarc),
+                        Err(uk_reader::ROMError::FileNotFound(..)) => {
+                            log::debug!(
+                                "No base game SARC at {root_path}; leaving the mod pack uninflated"
+                            );
+                        }
+                        Err(err) => {
+                            return Err(anyhow_ext::Error::from(err)).with_context(|| {
+                                format!(
+                                    "Failed to read base game SARC at {root_path} for inflation"
+                                )
+                            });
+                        }
                     }
                     Ok(sarc)
                 }
@@ -726,6 +738,40 @@ mod tests {
         assert!(
             sarc.get_data("b.txt").is_some(),
             "the base game's file was not added to the pack"
+        );
+    }
+
+    #[test]
+    fn a_corrupt_base_sarc_fails_instead_of_skipping_inflation() {
+        let dir = tempfile::tempdir().expect("create a temporary directory");
+        let dump = DumpBuilder::new(dir.path().join("dump"), Endian::Big)
+            .with_update_file("Pack/TitleBG.pack", b"garbage, not a SARC")
+            .build()
+            .reader();
+        let root = dir.path().join("bnp");
+        let pack = root.join("content/Pack/TitleBG.pack");
+        write_sarc(&pack, &[("a.txt", b"mod a")]);
+
+        let converter = BnpConverter {
+            platform: Platform::WiiU,
+            game_lang: Language::USen,
+            dump,
+            content: "content",
+            aoc: "aoc/0010",
+            packs: Default::default(),
+            parent_packs: Default::default(),
+            current_root: root.clone(),
+            path: root.clone(),
+            opt_master_cache: Default::default(),
+            root_maps: Default::default(),
+            opt_maps: Default::default(),
+        };
+        let error = converter
+            .convert()
+            .expect_err("a corrupt base SARC must fail the conversion");
+        assert!(
+            format!("{error:?}").contains("TitleBG.pack"),
+            "the error must name the pack: {error:?}"
         );
     }
 

@@ -11,7 +11,7 @@ So, you have everything set up. How does using mods actually work now?
    > **Note**: 
    > UKMM supports installing mods in three formats:
    > - Mods packaged by UKMM (obviously)
-   > - BCML 3 BNPs
+   > - BCML 2.x and 3.x BNPs (`.bnp` files, or `.7z` archives)
    > - Graphic pack/RomFS mods
    >
    > Note that for graphic pack or RomFS mods, the folder structure needs to match

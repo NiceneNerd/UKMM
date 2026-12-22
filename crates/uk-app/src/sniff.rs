@@ -39,25 +39,8 @@ pub fn is_probably_a_bnp(path: &Path) -> bool {
             let has_meta = path.join("info.json").exists() || path.join("rules.txt").exists();
             is_a_mod && has_meta
         }
-        "bnp" => {
-            match sevenz_rust::Archive::open(path) {
-                Ok(sz) => {
-                    let mut is_a_mod = false;
-                    let mut has_meta = false;
-                    for entry in sz.files.iter() {
-                        is_a_mod = is_a_mod || has_root_segment(&entry.name, BNP_ROOTS);
-                        has_meta = has_meta
-                            || has_file_segment(&entry.name, "info.json")
-                            || has_file_segment(&entry.name, "rules.txt");
-                        if is_a_mod && has_meta {
-                            break;
-                        }
-                    }
-                    is_a_mod && has_meta
-                }
-                Err(_) => false,
-            }
-        }
+        "bnp" => sevenz_is_bnp(path, false),
+        "7z" => sevenz_is_bnp(path, true),
         "json" => {
             let is_a_mod = BNP_ROOTS.iter().any(|&root| {
                 path.parent()
@@ -69,6 +52,31 @@ pub fn is_probably_a_bnp(path: &Path) -> bool {
         }
         _ => false,
     }
+}
+
+/// Checks whether the 7z archive has the BNP layout and metadata. When `require_bnp_marker` is
+/// true, the archive must also have a BNP-only marker (`logs/` or `info.json`), so a legacy mod
+/// archive named `.7z` stays on the legacy converter path.
+fn sevenz_is_bnp(path: &Path, require_bnp_marker: bool) -> bool {
+    let Ok(sz) = sevenz_rust::Archive::open(path) else {
+        return false;
+    };
+    let mut is_a_mod = false;
+    let mut has_meta = false;
+    let mut has_marker = false;
+    for entry in sz.files.iter() {
+        is_a_mod = is_a_mod || has_root_segment(&entry.name, BNP_ROOTS);
+        has_meta = has_meta
+            || has_file_segment(&entry.name, "info.json")
+            || has_file_segment(&entry.name, "rules.txt");
+        has_marker = has_marker
+            || has_root_segment(&entry.name, &["logs"])
+            || has_file_segment(&entry.name, "info.json");
+        if is_a_mod && has_meta && (!require_bnp_marker || has_marker) {
+            return true;
+        }
+    }
+    false
 }
 
 pub fn is_probably_a_mod_and_has_meta(path: &Path) -> (bool, bool) {
@@ -269,6 +277,27 @@ mod tests {
         touch(&directory.join("logs/texts_USen.yml"));
         touch(&directory.join("rules.txt"));
         assert!(is_probably_a_bnp(&directory));
+    }
+
+    #[test]
+    fn sevenz_older_bnp_with_logs_is_detected() {
+        let dir = tempfile::tempdir().expect("create temporary mod fixture directory");
+        let path = sz_with_entries(dir.path(), "mod.7z", &[
+            ("content/Pack/Bootup.pack", "x"),
+            ("logs/deepmerge.yml", "x"),
+            ("rules.txt", "x"),
+        ]);
+        assert!(is_probably_a_bnp(&path));
+    }
+
+    #[test]
+    fn sevenz_bnp_with_info_json_is_detected() {
+        let dir = tempfile::tempdir().expect("create temporary mod fixture directory");
+        let path = sz_with_entries(dir.path(), "mod.7z", &[
+            ("content/Pack/Bootup.pack", "x"),
+            ("info.json", "{}"),
+        ]);
+        assert!(is_probably_a_bnp(&path));
     }
 
     #[test]

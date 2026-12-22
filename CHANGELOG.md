@@ -79,6 +79,12 @@ Changes from the GUI refactor branch `gui2` (not yet released):
   output, so disabling a mod and remerging no longer leaves its old files deployed.
 - Older BNPs that use `rules.txt` and contain only conversion logs are recognized
   and converted instead of being rejected as invalid ZIP files.
+- Older BNPs packaged with a `.7z` extension are recognized as BNPs, so their
+  conversion logs are applied and every SARC is inflated with the base game's
+  files. Previously they went through the legacy converter, which ignored the
+  logs and left partial packs that broke the game.
+- A corrupt base game SARC now fails BNP conversion instead of silently leaving
+  the mod pack uninflated.
 - Extracting a packed UKMM mod now decompresses resources with UKMM's Zstandard
   dictionary, matching the packer and normal mod reader.
 - Applying or remerging a fresh profile no longer fails when its merged folder has

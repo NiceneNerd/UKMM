@@ -143,6 +143,38 @@ mod tests {
         );
     }
 
+    fn sevenz_with(dir: &Path, name: &str, entries: &[(&str, &str)]) -> PathBuf {
+        let path = dir.join(name);
+        let mut sz = sevenz_rust::SevenZWriter::create(&path).expect("create 7z fixture");
+        for (entry, body) in entries {
+            let src = dir.join("sz_src.tmp");
+            std::fs::write(&src, body.as_bytes()).expect("write source file for 7z fixture");
+            let file = std::fs::File::open(&src).expect("open source file for 7z fixture");
+            sz.push_archive_entry(
+                sevenz_rust::SevenZArchiveEntry::from_path(&src, (*entry).to_string()),
+                Some(file),
+            )
+            .expect("add entry to 7z fixture");
+        }
+        sz.finish().expect("finish 7z fixture");
+        path
+    }
+
+    #[test]
+    fn sevenz_bnp_is_routed_to_bnp_conversion() {
+        let (dir, core) = temp_core();
+        let path = sevenz_with(dir.path(), "mod.7z", &[
+            ("content/Pack/Bootup.pack", "x"),
+            ("info.json", "{}"),
+        ]);
+        let err = open_mod(&core, &path, None).expect_err("BNP conversion needs a dump");
+        let msg = format!("{err:?}");
+        assert!(
+            msg.contains("Failed to convert BNP"),
+            "a .7z BNP must use the BNP converter, got: {msg}"
+        );
+    }
+
     #[test]
     fn legacy_zip_without_meta_needs_meta() {
         let (dir, core) = temp_core();
