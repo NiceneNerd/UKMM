@@ -703,6 +703,7 @@ impl<T> Clone for DeleteValue<T> where T: Clone {
             (Some(to), Some(from)) => to.clone_from(from),
             (to, from) => *to = from.clone(),
         }
+        self.1 = source.1;
     }
 }
 
