@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-Changes from the GUI refactor branch `gui2` (not yet released):
+## [0.20.0-beta.1] 2026-12-22
 
 - The default `ukmm` binary now uses the GPUI frontend: a dock-based workbench
   with a standalone Settings window, a theme picker (Fluent Dark by default,
