@@ -48,7 +48,6 @@ use uk_manager::{
     mods::{LookupMod, Mod},
     settings::{Platform, Settings},
 };
-use uk_manager::settings::UpdatePreference;
 use uk_mod::{pack::sanitise, Manifest, Meta, ModPlatform};
 pub use uk_ui::visuals;
 use uk_ui::{
