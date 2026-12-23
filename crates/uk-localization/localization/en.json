@@ -204,7 +204,7 @@
     "Settings_Theme": "Theme",
     "Settings_Theme_Desc": "User interface theme",
     "Settings_Update": "Update Preference",
-    "Settings_Update_Desc": "UKMM will prompt you to update when an update of this level is released:\nStable - Only non-beta updates above version 1.0.0\nBeta - All updates that don't have a - in their version\nPrerelease - All updates",
+    "Settings_Update_Desc": "UKMM will prompt you to update when an update of this level is released:\nNone - Never get any update prompts\nStable - Receive prompts only for stable updates\nBeta - Receive prompts for all updates, including prereleases",
     "Settings_Update_Beta": "Beta",
     "Settings_Update_None": "None",
     "Settings_Update_Stable": "Stable",
