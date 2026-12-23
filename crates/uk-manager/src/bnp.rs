@@ -1177,6 +1177,46 @@ mod tests {
         );
     }
 
+    #[test]
+    fn a_drops_log_for_a_mod_added_actor_pack_converts() {
+        // A mod like Second Wind ships its own custom actor pack and a drops
+        // log entry targeting it. No vanilla pack exists to inflate from, so
+        // the conversion must treat that as absence and keep going.
+        let dir = tempfile::tempdir().expect("create a temporary directory");
+        let dump = dump_with_drop_table(&dir, &stock_drop_table("TestTable", "Stock_Item", 0.9));
+        let drops = r#"{"content/Actor/Pack/Enemy_Chuchu_Boss.sbactorpack//Actor/DropTable/Enemy_Chuchu_Boss.bdrop": {"TestTable":
+            {"repeat_num_min":1,"repeat_num_max":1,"approach_type":1,
+             "occurrence_speed_type":1,"items":{"Item_A":0.5}}}}"#;
+        let converter = converter_with_log(&dir, dump, "logs/drops.json", drops);
+        let pack = dir
+            .path()
+            .join("bnp/content/Actor/Pack/Enemy_Chuchu_Boss.sbactorpack");
+        write_sarc(&pack, &[(
+            "Actor/GeneralParamList/Enemy_Chuchu_Boss.bgparamlist",
+            b"",
+        )]);
+
+        converter.convert().expect("the conversion must succeed");
+
+        let data = std::fs::read(&pack).expect("read the converted pack");
+        let sarc = roead::sarc::Sarc::new(data).expect("parse the converted pack");
+        assert_eq!(
+            sarc.files().count(),
+            2,
+            "the pack must keep its own file and gain exactly the drop table"
+        );
+        let table_data = sarc
+            .get_data("Actor/DropTable/Enemy_Chuchu_Boss.bdrop")
+            .expect("the injected drop table");
+        let pio = ParameterIO::from_binary(table_data).expect("parse the drop table");
+        let table = pio.object("TestTable").expect("the converted table");
+        assert_eq!(
+            table.get("ItemName01").and_then(|p| p.as_str().ok()),
+            Some("Item_A"),
+            "the injected table must keep its items"
+        );
+    }
+
     /// A stock static map: an empty `Objs` array, yaz0-compressed.
     fn stock_static_map() -> Vec<u8> {
         let byml = map! { "Objs" => Byml::Array(vec![]) };

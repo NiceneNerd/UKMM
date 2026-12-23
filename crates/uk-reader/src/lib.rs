@@ -12,7 +12,6 @@ use anyhow::Context;
 use dashmap::DashMap;
 use dyn_clone::DynClone;
 use include_flate::flate;
-use join_str::jstr;
 use moka::sync::Cache;
 use roead::sarc::Sarc;
 use serde::{Deserialize, Serialize};
@@ -272,10 +271,13 @@ impl ResourceReader {
     pub fn get_bytes_uncached(&self, path: impl AsRef<Path>) -> Result<Vec<u8>> {
         let canon = canonicalize(path.as_ref());
         // Drop the map guard before nested SARC lookups recurse into the map.
+        // A map miss means the path is not a vanilla file at all (e.g. a
+        // mod-added resource); callers distinguish absence from a broken dump
+        // by this variant, so it must not surface as a generic error.
         let paths = *self
             .file_map
             .get(&canon)
-            .with_context(|| jstr!("File {&canon} not in vanilla files"))?;
+            .ok_or_else(|| ROMError::FileNotFound(canon.clone(), self.source.host_path().into()))?;
         let Some((dump, file_path)) = paths
             .iter()
             .enumerate()
@@ -310,10 +312,11 @@ impl ResourceReader {
     pub fn get_aoc_bytes_uncached(&self, path: impl AsRef<Path>) -> Result<Vec<u8>> {
         let canon = canonicalize(path.as_ref());
         // Drop the map guard before nested SARC lookups recurse into the map.
+        // Same as `get_bytes_uncached`: a map miss is absence, not a dump error.
         let paths = *self
             .file_map
             .get(&canon)
-            .with_context(|| jstr!("File {&canon} not in vanilla files"))?;
+            .ok_or_else(|| ROMError::FileNotFound(canon.clone(), self.source.host_path().into()))?;
         let file_path = paths[0];
         if file_path.is_empty() {
             return Err(ROMError::FileNotFound(
@@ -508,6 +511,30 @@ mod tests {
         let error = reader
             .get_bytes_uncached("Model/Weapon_Sword_050.bfres")
             .expect_err("the file is not in the dump");
+        assert!(
+            matches!(error, ROMError::FileNotFound(..)),
+            "unexpected error: {error}"
+        );
+    }
+
+    #[test]
+    fn a_path_absent_from_the_vanilla_file_map_is_file_not_found() {
+        let dir = tempfile::tempdir().expect("create a temporary directory");
+        let content = make_content_dump(dir.path());
+        let reader = ResourceReader::from_unpacked_dirs(
+            Some(&content),
+            None::<&Path>,
+            None::<&Path>,
+            uk_content::prelude::Endian::Big,
+        )
+        .expect("create the dump reader");
+
+        // A mod-added resource is not in the vanilla file map at all. Callers
+        // (e.g. BNP pack inflation) treat FileNotFound as genuine absence and
+        // every other error as a broken dump, so the miss must keep that shape.
+        let error = reader
+            .get_bytes_uncached("Actor/Pack/Enemy_Chuchu_Boss.bactorpack")
+            .expect_err("the file is not a vanilla resource");
         assert!(
             matches!(error, ROMError::FileNotFound(..)),
             "unexpected error: {error}"

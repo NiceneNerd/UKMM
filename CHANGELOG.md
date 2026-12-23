@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Fixed installing BNPs whose drop logs target actors the mod adds itself
+  (e.g. Second Wind, which failed with "File … not in vanilla files").
+
 ## [0.20.0-beta.1] 2026-12-22
 
 - The default `ukmm` binary now uses the GPUI frontend: a dock-based workbench
