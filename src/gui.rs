@@ -185,6 +185,7 @@ pub enum Message {
     PackageMod,
     RefreshModsDisplay,
     Remerge,
+    ReinstallMod(Mod),
     ReloadProfiles,
     RemoveMods(Vec<Mod>),
     RenameProfile(String, String),

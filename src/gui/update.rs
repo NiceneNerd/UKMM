@@ -331,6 +331,26 @@ impl App {
                         }
                     });
                 }
+                Message::ReinstallMod(mod_) => {
+                    let maybe_path = self.preinstall.get(mod_.hash()).cloned();
+                    match maybe_path {
+                        Some(path) => {
+                            self.do_task(move |core| {
+                                core.mod_manager().del(mod_.as_map_id(), None)?;
+                                log::info!("Removed mod {} from current profile", mod_.meta.name.as_str());
+                                Ok(Message::OpenMod(path))
+                            });
+                        },
+                        None => self.do_update(Message::Error(
+                            anyhow::anyhow!(
+                                "Could not reinstall {}, entry not found in cache.\nThis could be \
+                                because it was installed before 0.17.4, or because it was not \
+                                installed from a bnp, 7z, zip, or rar.",
+                                mod_.meta.name
+                            )
+                        )),
+                    }
+                },
                 Message::UninstallMods(mods) => {
                     let mods = mods.unwrap_or_else(|| self.selected.clone());
                     self.do_task(move |core| {
