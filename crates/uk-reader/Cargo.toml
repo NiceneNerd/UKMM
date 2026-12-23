@@ -9,7 +9,6 @@ anyhow_ext = { workspace = true }
 dashmap = { workspace = true, features = ["serde"] }
 #fs-err = { workspace = true }
 include-flate = { workspace = true }
-join_str = { workspace = true }
 libhac = { workspace = true }
 log = { workspace = true }
 minicbor-ser = { workspace = true }

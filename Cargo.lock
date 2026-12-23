@@ -10578,7 +10578,6 @@ dependencies = [
  "dashmap",
  "dyn-clone",
  "include-flate",
- "join_str",
  "libhac",
  "log",
  "minicbor-ser",

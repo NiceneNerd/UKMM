@@ -540,4 +540,25 @@ mod tests {
             "unexpected error: {error}"
         );
     }
+
+    #[test]
+    fn an_aoc_path_absent_from_the_vanilla_file_map_is_file_not_found() {
+        let dir = tempfile::tempdir().expect("create a temporary directory");
+        let content = make_content_dump(dir.path());
+        let reader = ResourceReader::from_unpacked_dirs(
+            Some(&content),
+            None::<&Path>,
+            None::<&Path>,
+            uk_content::prelude::Endian::Big,
+        )
+        .expect("create the dump reader");
+
+        let error = reader
+            .get_aoc_bytes_uncached("Actor/Pack/Enemy_Chuchu_Boss.bactorpack")
+            .expect_err("the file is not a vanilla resource");
+        assert!(
+            matches!(error, ROMError::FileNotFound(..)),
+            "unexpected error: {error}"
+        );
+    }
 }
