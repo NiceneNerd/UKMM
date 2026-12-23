@@ -29,7 +29,7 @@ a new setting to apply app-specific scaling *on top of* your monitor's scaling.
   how to word the translation request in a way where I was sure that it would be
   understandable in the language it was translating to. Sorry about that.
   - Pro tip: If you are getting bugged by updates and you don't want them, set
-    your Update Preference to Stable. You'll stop getting update popups!
+    your Update Preference to None. You'll stop getting update popups!
 
 **Changed**
 

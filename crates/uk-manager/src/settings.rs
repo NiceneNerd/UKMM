@@ -219,27 +219,27 @@ fn default_storage() -> PathBuf {
 
 #[derive(Debug, Default, Copy, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub enum UpdatePreference {
-    Stable,
+    None,
     #[default]
+    Stable,
     Beta,
-    Prerelease,
 }
 
 impl UpdatePreference {
     pub fn iter() -> std::slice::Iter<'static, Self> {
         [
+            Self::None,
             Self::Stable,
             Self::Beta,
-            Self::Prerelease,
         ]
             .iter()
     }
 
     pub fn to_str(&self) -> std::borrow::Cow<'_, str> {
         match self {
+            UpdatePreference::None => "Settings_Update_None".localize(),
             UpdatePreference::Stable => "Settings_Update_Stable".localize(),
             UpdatePreference::Beta => "Settings_Update_Beta".localize(),
-            UpdatePreference::Prerelease => "Settings_Update_Prerelease".localize(),
         }
     }
 }

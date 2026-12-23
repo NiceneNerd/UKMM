@@ -283,10 +283,6 @@ impl App {
         uk_ui::icons::load_icons(&cc.egui_ctx);
         uk_ui::load_fonts(&cc.egui_ctx);
         let core = Arc::new(Manager::init().unwrap());
-        if core.settings().check_updates == UpdatePreference::Stable &&
-            lenient_semver::parse(env!("CARGO_PKG_VERSION")).unwrap().major < 1 {
-            core.settings_mut().check_updates = UpdatePreference::Beta;
-        }
         let temp_settings = core.settings().clone();
         let ui_state: UiState = fs::read_to_string(temp_settings.state_file())
             .context("")

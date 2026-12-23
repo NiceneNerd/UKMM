@@ -831,6 +831,10 @@ impl VersionResponse {
 }
 
 pub fn get_releases(core: Arc<Manager>, sender: flume::Sender<Message>) {
+    let update_pref = core.settings().check_updates;
+    if update_pref == UpdatePreference::None {
+        return;
+    }
     let url = "https://api.github.com/repos/NiceneNerd/UKMM/releases?per_page=10";
     match response(url).and_then(|bytes| {
         serde_json::from_slice::<Vec<VersionResponse>>(&bytes)
@@ -848,10 +852,11 @@ pub fn get_releases(core: Arc<Manager>, sender: flume::Sender<Message>) {
         Ok(mut releases) => {
             let current_semver = lenient_semver::parse(env!("CARGO_PKG_VERSION")).unwrap();
             releases.retain(|(_, v)|
-                match core.settings().check_updates {
-                    UpdatePreference::Stable => v.major > 1 && v.pre.is_empty(),
-                    UpdatePreference::Beta => v.pre.is_empty(),
-                    UpdatePreference::Prerelease => true,
+                match update_pref {
+                    // First couple lines of this function ensure this is always valid
+                    UpdatePreference::None => unsafe { std::hint::unreachable_unchecked() },
+                    UpdatePreference::Stable => v.pre.is_empty(),
+                    UpdatePreference::Beta => true,
                 }
             );
             releases.sort_by(|(_, a), (_, b)| b.cmp(a));
