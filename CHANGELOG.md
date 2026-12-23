@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+Note that this update will likely pop up for users of 0.20.0-beta.1 - this is
+because, as of this writing, 0.20.0-beta.1 serves the most recent update, not the
+highest version. If you are on 0.20.0-beta.1, you may wish to stay there until its
+changes are ready for the standard beta releases.
+
 Among other things, this update aims to provide a more holistic approach to app zoom
 scaling. It should now always respond to your monitor's scaling settings, plus
 a new setting to apply app-specific scaling *on top of* your monitor's scaling.
@@ -19,7 +24,12 @@ a new setting to apply app-specific scaling *on top of* your monitor's scaling.
   - Localization for this setting was machine-translated. It's probably garbage. If
     you hate it, please help out by submitting a change to it.
 - The Update Check setting has finally been added. It always existed as a setting in
-  the config file, but now you can finally change it in the settings tab!
+  the config file, but now you can finally change it in the settings tab! Note that
+  I didn't generate localization for this setting, because I couldn't figure out
+  how to word the translation request in a way where I was sure that it would be
+  understandable in the language it was translating to. Sorry about that.
+  - Pro tip: If you are getting bugged by updates and you don't want them, set
+    your Update Preference to Stable. You'll stop getting update popups!
 
 **Changed**
 
