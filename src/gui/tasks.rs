@@ -854,6 +854,7 @@ pub fn get_releases(core: Arc<Manager>, sender: flume::Sender<Message>) {
                     UpdatePreference::Prerelease => true,
                 }
             );
+            releases.sort_by(|(_, a), (_, b)| b.cmp(a));
             if let Some((release, release_ver)) = releases.first() {
                 match release_ver.cmp(&current_semver) {
                     std::cmp::Ordering::Greater => {
