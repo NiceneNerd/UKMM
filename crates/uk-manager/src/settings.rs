@@ -435,6 +435,11 @@ impl Settings {
     }
 
     #[inline]
+    pub fn cache_dir(&self) -> PathBuf {
+        self.platform_dir().join("cache")
+    }
+
+    #[inline]
     pub fn dump(&self) -> Option<Arc<ResourceReader>> {
         match self.current_mode {
             Platform::Switch => self.switch_config.as_ref().map(|c| c.dump.clone()),
