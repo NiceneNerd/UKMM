@@ -9,12 +9,14 @@ pub struct PreinstallCache {
 }
 
 impl PreinstallCache {
-    pub fn init(cache_dir: PathBuf) -> Result<Self> {
-        let manifest_path = cache_dir.join("mods.yml");
+    pub fn init(cache_dir: impl Into<PathBuf>) -> Result<Self> {
+        let cache_path = cache_dir.into();
+        let manifest_path = cache_path.join("mods.yml");
         if !manifest_path.exists() {
             let cache = Self {
                 mods: Default::default(),
             };
+            std::fs::create_dir_all(&cache_path)?;
             std::fs::write(
                 &manifest_path,
                 serde_yaml::to_string(&cache)
@@ -31,8 +33,10 @@ impl PreinstallCache {
         }
     }
 
-    pub fn save(&self, cache_dir: PathBuf) -> Result<()> {
-        let manifest_path = cache_dir.join("mods.yml");
+    pub fn save(&self, cache_dir: impl Into<PathBuf>) -> Result<()> {
+        let cache_path = cache_dir.into();
+        let manifest_path = cache_path.join("mods.yml");
+        std::fs::create_dir_all(&cache_path)?;
         std::fs::write(
             &manifest_path,
             serde_yaml::to_string(self)
@@ -43,5 +47,10 @@ impl PreinstallCache {
     #[inline]
     pub fn get(&self, hash: usize) -> Option<&PathBuf> {
         self.mods.get(&hash)
+    }
+    
+    #[inline]
+    pub fn insert(&mut self, hash: usize, path: PathBuf) -> Option<PathBuf> {
+        self.mods.insert(hash, path)
     }
 }
