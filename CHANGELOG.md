@@ -18,6 +18,8 @@ a new setting to apply app-specific scaling *on top of* your monitor's scaling.
   scaling to 10.0)
   - Localization for this setting was machine-translated. It's probably garbage. If
     you hate it, please help out by submitting a change to it.
+- The Update Check setting has finally been added. It always existed as a setting in
+  the config file, but now you can finally change it in the settings tab!
 
 **Changed**
 
@@ -40,6 +42,8 @@ a new setting to apply app-specific scaling *on top of* your monitor's scaling.
     *should* run works fine, though, so I assume people with browsers that aren't
     throwing tantrums should still be able to use One-Click links just fine.
 - Fixed finding the Cemu settings file when using a portable install of Cemu
+- Fixed pre-release opt-in checks so that UKMM won't ask you to update to a
+  pre-release if your settings indicate you don't want them
 
 ## [0.17.3] 2026-11-05
 

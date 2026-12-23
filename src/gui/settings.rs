@@ -13,6 +13,7 @@ use serde::Deserialize;
 use uk_content::{constants::Language, prelude::Endian};
 use uk_localization::LocLang;
 use uk_manager::{settings::{DeployConfig, Platform, PlatformSettings}};
+use uk_manager::settings::UpdatePreference;
 use uk_reader::ResourceReader;
 use uk_ui::{
     egui::{self, Align, Checkbox, Button, InnerResponse, Layout, RichText, TextStyle, Ui},
@@ -622,6 +623,26 @@ impl App {
                                 &description,
                                 ui,
                                 |ui| ui.checkbox(&mut settings.system_7z, ""),
+                            );
+                            name = "Settings_Update".localize();
+                            description = "Settings_Update_Desc".localize();
+                            render_setting(
+                                &name,
+                                &description,
+                                ui,
+                                |ui| {
+                                    egui::ComboBox::new("check-updates", "")
+                                        .selected_text(settings.check_updates.to_str())
+                                        .show_ui(ui, |ui| {
+                                            for pref in UpdatePreference::iter() {
+                                                ui.selectable_value(
+                                                    &mut settings.check_updates,
+                                                    *pref,
+                                                    pref.to_str()
+                                                );
+                                            };
+                                        });
+                                },
                             );
                             name = "Settings_Changelog".localize();
                             description = "Settings_Changelog_Desc".localize();

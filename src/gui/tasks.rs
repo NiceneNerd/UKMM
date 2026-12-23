@@ -818,7 +818,6 @@ pub struct VersionResponse {
     body: String,
     name: String,
     tag_name: String,
-    prerelease: bool,
     assets: Vec<VersionAsset>,
 }
 
@@ -836,17 +835,26 @@ pub fn get_releases(core: Arc<Manager>, sender: flume::Sender<Message>) {
     match response(url).and_then(|bytes| {
         serde_json::from_slice::<Vec<VersionResponse>>(&bytes)
             .context("Failed to parse GitHub response")
-    }) {
-        Ok(mut releases) => {
-            let current_semver = lenient_semver::parse(env!("CARGO_PKG_VERSION")).unwrap();
-            let betas = core.settings().check_updates == UpdatePreference::Beta
-                || current_semver < lenient_semver::parse("1.0.0").unwrap();
-            releases.retain(|r| !r.prerelease || betas);
-            if let Some((release, release_ver)) = releases.first().and_then(|r| {
+    })
+    .map(|v|
+        v.into_iter()
+            .filter_map(|r|
                 lenient_semver::parse(r.tag_name.trim_start_matches('v'))
                     .ok()
                     .map(|v| (r, v))
-            }) {
+            )
+            .collect::<Vec<_>>()
+    ) {
+        Ok(mut releases) => {
+            let current_semver = lenient_semver::parse(env!("CARGO_PKG_VERSION")).unwrap();
+            releases.retain(|(_, v)|
+                match core.settings().check_updates {
+                    UpdatePreference::Stable => v.major > 1 && v.pre.is_empty(),
+                    UpdatePreference::Beta => v.pre.is_empty(),
+                    UpdatePreference::Prerelease => true,
+                }
+            );
+            if let Some((release, release_ver)) = releases.first() {
                 match release_ver.cmp(&current_semver) {
                     std::cmp::Ordering::Greater => {
                         sender.send(Message::OfferUpdate(release.clone())).unwrap()

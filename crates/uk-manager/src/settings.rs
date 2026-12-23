@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use serde_with::{serde_as, DefaultOnError};
 use smartstring::alias::String;
 use uk_content::{constants::Language, prelude::Endian};
-use uk_localization::LocLang;
+use uk_localization::{LocLang, string_ext::LocString};
 use uk_reader::ResourceReader;
 
 use crate::util;
@@ -217,12 +217,31 @@ fn default_storage() -> PathBuf {
     }
 }
 
-#[derive(Debug, Default, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Default, Copy, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub enum UpdatePreference {
-    None,
-    #[default]
     Stable,
+    #[default]
     Beta,
+    Prerelease,
+}
+
+impl UpdatePreference {
+    pub fn iter() -> std::slice::Iter<'static, Self> {
+        [
+            Self::Stable,
+            Self::Beta,
+            Self::Prerelease,
+        ]
+            .iter()
+    }
+
+    pub fn to_str(&self) -> std::borrow::Cow<'_, str> {
+        match self {
+            UpdatePreference::Stable => "Settings_Update_Stable".localize(),
+            UpdatePreference::Beta => "Settings_Update_Beta".localize(),
+            UpdatePreference::Prerelease => "Settings_Update_Prerelease".localize(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
