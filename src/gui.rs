@@ -46,6 +46,7 @@ use uk_localization::string_ext::LocString;
 use uk_manager::{
     core::Manager,
     mods::{LookupMod, Mod},
+    preinstall::PreinstallCache,
     settings::{Platform, Settings},
 };
 use uk_mod::{pack::sanitise, Manifest, Meta, ModPlatform};
@@ -276,6 +277,7 @@ pub struct App {
     dock_style: uk_ui::egui_dock::Style,
     changelog: Option<String>,
     new_version: Option<VersionResponse>,
+    preinstall: PreinstallCache,
 }
 
 impl App {
@@ -301,6 +303,8 @@ impl App {
         tasks::ONECLICK_SENDER.set(send.clone()).unwrap_or(());
         let platform = temp_settings.current_mode;
         cc.egui_ctx.set_zoom_factor(temp_settings.zoom_factor);
+        let preinstall = PreinstallCache::init(temp_settings.cache_dir())
+            .unwrap_or_default();
         LOCALIZATION.write().update_language(&temp_settings.lang);
         Self {
             selected: mods.first().cloned().into_iter().collect(),
@@ -357,6 +361,7 @@ impl App {
             update_mod: Default::default(),
             error_queue: Default::default(),
             new_version: None,
+            preinstall,
             core,
         }
     }
