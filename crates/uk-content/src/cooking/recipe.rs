@@ -1,11 +1,7 @@
 use roead::byml::Byml;
 use serde::{Deserialize, Serialize};
-use smartstring::{LazyCompact, SmartString};
 
-use crate::{
-    util::{DeleteVec, HashMap},
-    Result, UKError,
-};
+use crate::{util::DeleteVec, Result, UKError};
 
 #[derive(Debug, Clone, Default, PartialEq, Deserialize, Serialize)]
 
@@ -61,7 +57,7 @@ impl TryFrom<&Byml> for Recipe {
 
 impl From<&Recipe> for Byml {
     fn from(val: &Recipe) -> Byml {
-        let mut hash: HashMap<SmartString<LazyCompact>, Byml> = HashMap::default();
+        let mut hash: roead::byml::Map = Default::default();
         if let Some(actors) = &val.actors {
             hash.insert(
                 "Actors".into(),

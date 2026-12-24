@@ -3,7 +3,7 @@ use itertools::Itertools;
 use roead::byml::Byml;
 use smartstring::alias::String;
 
-use crate::{prelude::Mergeable, util::{parsers::try_get_vecf, DeleteMap, HashMap}};
+use crate::{prelude::Mergeable, util::{parsers::try_get_vecf, DeleteMap}};
 
 #[derive(Debug, Clone, Default, PartialEq, serde::Deserialize, serde::Serialize)]
 pub struct StaticGrudgeLocation {
@@ -50,7 +50,7 @@ impl TryFrom<&Byml> for StaticGrudgeLocation {
 
 impl From<StaticGrudgeLocation> for Byml {
     fn from(value: StaticGrudgeLocation) -> Self {
-        let mut map: HashMap<String, Byml> = Default::default();
+        let mut map: roead::byml::Map = Default::default();
         match value.eyeball_hash_id {
             Some(u) => map.insert("EyeballHashId".into(), u.into()),
             None => None,
@@ -58,7 +58,7 @@ impl From<StaticGrudgeLocation> for Byml {
         map.insert("Translate".into(), Byml::Map(value.translate
             .iter()
             .map(|(k, v)| (k.to_string().into(), Byml::Float(*v)))
-            .collect::<HashMap<String, Byml>>()));
+            .collect::<roead::byml::Map>()));
         Byml::Map(map)
     }
 }

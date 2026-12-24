@@ -3,7 +3,7 @@ use itertools::Itertools;
 use roead::byml::Byml;
 use smartstring::alias::String;
 
-use crate::{prelude::Mergeable, util::{parsers::try_get_vecf, DeleteMap, HashMap}};
+use crate::{prelude::Mergeable, util::{parsers::try_get_vecf, DeleteMap}};
 
 use super::MapUnit;
 
@@ -132,7 +132,7 @@ impl TryFrom<&Byml> for StartPos {
 
 impl From<StartPos> for Byml {
     fn from(value: StartPos) -> Self {
-        let mut map: HashMap<String, Byml> = Default::default();
+        let mut map: roead::byml::Map = Default::default();
         map.insert("Map".into(), (&value.map.expect("Map should have been read on diff")).into());
         match &value.player_state {
             Some(p) => map.insert("PlayerState".into(), p.into()),
@@ -145,11 +145,11 @@ impl From<StartPos> for Byml {
         map.insert("Rotate".into(), Byml::Map(value.rotate
             .iter()
             .map(|(k, v)| (k.to_string().into(), Byml::Float(*v)))
-            .collect::<HashMap<String, Byml>>()));
+            .collect::<roead::byml::Map>()));
         map.insert("Translate".into(), Byml::Map(value.translate
             .iter()
             .map(|(k, v)| (k.to_string().into(), Byml::Float(*v)))
-            .collect::<HashMap<String, Byml>>()));
+            .collect::<roead::byml::Map>()));
         Byml::Map(map)
     }
 }

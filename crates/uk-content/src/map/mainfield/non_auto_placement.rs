@@ -3,7 +3,7 @@ use itertools::Itertools;
 use roead::byml::Byml;
 use smartstring::alias::String;
 
-use crate::{prelude::Mergeable, util::{parsers::try_get_vecf, DeleteMap, HashMap}};
+use crate::{prelude::Mergeable, util::{parsers::try_get_vecf, DeleteMap}};
 
 use super::AreaShape;
 
@@ -115,7 +115,7 @@ impl TryFrom<&Byml> for NonAutoPlacement {
 
 impl From<NonAutoPlacement> for Byml {
     fn from(value: NonAutoPlacement) -> Self {
-        let mut map: HashMap<String, Byml> = Default::default();
+        let mut map: roead::byml::Map = Default::default();
         map.insert("NonAutoPlacementAnimal".into(), value.non_auto_placement_animal.expect("NonAutoPlacementAnimal should have been read on diff").into());
         map.insert("NonAutoPlacementBird".into(), value.non_auto_placement_bird.expect("NonAutoPlacementBird should have been read on diff").into());
         map.insert("NonAutoPlacementEnemy".into(), value.non_auto_placement_enemy.expect("NonAutoPlacementEnemy should have been read on diff").into());
@@ -131,12 +131,12 @@ impl From<NonAutoPlacement> for Byml {
         map.insert("Scale".into(), Byml::Map(value.scale
             .iter()
             .map(|(k, v)| (k.to_string().into(), Byml::Float(*v)))
-            .collect::<HashMap<String, Byml>>()));
+            .collect::<roead::byml::Map>()));
         map.insert("Shape".into(), (&value.shape.expect("Shape should have been read on diff")).into());
         map.insert("Translate".into(), Byml::Map(value.translate
             .iter()
             .map(|(k, v)| (k.to_string().into(), Byml::Float(*v)))
-            .collect::<HashMap<String, Byml>>()));
+            .collect::<roead::byml::Map>()));
         Byml::Map(map)
     }
 }

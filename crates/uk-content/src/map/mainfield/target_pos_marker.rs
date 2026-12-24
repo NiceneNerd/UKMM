@@ -3,7 +3,7 @@ use itertools::Itertools;
 use roead::byml::Byml;
 use smartstring::alias::String;
 
-use crate::{prelude::Mergeable, util::{parsers::try_get_vecf, DeleteMap, HashMap}};
+use crate::{prelude::Mergeable, util::{parsers::try_get_vecf, DeleteMap}};
 
 #[derive(Debug, Clone, Default, PartialEq, serde::Deserialize, serde::Serialize)]
 pub struct TargetPosMarker {
@@ -57,15 +57,15 @@ impl TryFrom<&Byml> for TargetPosMarker {
 
 impl From<TargetPosMarker> for Byml {
     fn from(val: TargetPosMarker) -> Self {
-        let mut map: HashMap<String, Byml> = Default::default();
+        let mut map: roead::byml::Map = Default::default();
         map.insert("Rotate".into(), Byml::Map(val.rotate
             .iter()
             .map(|(k, v)| (k.to_string().into(), Byml::Float(*v)))
-            .collect::<HashMap<String, Byml>>()));
+            .collect::<roead::byml::Map>()));
         map.insert("Translate".into(), Byml::Map(val.translate
             .iter()
             .map(|(k, v)| (k.to_string().into(), Byml::Float(*v)))
-            .collect::<HashMap<String, Byml>>()));
+            .collect::<roead::byml::Map>()));
         match &val.unique_name {
             Some(p) => map.insert("UniqueName".into(), p.into()),
             None => None,

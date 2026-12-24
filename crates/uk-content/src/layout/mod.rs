@@ -59,7 +59,7 @@ impl Resource for LayoutArchive {
         Self::try_from(&sarc)
     }
 
-    fn into_binary(self, endian: Endian) -> Vec<u8> {
+    fn into_binary(self, endian: crate::prelude::Endian) -> Vec<u8> {
         SarcWriter::new(endian.into())
             .with_legacy_mode(true)
             .with_min_alignment(4)

@@ -560,7 +560,7 @@ impl From<MainStatic> for Byml {
                         .into(),
                 )]
             )
-            .collect::<crate::util::HashMap<String, Byml>>()
+            .collect::<roead::byml::Map>()
             .into()
     }
 }

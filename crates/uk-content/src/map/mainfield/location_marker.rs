@@ -3,7 +3,7 @@ use itertools::Itertools;
 use roead::byml::Byml;
 use smartstring::alias::String;
 
-use crate::{prelude::Mergeable, util::{parsers::try_get_vecf, DeleteMap, HashMap}};
+use crate::{prelude::Mergeable, util::{parsers::try_get_vecf, DeleteMap}};
 
 use super::MapAndUnit;
 
@@ -183,7 +183,7 @@ impl TryFrom<&Byml> for LocationMarker {
 
 impl From<LocationMarker> for Byml {
     fn from(value: LocationMarker) -> Self {
-        let mut map: HashMap<String, Byml> = Default::default();
+        let mut map: roead::byml::Map = Default::default();
         match &value.icon {
             Some(i) => map.insert("Icon".into(), i.into()),
             None => None,
@@ -197,7 +197,7 @@ impl From<LocationMarker> for Byml {
         map.insert("Translate".into(), Byml::Map(value.translate
             .iter()
             .map(|(k, v)| (k.to_string().into(), Byml::Float(*v)))
-            .collect::<HashMap<String, Byml>>()));
+            .collect::<roead::byml::Map>()));
         match &value.warp_dest_map_name {
             Some(i) => map.insert("WarpDestMapName".into(), i.into()),
             None => None,

@@ -77,12 +77,12 @@ impl From<NonAutoGenArea> for Byml {
             "Scale" => Byml::Map(val.scale
                 .iter()
                 .map(|(k, v)| (k.to_string().into(), Byml::Float(*v)))
-                .collect::<crate::util::HashMap<String, Byml>>()),
+                .collect::<roead::byml::Map>()),
             "Shape" => (&val.shape.expect("Shape should have been read on diff")).into(),
             "Translate" => Byml::Map(val.translate
                 .iter()
                 .map(|(k, v)| (k.to_string().into(), Byml::Float(*v)))
-                .collect::<crate::util::HashMap<String, Byml>>()),
+                .collect::<roead::byml::Map>()),
         )
     }
 }

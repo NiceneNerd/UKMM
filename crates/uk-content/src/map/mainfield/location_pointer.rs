@@ -3,7 +3,7 @@ use itertools::Itertools;
 use roead::byml::Byml;
 use smartstring::alias::String;
 
-use crate::{prelude::Mergeable, util::{parsers::try_get_vecf, DeleteMap, HashMap}};
+use crate::{prelude::Mergeable, util::{parsers::try_get_vecf, DeleteMap}};
 
 #[derive(Debug, Clone, Default, PartialEq, serde::Deserialize, serde::Serialize)]
 pub struct LocationPointer {
@@ -79,7 +79,7 @@ impl TryFrom<&Byml> for LocationPointer {
 
 impl From<LocationPointer> for Byml {
     fn from(val: LocationPointer) -> Self {
-        let mut map: HashMap<String, Byml> = Default::default();
+        let mut map: roead::byml::Map = Default::default();
         map.insert("LocationPriority".into(), val.location_priority.expect("LocationPriority should have been read on diff").into());
         match &val.message_id {
             Some(i) => map.insert("MessageID".into(), i.into()),
@@ -94,7 +94,7 @@ impl From<LocationPointer> for Byml {
         map.insert("Translate".into(), Byml::Map(val.translate
             .iter()
             .map(|(k, v)| (k.to_string().into(), Byml::Float(*v)))
-            .collect::<HashMap<String, Byml>>()));
+            .collect::<roead::byml::Map>()));
         Byml::Map(map)
     }
 }

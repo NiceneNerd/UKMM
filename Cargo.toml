@@ -111,8 +111,8 @@ parking_lot = "0.12.5"
 path-slash = "0.2.1"
 rayon = "1.12.0"
 rfd = "0.17.2"
-roead = { git = "https://github.com/GingerAvalanche/roead.git" }
-rstb = { git = "https://github.com/GingerAvalanche/rstb-rust.git", branch = "chemical", features = ["botw-data"] }
+roead = "2.1.1"
+rstb = { version = "2.0.0", features = ["botw-data"] }
 rustc-hash = "2.1.3"
 sanitise-file-name = "1.0.0"
 serde = "1.0.228"
