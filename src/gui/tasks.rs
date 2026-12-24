@@ -20,11 +20,7 @@ use uk_manager::{
     settings::{DeployConfig, Platform, PlatformSettings, UpdatePreference},
     util::get_temp_file,
 };
-use uk_mod::{
-    pack::{sanitise, ModPacker},
-    unpack::{ModReader, ModUnpacker},
-    Manifest, Meta,
-};
+use uk_mod::{pack::{sanitise, ModPacker}, unpack::{ModReader, ModUnpacker}, Manifest, Meta, ModOption};
 use uk_reader::ResourceReader;
 use uk_util::PathExt;
 
@@ -181,16 +177,20 @@ fn is_probably_a_mod_and_has_meta(path: &Path) -> (bool, bool) {
     }
 }
 
-pub fn open_mod(core: &Manager, path: &Path, meta: Option<Meta>) -> Result<Message> {
+pub fn open_mod(core: &Manager, path: &Path, meta: Option<Meta>, options: Option<Vec<ModOption>>) -> Result<Message> {
     log::info!("Opening mod at {}", path.display());
     if is_probably_a_bnp(path) {
-        let mod_ = convert_bnp(core, path).context("Failed to convert BNP to UKMM mod")?;
-        return Ok(Message::HandleMod(Mod::from_reader(
-            ModReader::open_peek(mod_, vec![]).context("Failed to open converted mod")?,
-        )));
+        let mod_path = convert_bnp(core, path).context("Failed to convert BNP to UKMM mod")?;
+        let mod_ = Mod::from_reader(
+            ModReader::open_peek(mod_path, vec![])
+                .context("Failed to open converted mod")?,
+            options,
+        );
+        core.preinstall_cache_mut().insert(mod_.hash(), path.into());
+        return Ok(Message::HandleMod(mod_));
     }
     let mod_ = match ModReader::open_peek(path, vec![]) {
-        Ok(reader) => Mod::from_reader(reader),
+        Ok(reader) => Mod::from_reader(reader, options),
         Err(err) => {
             log::warn!("Could not open mod, let's find out why");
             let err_msg = err.to_string();
@@ -221,12 +221,14 @@ pub fn open_mod(core: &Manager, path: &Path, meta: Option<Meta>) -> Result<Messa
                 Mod::from_reader(
                     ModReader::open_peek(converted_path, vec![])
                         .context("Failed to open converted mod")?,
+                    options,
                 )
             } else {
                 return Err(err.context(format!("Failed to open mod {}", path.display())));
             }
         }
     };
+    core.preinstall_cache_mut().insert(mod_.hash(), path.into());
     Ok(Message::HandleMod(mod_))
 }
 
@@ -329,7 +331,7 @@ pub fn dev_update_mods(core: &Manager, mods: Vec<Mod>) -> Result<Message> {
             let new_mod = ModReader::open_peek(mod_.path, vec![])?;
             dirty.extend(new_mod.manifest());
             core.mod_manager_mut()
-                .replace(Mod::from_reader(new_mod), hash)?;
+                .replace(Mod::from_reader(new_mod, None), hash)?;
         } else {
             return Ok(Message::Noop);
         }

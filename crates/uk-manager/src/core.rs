@@ -3,13 +3,14 @@ use std::sync::Arc;
 use anyhow_ext::{Context, Result};
 use parking_lot::{RwLock, RwLockReadGuard, RwLockWriteGuard};
 
-use crate::{deploy, mods, settings::Settings};
+use crate::{deploy, mods, preinstall::PreinstallCache, settings::Settings};
 
 #[derive(Debug, Clone)]
 pub struct Manager {
     mod_manager: Arc<RwLock<mods::Manager>>,
     deploy_manager: Arc<RwLock<deploy::Manager>>,
     settings: Arc<RwLock<Settings>>,
+    preinstall_cache: Arc<RwLock<PreinstallCache>>,
 }
 
 impl std::panic::RefUnwindSafe for Manager {}
@@ -20,6 +21,9 @@ impl Manager {
         let mod_manager = Arc::new(RwLock::new(
             mods::Manager::init(&settings).context("Failed to initialize mod manager")?,
         ));
+        let preinstall_cache = Arc::new(RwLock::new(
+            PreinstallCache::init(&settings).context("Failed to initialize preinstall cache")?,
+        ));
         Ok(Self {
             deploy_manager: Arc::new(RwLock::new(
                 deploy::Manager::init(&settings, &mod_manager)
@@ -27,6 +31,7 @@ impl Manager {
             )),
             mod_manager,
             settings,
+            preinstall_cache,
         })
     }
 
@@ -70,5 +75,15 @@ impl Manager {
     #[inline(always)]
     pub fn deploy_manager(&self) -> RwLockReadGuard<'_, deploy::Manager> {
         self.deploy_manager.read()
+    }
+
+    #[inline(always)]
+    pub fn preinstall_cache(&self) -> RwLockReadGuard<'_, PreinstallCache> {
+        self.preinstall_cache.read()
+    }
+
+    #[inline(always)]
+    pub fn preinstall_cache_mut(&self) -> RwLockWriteGuard<'_, PreinstallCache> {
+        self.preinstall_cache.write()
     }
 }

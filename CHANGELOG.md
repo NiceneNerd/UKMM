@@ -16,6 +16,10 @@ Among other things, this update aims to provide a more holistic approach to app 
 scaling. It should now always respond to your monitor's scaling settings, plus
 a new setting to apply app-specific scaling *on top of* your monitor's scaling.
 
+Note that this update also adds a mod archive cache, which will contain nothing.
+You don't need to reinstall your mods on this version, but it is a good idea to,
+because it will make fixing your mods when 0.18.0 comes out *really easy*. 
+
 **Added**
 
 - Zoom setting, for making the program bigger or smaller. Can be zoomed in up to 2x,
@@ -28,8 +32,17 @@ a new setting to apply app-specific scaling *on top of* your monitor's scaling.
   I didn't generate localization for this setting, because I couldn't figure out
   how to word the translation request in a way where I was sure that it would be
   understandable in the language it was translating to. Sorry about that.
-  - Pro tip: If you are getting bugged by updates and you don't want them, set
+  - Pro tip: If you are getting bugged by updates, and you don't want them, set
     your Update Preference to None. You'll stop getting update popups!
+- Mod archive cache: Whenever you install a mod, it's first copied to UKMM internal
+  storage before being converted. If a future update says you installed the mod with
+  an old version, just right-click on the mod and select to reinstall. It will
+  rebuild the mod from the original archive, so you don't have to go searching the
+  internet for it again!
+  - Reinstalling a mod preserves the enabled options, but not the order of that mod
+    in your mod list. This shouldn't be too much of an inconvenience, since you can
+    only reinstall mods one at a time, so you shouldn't need to reorder mass numbers
+    of mods at a time, but I will be searching for a solution.
 
 **Changed**
 

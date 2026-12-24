@@ -6,3 +6,4 @@ pub mod deploy;
 pub mod mods;
 pub mod settings;
 pub mod util;
+pub mod preinstall;

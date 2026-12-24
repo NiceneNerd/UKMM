@@ -185,6 +185,7 @@ pub enum Message {
     PackageMod,
     RefreshModsDisplay,
     Remerge,
+    ReinstallMod(usize),
     ReloadProfiles,
     RemoveMods(Vec<Mod>),
     RenameProfile(String, String),
@@ -447,7 +448,7 @@ impl App {
             self.install_queue
                 .extend(files.iter().skip(1).filter_map(|f| Some(f.path().to_owned())));
             self.error_queue.clear();
-            self.do_task(move |core| tasks::open_mod(&core, &first, None));
+            self.do_task(move |core| tasks::open_mod(&core, &first, None, None));
         }
     }
 
