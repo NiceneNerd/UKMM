@@ -589,7 +589,8 @@ impl App {
                         .mod_manager()
                         .set_enabled_options(mod_.hash(), opts)
                     {
-                        Ok(manifest) => {
+                        Ok((old_manifest, manifest)) => {
+                            self.dirty_mut().extend(&old_manifest);
                             self.dirty_mut().extend(&manifest);
                             if let Some(old_mod) =
                                 self.mods.iter_mut().find(|m| m.hash() == mod_.hash())

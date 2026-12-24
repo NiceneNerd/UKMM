@@ -580,17 +580,19 @@ impl Manager {
         &self,
         mod_: impl LookupMod,
         options: Vec<ModOption>,
-    ) -> Result<Arc<Manifest>> {
+    ) -> Result<(Arc<Manifest>, Arc<Manifest>)> {
         let hash = mod_.as_map_id();
+        let old_manifest;
         let manifest;
         if let Some(mod_) = self.profile().mods_mut().get_mut(&hash) {
+            old_manifest = mod_.manifest()?;
             manifest = mod_.manifest_with_options(&options)?;
             mod_.enabled_options = options;
         } else {
             log::warn!("Mod with ID {} does not exist, doing nothing", hash);
             return Ok(Default::default());
         }
-        Ok(manifest)
+        Ok((old_manifest, manifest))
     }
 
     pub fn set_order(&self, order: Vec<usize>) {
