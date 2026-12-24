@@ -187,7 +187,7 @@
     "Settings_Platform_Dump_WiiU_Base": "Dossier du Jeu de Base",
     "Settings_Platform_Dump_WiiU_Base_Desc": "Ce dossier contient le jeu de base, BOTW v1.0 et ses fichiers tel que sur le disque. Si vous utilisez Cemu, le jeu est probablement dans votre dossier MLC, avec un chemin ressemblant à: mlc01/usr/title/00050000/101C9500/content. Notez que celui-ci sera légèrement différent pour les versions US et JP du jeu. Consultez la documentation pour plus de détails.",
     "Settings_Platform_Dump_Type": "Type de Dump",
-    "Settings_Platform_Dump_Type_Desc": "Pour Wii U, 2 types de Dump sont supportés: tous les fichiers du jeu extraits 'en vrac' (plus commun) ou un fichier .wua (format de fichier spécifique de Cemu)",
+    "Settings_Platform_Dump_Type_WiiU_Desc": "Pour Wii U, 2 types de Dump sont supportés: tous les fichiers du jeu extraits 'en vrac' (plus commun) ou un fichier .wua (format de fichier spécifique de Cemu)",
     "Settings_Platform_Dump_Type_Unpacked": "Extrait",
     "Settings_Platform_Dump_Type_WUA": "WUA",
     "Settings_Platform_Dump_Update": "Dossier de la Mise à Jour",

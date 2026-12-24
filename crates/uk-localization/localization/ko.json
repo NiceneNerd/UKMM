@@ -187,7 +187,7 @@
 	"Settings_Platform_Dump_WiiU_Base": "베이스 폴더",
 	"Settings_Platform_Dump_WiiU_Base_Desc": "이 폴더는 디스크에 포함된 순수 BOTW v1.0 에셋의 루트입니다. Cemu 를 사용하는 경우, 보통 MLC 폴더에 있으며, 다음과 같은 경로를 가집니다 (EU/JP 버전에서는 타이틀 ID 일부가 다를 수 있습니다): mlc01/usr/title/00050000/101C9400/content",
 	"Settings_Platform_Dump_Type": "덤프 유형",
-	"Settings_Platform_Dump_Type_Desc": "Wii U 의 경우 다음 두 가지 덤프 방식이 지원됩니다:\n- 압축 해제된 MLC 파일(가장 일반적)\n- .wua 파일(Cemu 전용 형식)",
+	"Settings_Platform_Dump_Type_WiiU_Desc": "Wii U 의 경우 다음 두 가지 덤프 방식이 지원됩니다:\n- 압축 해제된 MLC 파일(가장 일반적)\n- .wua 파일(Cemu 전용 형식)",
 	"Settings_Platform_Dump_Type_Unpacked": "압축 해제본",
 	"Settings_Platform_Dump_Type_WUA": "WUA",
 	"Settings_Platform_Dump_Update": "업데이트 폴더",

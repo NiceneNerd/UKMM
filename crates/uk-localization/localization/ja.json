@@ -187,7 +187,7 @@
 	"Settings_Platform_Dump_WiiU_Base": "ベースフォルダー",
 	"Settings_Platform_Dump_WiiU_Base_Desc": "このフォルダーは、ディスクに含まれているプレーンな BOTW v1.0 のアセットのルートです。Cemu を使用している場合、多くは MLC フォルダー内にあり、次のようなパスになります（EU 版や JP 版ではタイトル ID の一部が異なります）：mlc01/usr/title/00050000/101C9400/content",
 	"Settings_Platform_Dump_Type": "ダンプ種別",
-	"Settings_Platform_Dump_Type_Desc": "Wii U の場合、次の 2 種類のダンプ方法に対応しています:\n- 展開された MLC ファイル（最も一般的）\n- .wua ファイル（Cemu 固有の形式）",
+	"Settings_Platform_Dump_Type_WiiU_Desc": "Wii U の場合、次の 2 種類のダンプ方法に対応しています:\n- 展開された MLC ファイル（最も一般的）\n- .wua ファイル（Cemu 固有の形式）",
 	"Settings_Platform_Dump_Type_Unpacked": "展開済み",
 	"Settings_Platform_Dump_Type_WUA": "WUA",
 	"Settings_Platform_Dump_Update": "アップデートフォルダー",

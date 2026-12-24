@@ -187,7 +187,7 @@
 	"Settings_Platform_Dump_WiiU_Base": "Thư mục gốc",
 	"Settings_Platform_Dump_WiiU_Base_Desc": "Thư mục này là gốc của tài nguyên BOTW v1.0 nguyên bản trên đĩa. Nếu bạn dùng Cemu, nó thường nằm trong thư mục MLC với đường dẫn tương tự (một phần Title ID sẽ khác cho bản EU hoặc JP): mlc01/usr/title/00050000/101C9400/content",
 	"Settings_Platform_Dump_Type": "Kiểu dump",
-	"Settings_Platform_Dump_Type_Desc": "Đối với Wii U, có hai kiểu dump được hỗ trợ:\n- tệp MLC đã giải nén (thường gặp nhất)\n- tệp .wua (định dạng riêng của Cemu)",
+	"Settings_Platform_Dump_Type_WiiU_Desc": "Đối với Wii U, có hai kiểu dump được hỗ trợ:\n- tệp MLC đã giải nén (thường gặp nhất)\n- tệp .wua (định dạng riêng của Cemu)",
 	"Settings_Platform_Dump_Type_Unpacked": "Đã giải nén",
 	"Settings_Platform_Dump_Type_WUA": "WUA",
 	"Settings_Platform_Dump_Update": "Thư mục cập nhật",

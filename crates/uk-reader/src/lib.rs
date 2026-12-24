@@ -1,4 +1,4 @@
-// mod nsp;
+mod packages;
 mod unpacked;
 mod zarchive;
 
@@ -32,6 +32,8 @@ pub enum ROMError {
     MissingDumpDir(&'static str, PathBuf),
     #[error("Invalid resource path: {0}")]
     InvalidPath(String),
+    #[error("Invalid Switch package dump: {0}\n(Using source at {1})")]
+    InvalidDump(String, PathBuf),
     #[error(transparent)]
     IOError(#[from] std::io::Error),
     #[error(transparent)]

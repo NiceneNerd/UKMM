@@ -187,7 +187,7 @@
     "Settings_Platform_Dump_WiiU_Base": "Basismap",
     "Settings_Platform_Dump_WiiU_Base_Desc": "Deze map is de hoofdmap van de gewone BOTW-middelen v1.0 die op de schijf stonden. Als u Cemu gebruikt, bevindt dit zich meestal in uw MLC-map, met een pad zoals dit (een deel van de titel-ID zal anders zijn voor de EU- of JP-versies): mlc01/usr/title/00050000/101C9400/content",
     "Settings_Platform_Dump_Type": "Dumptype",
-    "Settings_Platform_Dump_Type_Desc": "Voor de Wii U heb je twee ondersteunde dumpopties: uitgepakte MLC-bestanden (meest gebruikelijk) of een .wua-bestand (Cemu-specifiek formaat)",
+    "Settings_Platform_Dump_Type_WiiU_Desc": "Voor de Wii U heb je twee ondersteunde dumpopties: uitgepakte MLC-bestanden (meest gebruikelijk) of een .wua-bestand (Cemu-specifiek formaat)",
     "Settings_Platform_Dump_Type_Unpacked": "Uitgepakt",
     "Settings_Platform_Dump_Type_WUA": "WUA",
     "Settings_Platform_Dump_Update": "Update Map",

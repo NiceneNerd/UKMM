@@ -187,7 +187,7 @@
 	"Settings_Platform_Dump_WiiU_Base": "Carpeta base",
 	"Settings_Platform_Dump_WiiU_Base_Desc": "Esta carpeta es la raíz de los recursos de BOTW en bruto, v1.0, incluidos en el disco. Si usas Cemu, normalmente estará en tu carpeta MLC, con una ruta como esta (parte del ID de título será diferente para las versiones EU o JP): mlc01/usr/title/00050000/101C9400/content",
 	"Settings_Platform_Dump_Type": "Tipo de volcado",
-	"Settings_Platform_Dump_Type_Desc": "Para Wii U, tienes dos opciones de volcado compatibles:\n- archivos MLC desempaquetados (lo más común)\n- un archivo .wua (formato específico de Cemu)",
+	"Settings_Platform_Dump_Type_WiiU_Desc": "Para Wii U, tienes dos opciones de volcado compatibles:\n- archivos MLC desempaquetados (lo más común)\n- un archivo .wua (formato específico de Cemu)",
 	"Settings_Platform_Dump_Type_Unpacked": "Desempaquetado",
 	"Settings_Platform_Dump_Type_WUA": "WUA",
 	"Settings_Platform_Dump_Update": "Carpeta de actualización",

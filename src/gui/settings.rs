@@ -59,6 +59,12 @@ pub enum DumpType {
         aoc_dir:     Option<PathBuf>,
         host_path:   PathBuf,
     },
+    Packages {
+        base:    PathBuf,
+        update:  Option<PathBuf>,
+        dlc:     Option<PathBuf>,
+        keys:    PathBuf,
+    },
 }
 
 impl DumpType {
@@ -66,6 +72,7 @@ impl DumpType {
         match self {
             DumpType::Unpacked { host_path, .. } => host_path.as_path(),
             DumpType::ZArchive { host_path, .. } => host_path.as_path(),
+            DumpType::Packages { base, .. } => base.as_path(),
         }
     }
 
@@ -91,6 +98,21 @@ impl DumpType {
                         .unwrap_or(true)
             }
             DumpType::ZArchive { host_path, .. } => host_path.as_os_str().is_empty(),
+            DumpType::Packages {
+                base,
+                update,
+                dlc,
+                keys,
+            } => {
+                base.as_os_str().is_empty()
+                    && update.as_ref()
+                        .map(|d| d.as_os_str().is_empty())
+                        .unwrap_or(true)
+                    && dlc.as_ref()
+                        .map(|d| d.as_os_str().is_empty())
+                        .unwrap_or(true)
+                    && keys.as_os_str().is_empty()
+            }
         }
     }
 }
@@ -158,6 +180,9 @@ impl TryFrom<PlatformSettingsUI> for PlatformSettings {
             }
             DumpType::ZArchive { host_path, .. } => {
                 Arc::new(ResourceReader::from_zarchive(host_path)?)
+            }
+            DumpType::Packages { base, update, dlc, keys } => {
+                Arc::new(ResourceReader::from_packages(base, update, dlc, keys)?)
             }
         };
         Ok(Self {
@@ -323,9 +348,10 @@ fn render_platform_config(
 ) -> bool {
     let mut changed = false;
     let mut conf_lock = CONFIG.write();
-    let config = conf_lock
+    let current_config = conf_lock
         .entry(platform)
         .or_insert_with(|| config.as_ref().map(|c| c.into()).unwrap_or_default());
+    let settings_platform: Option<PlatformSettingsUI> = config.as_ref().map(|c| c.into());
     let mut name = "Settings_Platform_Language".localize();
     let mut description = "Settings_Platform_Language_Desc".localize();
     render_setting(
@@ -334,11 +360,11 @@ fn render_platform_config(
         ui,
         |ui| {
             egui::ComboBox::new(format!("lang-{platform}"), "")
-                .selected_text(config.language.to_str())
+                .selected_text(current_config.language.to_str())
                 .show_ui(ui, |ui| {
                     Language::iter().for_each(|lang| {
                         changed |= ui
-                            .selectable_value(&mut config.language, *lang, lang.to_str())
+                            .selectable_value(&mut current_config.language, *lang, lang.to_str())
                             .changed();
                     });
                 });
@@ -349,48 +375,91 @@ fn render_platform_config(
     ui.group(|ui| {
         let width = ui.available_width().max(0.0);
         ui.allocate_space([width, 0.0].into());
-        if platform == Platform::WiiU {
-            name = "Settings_Platform_Dump_Type".localize();
-            description = "Settings_Platform_Dump_Type_Desc".localize();
-            render_setting(
-                &name,
-                &description,
-                ui,
-                |ui| {
-                    if ui
-                        .radio(
-                            matches!(config.dump, DumpType::Unpacked { .. }),
-                            "Settings_Platform_Dump_Type_Unpacked".localize()
-                        )
-                        .clicked()
-                    {
-                        config.dump = DumpType::Unpacked {
-                            host_path:   Default::default(),
-                            content_dir: Default::default(),
-                            update_dir:  Default::default(),
-                            aoc_dir:     Default::default(),
-                        };
-                        changed = true;
-                    }
-                    if ui
-                        .radio(
-                            matches!(config.dump, DumpType::ZArchive { .. }),
-                            "Settings_Platform_Dump_Type_WUA".localize()
-                        )
-                        .clicked()
-                    {
-                        config.dump = DumpType::ZArchive {
-                            content_dir: Default::default(),
-                            update_dir:  Default::default(),
-                            aoc_dir:     Default::default(),
-                            host_path:   Default::default(),
-                        };
-                        changed = true;
-                    }
-                },
-            );
+        match platform {
+            Platform::WiiU => {
+                name = "Settings_Platform_Dump_Type".localize();
+                description = "Settings_Platform_Dump_Type_WiiU_Desc".localize();
+                render_setting(
+                    &name,
+                    &description,
+                    ui,
+                    |ui| {
+                        if ui
+                            .radio(
+                                matches!(current_config.dump, DumpType::Unpacked { .. }),
+                                "Settings_Platform_Dump_Type_Unpacked".localize()
+                            )
+                            .clicked()
+                        {
+                            current_config.dump = DumpType::Unpacked {
+                                host_path:   Default::default(),
+                                content_dir: Default::default(),
+                                update_dir:  Default::default(),
+                                aoc_dir:     Default::default(),
+                            };
+                            changed = true;
+                        }
+                        if ui
+                            .radio(
+                                matches!(current_config.dump, DumpType::ZArchive { .. }),
+                                "Settings_Platform_Dump_Type_WUA".localize()
+                            )
+                            .clicked()
+                        {
+                            current_config.dump = DumpType::ZArchive {
+                                content_dir: Default::default(),
+                                update_dir:  Default::default(),
+                                aoc_dir:     Default::default(),
+                                host_path:   Default::default(),
+                            };
+                            changed = true;
+                        }
+                    },
+                );
+            },
+            Platform::Switch => {
+                name = "Settings_Platform_Dump_Type".localize();
+                description = "Settings_Platform_Dump_Type_NX_Desc".localize();
+                render_setting(
+                    &name,
+                    &description,
+                    ui,
+                    |ui| {
+                        if ui
+                            .radio(
+                                matches!(current_config.dump, DumpType::Unpacked { .. }),
+                                "Settings_Platform_Dump_Type_Unpacked".localize()
+                            )
+                            .clicked()
+                        {
+                            current_config.dump = DumpType::Unpacked {
+                                host_path:   Default::default(),
+                                content_dir: Default::default(),
+                                update_dir:  Default::default(),
+                                aoc_dir:     Default::default(),
+                            };
+                            changed = true;
+                        }
+                        if ui
+                            .radio(
+                                matches!(current_config.dump, DumpType::Packages { .. }),
+                                "Settings_Platform_Dump_Type_Packages".localize()
+                            )
+                            .clicked()
+                        {
+                            current_config.dump = DumpType::Packages {
+                                base: Default::default(),
+                                update: Default::default(),
+                                dlc: Default::default(),
+                                keys: Default::default(),
+                            };
+                            changed = true;
+                        }
+                    },
+                );
+            }
         }
-        match &mut config.dump {
+        match &mut current_config.dump {
             DumpType::Unpacked {
                 host_path,
                 content_dir,
@@ -416,7 +485,6 @@ fn render_platform_config(
                             .folder_picker(content_dir.get_or_insert_default())
                             .changed()
                         {
-                            changed = true;
                             *host_path = "/".into();
                         }
                     },
@@ -433,7 +501,6 @@ fn render_platform_config(
                                 .folder_picker(update_dir.get_or_insert_default())
                                 .changed()
                             {
-                                changed = true;
                                 *host_path = "/".into();
                             }
                         },
@@ -450,7 +517,6 @@ fn render_platform_config(
                     ui,
                     |ui| {
                         if ui.folder_picker(aoc_dir.get_or_insert_default()).changed() {
-                            changed = true;
                             *host_path = "/".into();
                         }
                     },
@@ -469,13 +535,62 @@ fn render_platform_config(
                     &description,
                     ui,
                     |ui| {
-                        changed |= ui.file_picker(host_path).changed();
+                        ui.file_picker(host_path);
+                    },
+                );
+            }
+            DumpType::Packages {
+                base,
+                update,
+                dlc,
+                keys
+            } => {
+                name = "Settings_Platform_Dump_Packages_Base".localize();
+                description = "Settings_Platform_Dump_Packages_Base_Desc".localize();
+                render_setting(
+                    &name,
+                    &description,
+                    ui,
+                    |ui| {
+                        ui.file_picker(base);
+                    },
+                );
+                name = "Settings_Platform_Dump_Packages_Update".localize();
+                description = "Settings_Platform_Dump_Packages_Update_Desc".localize();
+                render_setting(
+                    &name,
+                    &description,
+                    ui,
+                    |ui| {
+                        ui.file_picker(update.get_or_insert_default());
+                    },
+                );
+                name = "Settings_Platform_Dump_Packages_DLC".localize();
+                description = "Settings_Platform_Dump_Packages_DLC_Desc".localize();
+                render_setting(
+                    &name,
+                    &description,
+                    ui,
+                    |ui| {
+                        ui.file_picker(dlc.get_or_insert_default());
+                    },
+                );
+                name = "Settings_Platform_Dump_Packages_Keys".localize();
+                description = "Settings_Platform_Dump_Packages_Keys_Desc".localize();
+                render_setting(
+                    &name,
+                    &description,
+                    ui,
+                    |ui| {
+                        ui.file_picker(keys);
                     },
                 );
             }
         }
     });
-    changed |= render_deploy_config(&mut config.deploy_config, platform, ui);
+    changed |= settings_platform.map(|p| p.dump != current_config.dump)
+        .unwrap_or_default();
+    changed |= render_deploy_config(&mut current_config.deploy_config, platform, ui);
     changed
 }
 

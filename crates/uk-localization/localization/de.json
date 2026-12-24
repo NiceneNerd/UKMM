@@ -187,7 +187,7 @@
     "Settings_Platform_Dump_WiiU_Base": "Basis-Ordner",
     "Settings_Platform_Dump_WiiU_Base_Desc": "Dieser Ordner ist die Wurzel, v1.0 BOTW-Assets welche auf der Spiel-Disc enthalten sind. Wenn du Cemu benutzt, sind diese normalerweise in deinem MLC-Ordner, mit einen Pfad wie hier (Teil der Title-ID wird für EU und JP-Versionen unterschiedlich sein): mlc01/usr/title/00050000/101C9400/content",
     "Settings_Platform_Dump_Type": "Dump-Typ",
-    "Settings_Platform_Dump_Type_Desc": "Für Wii U gibt es zwei unterstütze Dump-Optionen: Ausgepakcte MLD-Dateien (am häufigsten) oder .wua-Dateien (Cemu-spezifisches Format)",
+    "Settings_Platform_Dump_Type_WiiU_Desc": "Für Wii U gibt es zwei unterstütze Dump-Optionen: Ausgepakcte MLD-Dateien (am häufigsten) oder .wua-Dateien (Cemu-spezifisches Format)",
     "Settings_Platform_Dump_Type_Unpacked": "Auspacken",
     "Settings_Platform_Dump_Type_WUA": "WUA",
     "Settings_Platform_Dump_Update": "Update-Ordner",

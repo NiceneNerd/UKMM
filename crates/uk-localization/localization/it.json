@@ -169,7 +169,7 @@
     "Settings_Platform_Dump_WiiU_Base": "Cartella con i file di base",
     "Settings_Platform_Dump_WiiU_Base_Desc": "In questa cartella sono presenti i file v1.0 principali inclusi sul disco di BOTW. ATTENZIONE: Non bastano solamente questi perché il gioco sia funzionante. Assicurati di avere l'aggiornamento di gioco. Se usi Cemu, solitamente si trova nella tua cartella MLC, con un indirizzo come questo (parte del title ID sarà diverso per la versione Europea o Giapponese): mlc01/usr/title/00050000/101C9400/content",
     "Settings_Platform_Dump_Type": "Tipo di dump",
-    "Settings_Platform_Dump_Type_Desc": "Per la Wii U, hai due tipi di file supportati: files MLC non compressi (i più comuni) oppure un file .wua (format specifico di Cemu).",
+    "Settings_Platform_Dump_Type_WiiU_Desc": "Per la Wii U, hai due tipi di file supportati: files MLC non compressi (i più comuni) oppure un file .wua (format specifico di Cemu).",
     "Settings_Platform_Dump_Type_Unpacked": "Files MLC",
     "Settings_Platform_Dump_Type_WUA": "WUA",
     "Settings_Platform_Dump_Update": "Cartella aggiornamento",

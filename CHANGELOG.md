@@ -43,6 +43,8 @@ because it will make fixing your mods when 0.18.0 comes out *really easy*.
     in your mod list. This shouldn't be too much of an inconvenience, since you can
     only reinstall mods one at a time, so you shouldn't need to reorder mass numbers
     of mods at a time, but I will be searching for a solution.
+- Switch NSP/XCI support! Adapted from `gui2` using Rust `libhac`, you can now
+  specify NSP/XCI files for your Switch dumps instead of unpacked RomFS
 
 **Changed**
 
@@ -51,6 +53,9 @@ because it will make fixing your mods when 0.18.0 comes out *really easy*.
 
 **Fixed**
 
+- Converting a BNP now inflates every SARC in it with the base game's files,
+  not just the ones listed in `logs/packs.json`. BNPs that leave a SARC out of
+  the pack log kept a stripped pack, which could leave the game broken.
 - Fixed game dump validation only working for the base game folder. UKMM will now
   fail to save your settings if any of your paths is wrong, not just the first one.
 - Fixed importing BNPs with languages that your dump doesn't have.
@@ -67,6 +72,13 @@ because it will make fixing your mods when 0.18.0 comes out *really easy*.
 - Fixed finding the Cemu settings file when using a portable install of Cemu
 - Fixed pre-release opt-in checks so that UKMM won't ask you to update to a
   pre-release if your settings indicate you don't want them
+- Disabling a mod option no longer leaves any files from that option inside the
+  merge location, so you no longer have to Tools -> Refresh merge when disabling
+  options sometimes
+- All SARCs are now inflated during BNP conversion, not just those that are in the
+  SARC log. This mirrors BCML's behavior of *completely ignoring the SARC log*, and
+  should fix installation of several mods that were made by hand to take advantage
+  of that quirk.
 
 ## [0.17.3] 2026-11-05
 

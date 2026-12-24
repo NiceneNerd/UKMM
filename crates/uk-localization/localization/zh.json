@@ -187,7 +187,7 @@
     "Settings_Platform_Dump_WiiU_Base": "基础文件夹",  
     "Settings_Platform_Dump_WiiU_Base_Desc": "该文件夹是包括在磁盘上的v1.0版本BOTW资源的根文件夹。\n如果您使用Cemu，它通常位于您的MLC文件夹中。\n路径可能是这样（标题ID的部分会根据EU或JP版本不同而有所不同）：\nmlc01/usr/title/00050000/101C9400/content",  
     "Settings_Platform_Dump_Type": "转储类型",  
-    "Settings_Platform_Dump_Type_Desc": "对于Wii U，有两种支持的转储选项：\n解包的MLC文件（最常见）或.wua文件（仅Cemu格式）",  
+    "Settings_Platform_Dump_Type_WiiU_Desc": "对于Wii U，有两种支持的转储选项：\n解包的MLC文件（最常见）或.wua文件（仅Cemu格式）",  
     "Settings_Platform_Dump_Type_Unpacked": "解包",  
     "Settings_Platform_Dump_Type_WUA": "WUA",  
     "Settings_Platform_Dump_Update": "更新文件夹",  
