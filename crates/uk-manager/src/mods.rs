@@ -61,13 +61,13 @@ impl PartialEq for Mod {
 }
 
 impl Mod {
-    pub fn from_reader(reader: ModReader) -> Self {
+    pub fn from_reader(reader: ModReader, options: Option<Vec<ModOption>>) -> Self {
         let mut hasher = rustc_hash::FxHasher::default();
         reader.meta.hash(&mut hasher);
         Self {
             hash: hasher.finish() as usize,
             meta: reader.meta,
-            enabled_options: vec![],
+            enabled_options: options.unwrap_or_default(),
             path: reader.path,
             enabled: false,
         }
@@ -348,7 +348,7 @@ impl Manager {
         let all_mods = glob::glob(
             &settings.read().mods_dir().join("*.zip").to_string_lossy()
         )?.map(|p| {
-            let mod_ = Mod::from_reader(ModReader::open(p?, vec![])?);
+            let mod_ = Mod::from_reader(ModReader::open(p?, vec![])?, None);
             Ok((mod_.meta.name.clone(), mod_))
         }).collect::<Result<HashMap<String, Mod>>>()?;
         let current_profile = settings
@@ -479,7 +479,7 @@ impl Manager {
             }
         }
         let reader = ModReader::open_peek(&stored_path, vec![])?;
-        let mut mod_ = Mod::from_reader(reader);
+        let mut mod_ = Mod::from_reader(reader, None);
         mod_.enabled = true;
         let profile_data = self.get_profile(profile);
         profile_data.load_order_mut().push(mod_.hash);

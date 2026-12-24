@@ -179,18 +179,18 @@ fn is_probably_a_mod_and_has_meta(path: &Path) -> (bool, bool) {
 
 pub fn open_mod(core: &Manager, path: &Path, meta: Option<Meta>, options: Option<Vec<ModOption>>) -> Result<Message> {
     log::info!("Opening mod at {}", path.display());
-    let opts = options.unwrap_or_default();
     if is_probably_a_bnp(path) {
         let mod_path = convert_bnp(core, path).context("Failed to convert BNP to UKMM mod")?;
         let mod_ = Mod::from_reader(
-            ModReader::open_peek(mod_path, opts)
+            ModReader::open_peek(mod_path, vec![])
                 .context("Failed to open converted mod")?,
+            options,
         );
         core.preinstall_cache_mut().insert(mod_.hash(), path.into());
         return Ok(Message::HandleMod(mod_));
     }
-    let mod_ = match ModReader::open_peek(path, opts.clone()) {
-        Ok(reader) => Mod::from_reader(reader),
+    let mod_ = match ModReader::open_peek(path, vec![]) {
+        Ok(reader) => Mod::from_reader(reader, options),
         Err(err) => {
             log::warn!("Could not open mod, let's find out why");
             let err_msg = err.to_string();
@@ -219,8 +219,9 @@ pub fn open_mod(core: &Manager, path: &Path, meta: Option<Meta>, options: Option
                         )
                     })?;
                 Mod::from_reader(
-                    ModReader::open_peek(converted_path, opts)
+                    ModReader::open_peek(converted_path, vec![])
                         .context("Failed to open converted mod")?,
+                    options,
                 )
             } else {
                 return Err(err.context(format!("Failed to open mod {}", path.display())));
@@ -330,7 +331,7 @@ pub fn dev_update_mods(core: &Manager, mods: Vec<Mod>) -> Result<Message> {
             let new_mod = ModReader::open_peek(mod_.path, vec![])?;
             dirty.extend(new_mod.manifest());
             core.mod_manager_mut()
-                .replace(Mod::from_reader(new_mod), hash)?;
+                .replace(Mod::from_reader(new_mod, None), hash)?;
         } else {
             return Ok(Message::Noop);
         }
