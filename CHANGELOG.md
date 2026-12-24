@@ -39,6 +39,10 @@ because it will make fixing your mods when 0.18.0 comes out *really easy*.
   an old version, just right-click on the mod and select to reinstall. It will
   rebuild the mod from the original archive, so you don't have to go searching the
   internet for it again!
+  - Reinstalling a mod preserves the enabled options, but not the order of that mod
+    in your mod list. This shouldn't be too much of an inconvenience, since you can
+    only reinstall mods one at a time, so you shouldn't need to reorder mass numbers
+    of mods at a time, but I will be searching for a solution.
 
 **Changed**
 
