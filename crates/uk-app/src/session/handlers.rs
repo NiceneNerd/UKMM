@@ -57,6 +57,7 @@ impl State {
             Command::RenameProfile { from, to } => self.rename_profile(from, to),
             Command::DeleteProfile(profile) => self.delete_profile(profile),
             Command::UpdateFromPath { id, path, meta } => self.inspect_path(&path, meta, Some(id)),
+            Command::Reinstall(id) => self.reinstall(id),
             Command::DevUpdate { ids, folders } => self.dev_update(ids, folders),
             Command::Extract { ids, dest } => self.extract(ids, dest),
             Command::OneClick(url) => self.one_click(&url),
@@ -191,7 +192,7 @@ impl State {
     ) -> Result<()> {
         match open_mod(&self.core, path, meta)? {
             Opened::Mod(mod_) => {
-                let inspection = match self.classify(*mod_, replace) {
+                let inspection = match self.classify(*mod_, replace, Some(path.to_path_buf())) {
                     Classified::Ready(candidate) => Inspection::Ready(candidate),
                     Classified::NeedsOptions(prompt) => Inspection::NeedsOptions(prompt),
                     Classified::WrongPlatform { mod_is, current } => {
@@ -214,9 +215,48 @@ impl State {
         Ok(())
     }
 
+    fn reinstall(&mut self, id: ModId) -> Result<()> {
+        let old = self
+            .mods
+            .iter()
+            .find(|mod_| mod_.hash() == id.0)
+            .cloned()
+            .with_context(|| format!("Mod {} is not installed", id.0))?;
+        let path = self
+            .core
+            .with_preinstall_cache(|cache| Ok(cache.get(id.0).cloned()))?
+            .with_context(|| format!("No cached original archive for {}", old.meta.name))?;
+        let Opened::Mod(mod_) = open_mod(&self.core, &path, Some(old.meta.clone()))? else {
+            bail!("Cached archive for {} requires metadata", old.meta.name);
+        };
+        let candidate = match self.classify(*mod_, Some(id), Some(path)) {
+            Classified::Ready(candidate) => candidate,
+            Classified::NeedsOptions(prompt) => {
+                prompt.resolve(old.enabled_options).with_context(|| {
+                    format!(
+                        "The saved options for {} are no longer valid",
+                        old.meta.name
+                    )
+                })?
+            }
+            Classified::WrongPlatform { mod_is, current } => {
+                bail!(
+                    "{} is for {mod_is}, but the current mode is {current}",
+                    old.meta.name
+                )
+            }
+        };
+        self.install(candidate)
+    }
+
     /// Reports missing masters first (they do not block the install), then the platform, then the
     /// options.
-    fn classify(&mut self, mod_: Mod, replace: Option<ModId>) -> Classified {
+    fn classify(
+        &mut self,
+        mod_: Mod,
+        replace: Option<ModId>,
+        source_path: Option<PathBuf>,
+    ) -> Classified {
         let missing: Vec<MasterRef> = mod_
             .meta
             .masters
@@ -247,14 +287,14 @@ impl State {
             };
         }
         if mod_.meta.options.is_empty() {
-            Classified::Ready(InstallCandidate::ready(mod_, replace))
+            Classified::Ready(InstallCandidate::ready(mod_, replace, source_path))
         } else {
             // An update starts from the picks the replaced mod had.
             let picks = replace
                 .and_then(|old| self.mods.iter().find(|m| m.hash() == old.0))
                 .map(|old| old.enabled_options.clone())
                 .unwrap_or_default();
-            Classified::NeedsOptions(OptionsPrompt::new(mod_, replace, picks))
+            Classified::NeedsOptions(OptionsPrompt::new(mod_, replace, picks, source_path))
         }
     }
 
@@ -265,6 +305,7 @@ impl State {
             mod_,
             picks,
             replace,
+            source_path,
         } = candidate;
         let core = Arc::clone(&self.core);
         let (id, dirty, updated, old_id) = match replace {
@@ -317,6 +358,15 @@ impl State {
             }
         };
         core.with_mod_manager(|mm| mm.save())?;
+        if let Some(path) = source_path
+            && path.is_file()
+            && let Err(error) = core.with_preinstall_cache(|cache| cache.insert(id.0, path.clone()))
+        {
+            log::warn!(
+                "Failed to cache {} for reinstall: {error:#}",
+                path.display()
+            );
+        }
         self.refresh_mods();
         self.dirty_current_mut().extend(&dirty);
         self.emit_pending();
@@ -369,7 +419,7 @@ impl State {
     fn install_path(&mut self, path: &Path, replace: Option<ModId>) -> Result<()> {
         match open_mod(&self.core, path, None)? {
             Opened::Mod(mod_) => {
-                match self.classify(*mod_, replace) {
+                match self.classify(*mod_, replace, Some(path.to_path_buf())) {
                     Classified::Ready(candidate) => self.install(candidate),
                     Classified::NeedsOptions(prompt) => {
                         // The frontend resolves the prompt with an `Install` command, which the

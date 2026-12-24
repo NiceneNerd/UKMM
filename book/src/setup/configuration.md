@@ -39,6 +39,8 @@ Wii U or Switch mode.
   potentially improving performance at the cost of disk space.
 - **Show Changelog**: Whether to show a changelog after UKMM updates. Simple
   enough, right?
+- **Update Preference**: Choose **None**, **Stable**, or **Beta** to control
+  which releases UKMM offers. **Beta** includes prereleases.
 
 ## Platform-Specific Settings
 

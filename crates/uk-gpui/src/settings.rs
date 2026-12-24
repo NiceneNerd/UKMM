@@ -27,7 +27,7 @@ use gpui_kit::{
 use rustc_hash::FxHashMap;
 use uk_app::{
     Command, Session,
-    model::{DeployLayout, DeployMethod, Language, Platform},
+    model::{DeployLayout, DeployMethod, Language, Platform, UpdatePreference},
     settings::{DumpDraft, PlatformDraft, SettingsDraft},
 };
 use uk_localization::LocLang;
@@ -719,6 +719,25 @@ impl SettingsUi {
         let browse = localizer.get("Settings_Browse");
         let system_7z = localizer.get("Settings_Sys7z");
         let system_7z_desc = localizer.get("Settings_Sys7z_Desc");
+        let update = localizer.get("Settings_Update");
+        let update_desc = localizer.get("Settings_Update_Desc");
+        let update_options = [
+            (
+                "settings-update-none",
+                localizer.get("Settings_Update_None"),
+                UpdatePreference::None,
+            ),
+            (
+                "settings-update-stable",
+                localizer.get("Settings_Update_Stable"),
+                UpdatePreference::Stable,
+            ),
+            (
+                "settings-update-beta",
+                localizer.get("Settings_Update_Beta"),
+                UpdatePreference::Beta,
+            ),
+        ];
         let changelog = localizer.get("Settings_Changelog");
         let changelog_desc = localizer.get("Settings_Changelog_Desc");
         let current_mode = self.draft.current_mode;
@@ -964,6 +983,28 @@ impl SettingsUi {
                                 })),
                         ),
                     ),
+            )
+            .child(
+                div().id("settings-update").test_support().w_full().child(
+                    self.setting_row(
+                        ui,
+                        update,
+                        Some(update_desc),
+                        div()
+                            .flex()
+                            .flex_wrap()
+                            .gap_2()
+                            .children(update_options.into_iter().map(|(id, label, preference)| {
+                                Button::new(id)
+                                    .label(label)
+                                    .selected(self.draft.check_updates == preference)
+                                    .on_click(settings_click(&panel, move |this, cx| {
+                                        this.draft.check_updates = preference.clone();
+                                        cx.notify();
+                                    }))
+                            })),
+                    ),
+                ),
             )
             .child(
                 div()

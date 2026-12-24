@@ -47,6 +47,7 @@ enum ContextMenuMessage {
     Extract,
     Update,
     DevUpdate,
+    Reinstall,
     Uninstall,
     Toggle(bool),
     Move(usize),
@@ -475,6 +476,9 @@ impl App {
                         self.session.dispatch(Command::DevUpdate { ids, folders });
                     }
                 }
+                ContextMenuMessage::Reinstall => {
+                    self.session.dispatch(Command::Reinstall(id));
+                }
                 ContextMenuMessage::Uninstall => {
                     let (message, variable, value) = if ids.len() > 1 {
                         (
@@ -608,6 +612,10 @@ impl App {
         {
             ui.close_kind(egui::UiKind::Menu);
             result = Some(ContextMenuMessage::Move(9999));
+        }
+        if ui.button("Mod_Reinstall".localize()).clicked() {
+            ui.close_kind(egui::UiKind::Menu);
+            result = Some(ContextMenuMessage::Reinstall);
         }
         result
     }

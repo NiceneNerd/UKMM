@@ -1,6 +1,6 @@
 #![allow(unstable_name_collisions)]
 use uk_app::{
-    model::{DeployConfig, Language, Platform},
+    model::{DeployConfig, Language, Platform, UpdatePreference},
     settings::{DumpDraft, PlatformDraft},
 };
 use uk_localization::{LocLang, string_ext::LocString};
@@ -441,6 +441,33 @@ impl App {
                                 description = "Settings_Sys7z_Desc".localize();
                                 render_setting(&name, &description, ui, |ui| {
                                     ui.checkbox(&mut settings.system_7z, "")
+                                });
+                                name = "Settings_Update".localize();
+                                description = "Settings_Update_Desc".localize();
+                                render_setting(&name, &description, ui, |ui| {
+                                    let label = match settings.check_updates {
+                                        UpdatePreference::None => "Settings_Update_None",
+                                        UpdatePreference::Stable => "Settings_Update_Stable",
+                                        UpdatePreference::Beta => "Settings_Update_Beta",
+                                    };
+                                    egui::ComboBox::new("check-updates", "")
+                                        .selected_text(label.localize())
+                                        .show_ui(ui, |ui| {
+                                            for (value, label) in [
+                                                (UpdatePreference::None, "Settings_Update_None"),
+                                                (
+                                                    UpdatePreference::Stable,
+                                                    "Settings_Update_Stable",
+                                                ),
+                                                (UpdatePreference::Beta, "Settings_Update_Beta"),
+                                            ] {
+                                                ui.selectable_value(
+                                                    &mut settings.check_updates,
+                                                    value,
+                                                    label.localize(),
+                                                );
+                                            }
+                                        });
                                 });
                                 name = "Settings_Changelog".localize();
                                 description = "Settings_Changelog_Desc".localize();

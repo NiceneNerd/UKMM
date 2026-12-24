@@ -141,6 +141,11 @@ xflags::xflags! {
             /// Path to a meta file (meta.yml, info.json, or rules.txt) for legacy mods
             optional -m, --meta meta: PathBuf
         }
+        /// Reinstall a mod from its cached original archive
+        cmd reinstall {
+            /// 1-based index of the mod to reinstall
+            required index: usize
+        }
         /// Repack installed mods in place from loose folders (dev)
         cmd dev-update {
             /// 1-based indices of the mods to update
@@ -244,6 +249,7 @@ pub enum UkmmCmd {
     ProfileRename(ProfileRename),
     ProfileDelete(ProfileDelete),
     UpdateFrom(UpdateFrom),
+    Reinstall(Reinstall),
     DevUpdate(DevUpdate),
     Extract(Extract),
     Reload(Reload),
@@ -375,6 +381,11 @@ pub struct UpdateFrom {
 }
 
 #[derive(Debug)]
+pub struct Reinstall {
+    pub index: usize,
+}
+
+#[derive(Debug)]
 pub struct DevUpdate {
     pub ids: Vec<usize>,
 
@@ -483,6 +494,7 @@ pub const COMMAND_COVERAGE: &[(&str, &str)] = &[
     ("RenameProfile", "profile-rename"),
     ("DeleteProfile", "profile-delete"),
     ("UpdateFromPath", "update-from"),
+    ("Reinstall", "reinstall"),
     ("DevUpdate", "dev-update"),
     ("Extract", "extract"),
     ("Reload", "reload"),
@@ -525,6 +537,7 @@ pub const SUBCOMMANDS: &[&str] = &[
     "profile-rename",
     "profile-delete",
     "update-from",
+    "reinstall",
     "dev-update",
     "extract",
     "reload",
@@ -874,6 +887,11 @@ impl Runner {
                 self.exec(Command::Apply)?;
                 self.say("Done!");
                 Ok(())
+            }
+            UkmmCmd::Reinstall(Reinstall { index }) => {
+                let id = self.entry_id(*index)?;
+                self.exec(Command::Reinstall(id))?;
+                self.exec(Command::Apply)
             }
             UkmmCmd::DevUpdate(DevUpdate { ids, folder }) => {
                 let ids = self.ids(ids)?;

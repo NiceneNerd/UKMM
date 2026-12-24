@@ -1,10 +1,11 @@
 use std::sync::Arc;
 
 use anyhow_ext::{Context, Result};
-use parking_lot::{RwLock, RwLockReadGuard, RwLockWriteGuard};
+use parking_lot::{Mutex, RwLock, RwLockReadGuard, RwLockWriteGuard};
 
 use crate::{
     deploy, mods,
+    preinstall::PreinstallCache,
     settings::{Platform, Settings},
 };
 
@@ -13,6 +14,7 @@ pub struct Manager {
     mod_manager: Arc<RwLock<mods::Manager>>,
     deploy_manager: Arc<RwLock<deploy::Manager>>,
     settings: Arc<RwLock<Settings>>,
+    preinstall_lock: Arc<Mutex<()>>,
 }
 
 impl std::panic::RefUnwindSafe for Manager {}
@@ -49,6 +51,7 @@ impl Manager {
             )),
             mod_manager,
             settings,
+            preinstall_lock: Arc::new(Mutex::new(())),
         })
     }
 
@@ -93,6 +96,15 @@ impl Manager {
     #[inline(always)]
     pub fn with_deploy_manager<R>(&self, f: impl FnOnce(&deploy::Manager) -> R) -> R {
         f(&self.deploy_manager.read())
+    }
+
+    pub fn with_preinstall_cache<R>(
+        &self,
+        f: impl FnOnce(&mut PreinstallCache) -> Result<R>,
+    ) -> Result<R> {
+        let _guard = self.preinstall_lock.lock();
+        let mut cache = PreinstallCache::init(&self.settings)?;
+        f(&mut cache)
     }
 }
 

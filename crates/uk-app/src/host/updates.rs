@@ -52,8 +52,18 @@ pub enum ReleaseCheck {
 /// and the user's update preference. Network/parse failures yield
 /// [`ReleaseCheck::None`], never an error.
 pub fn check_releases(core: &Manager) -> ReleaseCheck {
+    let (preference, last_version) = {
+        let settings = core.settings();
+        (
+            settings.check_updates.clone(),
+            settings.last_version.clone(),
+        )
+    };
+    if preference == UpdatePreference::None {
+        return ReleaseCheck::None;
+    }
     let url = "https://api.github.com/repos/NiceneNerd/UKMM/releases?per_page=10";
-    let mut releases = match http_get_with_timeout(url, API_TIMEOUT).and_then(|bytes| {
+    let releases = match http_get_with_timeout(url, API_TIMEOUT).and_then(|bytes| {
         serde_json::from_slice::<Vec<VersionResponse>>(&bytes)
             .context("Failed to parse GitHub response")
     }) {
@@ -63,19 +73,38 @@ pub fn check_releases(core: &Manager) -> ReleaseCheck {
             return ReleaseCheck::None;
         }
     };
-    let Ok(current_semver) = lenient_semver::parse(env!("CARGO_PKG_VERSION")) else {
+    select_release(
+        releases,
+        &preference,
+        env!("CARGO_PKG_VERSION"),
+        last_version.as_deref(),
+    )
+}
+
+fn select_release(
+    releases: Vec<VersionResponse>,
+    preference: &UpdatePreference,
+    current_version: &str,
+    last_version: Option<&str>,
+) -> ReleaseCheck {
+    if *preference == UpdatePreference::None {
         return ReleaseCheck::None;
-    };
-    let settings = core.settings();
-    let betas = settings.check_updates == UpdatePreference::Beta
-        || lenient_semver::parse("1.0.0").is_ok_and(|v| current_semver < v);
-    releases.retain(|r| !r.prerelease || betas);
-    releases.first().map_or(ReleaseCheck::None, |release| {
-        classify_release(
-            release,
-            env!("CARGO_PKG_VERSION"),
-            settings.last_version.as_deref(),
-        )
+    }
+    let release = releases
+        .iter()
+        .filter(|release| {
+            lenient_semver::parse(release.tag_name.trim_start_matches('v')).is_ok_and(|version| {
+                *preference == UpdatePreference::Beta
+                    || (!release.prerelease && version.pre.is_empty())
+            })
+        })
+        .max_by(|a, b| {
+            lenient_semver::parse(a.tag_name.trim_start_matches('v'))
+                .ok()
+                .cmp(&lenient_semver::parse(b.tag_name.trim_start_matches('v')).ok())
+        });
+    release.map_or(ReleaseCheck::None, |release| {
+        classify_release(release, current_version, last_version)
     })
 }
 
@@ -282,6 +311,26 @@ mod tests {
             prerelease: false,
             assets: Vec::new(),
         }
+    }
+
+    #[test]
+    fn release_selection_honors_the_preference_and_highest_version() {
+        let mut beta = release("v0.20.0-beta.2");
+        beta.prerelease = true;
+        let releases = vec![release("v0.17.4"), beta, release("v0.19.0")];
+
+        assert!(matches!(
+            select_release(releases.clone(), &UpdatePreference::Stable, "0.17.3", None),
+            ReleaseCheck::OfferUpdate(version) if version.tag_name == "v0.19.0"
+        ));
+        assert!(matches!(
+            select_release(releases.clone(), &UpdatePreference::Beta, "0.17.3", None),
+            ReleaseCheck::OfferUpdate(version) if version.tag_name == "v0.20.0-beta.2"
+        ));
+        assert!(matches!(
+            select_release(releases, &UpdatePreference::None, "0.17.3", None),
+            ReleaseCheck::None
+        ));
     }
 
     #[test]

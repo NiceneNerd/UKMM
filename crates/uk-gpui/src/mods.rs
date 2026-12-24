@@ -940,6 +940,7 @@ impl TableDelegate for ModsDelegate {
         let extract_label = action_label(localizer.read(cx).get("Mod_Extract"), targets);
         let move_start_label = action_label(localizer.read(cx).get("Mod_Move_Start"), targets);
         let move_end_label = action_label(localizer.read(cx).get("Mod_Move_End"), targets);
+        let reinstall_label = localizer.read(cx).get("Mod_Reinstall");
         let picker_title = localizer.read(cx).get("Mod_Select_Title");
         let picker_filters = file_picker_labels(localizer.read(cx));
         let unpack_title = localizer.read(cx).get("Mod_Unpack_Folder");
@@ -1069,6 +1070,8 @@ impl TableDelegate for ModsDelegate {
         let move_end_session = session.clone();
         let move_end_view = self.view.clone();
         let move_end_ids = ids.clone();
+        let reinstall_session = session.clone();
+        let reinstall_view = self.view.clone();
         menu = menu
             .item(
                 PopupMenuItem::new(view_label)
@@ -1120,6 +1123,18 @@ impl TableDelegate for ModsDelegate {
                                 ids:   move_end_ids.clone(),
                                 index: MOVE_END_INDEX,
                             },
+                            cx,
+                        );
+                    }),
+            )
+            .item(
+                PopupMenuItem::new(reinstall_label)
+                    .disabled(busy)
+                    .on_click(move |_, _, cx| {
+                        let _ = dispatch_command(
+                            &reinstall_view,
+                            &reinstall_session,
+                            Command::Reinstall(id),
                             cx,
                         );
                     }),

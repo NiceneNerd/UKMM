@@ -16,18 +16,21 @@ use crate::{
 /// no-options path construct one, so an install with an unmet required option group cannot exist.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct InstallCandidate {
-    pub(crate) mod_:    Mod,
-    pub(crate) picks:   Vec<ModOption>,
+    pub(crate) mod_: Mod,
+    pub(crate) picks: Vec<ModOption>,
     pub(crate) replace: Option<ModId>,
+    #[serde(default)]
+    pub(crate) source_path: Option<PathBuf>,
 }
 
 impl InstallCandidate {
     /// The no-options path: a mod with no option groups installs as-is.
-    pub(crate) fn ready(mod_: Mod, replace: Option<ModId>) -> Self {
+    pub(crate) fn ready(mod_: Mod, replace: Option<ModId>, source_path: Option<PathBuf>) -> Self {
         Self {
             mod_,
             picks: vec![],
             replace,
+            source_path,
         }
     }
 
@@ -40,15 +43,22 @@ impl InstallCandidate {
 /// The option-picker prompt: the staged mod plus its default picks.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct OptionsPrompt {
-    mod_:     Mod,
+    mod_: Mod,
     defaults: Vec<ModOption>,
-    replace:  Option<ModId>,
+    replace: Option<ModId>,
+    #[serde(default)]
+    source_path: Option<PathBuf>,
 }
 
 impl OptionsPrompt {
     /// A fresh install starts from the mod's default options; an update starts from the picks the
     /// replaced mod had.
-    pub(crate) fn new(mut mod_: Mod, replace: Option<ModId>, picks: Vec<ModOption>) -> Self {
+    pub(crate) fn new(
+        mut mod_: Mod,
+        replace: Option<ModId>,
+        picks: Vec<ModOption>,
+        source_path: Option<PathBuf>,
+    ) -> Self {
         let defaults = if replace.is_none() {
             mod_.enable_default_options();
             mod_.enabled_options.clone()
@@ -59,6 +69,7 @@ impl OptionsPrompt {
             mod_,
             defaults,
             replace,
+            source_path,
         }
     }
 
@@ -86,6 +97,7 @@ impl OptionsPrompt {
             mod_: self.mod_,
             picks,
             replace: self.replace,
+            source_path: self.source_path,
         })
     }
 }
@@ -165,6 +177,8 @@ pub enum Command {
         path: PathBuf,
         meta: Option<Meta>,
     },
+    /// Reinstall a mod from its cached original archive.
+    Reinstall(ModId),
     /// Repack the given mods in place from loose folders (same order as `ids`).
     DevUpdate {
         ids:     Vec<ModId>,
@@ -234,6 +248,7 @@ impl Command {
             Self::RenameProfile { .. } => "RenameProfile",
             Self::DeleteProfile(_) => "DeleteProfile",
             Self::UpdateFromPath { .. } => "UpdateFromPath",
+            Self::Reinstall(_) => "Reinstall",
             Self::DevUpdate { .. } => "DevUpdate",
             Self::Extract { .. } => "Extract",
             Self::Reload => "Reload",
@@ -273,6 +288,7 @@ impl Command {
             "RenameProfile",
             "DeleteProfile",
             "UpdateFromPath",
+            "Reinstall",
             "DevUpdate",
             "Extract",
             "Reload",
@@ -340,7 +356,7 @@ mod tests {
                 meta: None,
             },
             Command::OneClick("bcml://example".into()),
-            Command::Install(InstallCandidate::ready(sample_mod(), None)),
+            Command::Install(InstallCandidate::ready(sample_mod(), None, None)),
             Command::InstallBatch {
                 paths:   vec![PathBuf::from("/a.zip")],
                 replace: None,
@@ -377,6 +393,7 @@ mod tests {
                 path: PathBuf::from("/new.zip"),
                 meta: None,
             },
+            Command::Reinstall(id),
             Command::DevUpdate {
                 ids:     vec![id],
                 folders: vec![PathBuf::from("/src")],

@@ -341,6 +341,262 @@ fn install(session: &Session, rx: &flume::Receiver<Event>, path: &Path) -> ModId
         .expect("Installed event")
 }
 
+#[test]
+fn installed_archives_with_the_same_filename_have_separate_cache_entries() {
+    let (dir, session) = temp_session();
+    let rx = session.subscribe();
+    let first_dir = dir.path().join("first");
+    let second_dir = dir.path().join("second");
+    std::fs::create_dir_all(&first_dir).expect("create first source directory");
+    std::fs::create_dir_all(&second_dir).expect("create second source directory");
+    let first = Fixture::new("First").write(&first_dir, "mod.zip");
+    let second = Fixture::new("Second").write(&second_dir, "mod.zip");
+    let first_bytes = std::fs::read(&first).expect("read first source");
+    let second_bytes = std::fs::read(&second).expect("read second source");
+
+    let first_id = install(&session, &rx, &first);
+    let second_id = install(&session, &rx, &second);
+    let manifest = std::fs::read_to_string(session.core().settings().cache_dir().join("mods.yml"))
+        .expect("read cache manifest");
+    let cache: uk_manager::preinstall::PreinstallCache =
+        uk_util::yaml::from_str(&manifest).expect("parse cache manifest");
+    assert_eq!(
+        std::fs::read(cache.get(first_id.0).expect("first cached archive")).expect("read first"),
+        first_bytes
+    );
+    assert_eq!(
+        std::fs::read(cache.get(second_id.0).expect("second cached archive")).expect("read second"),
+        second_bytes
+    );
+}
+
+#[test]
+fn reinstall_uses_the_cached_archive_and_preserves_options_state_and_order() {
+    let (dir, session) = temp_session();
+    let rx = session.subscribe();
+    let source = Fixture::new("Option Mod")
+        .with_required_option("group", "a")
+        .write(dir.path(), "option.zip");
+    let original = std::fs::read(&source).expect("read source archive");
+    let (events, result) = run(&session, &rx, Command::Open {
+        path: source.clone(),
+        meta: None,
+    });
+    result.expect("open option mod");
+    let prompt = inspections(&events)
+        .into_iter()
+        .find_map(|inspection| {
+            match inspection {
+                Inspection::NeedsOptions(prompt) => Some(prompt.clone()),
+                _ => None,
+            }
+        })
+        .expect("option prompt");
+    let pick = prompt.groups()[0].options()[0].clone();
+    let candidate = prompt.resolve(vec![pick.clone()]).expect("valid option");
+    let (events, result) = run(&session, &rx, Command::Install(candidate));
+    result.expect("install option mod");
+    let id = events
+        .iter()
+        .find_map(|event| {
+            match event {
+                Event::Installed { id } => Some(*id),
+                _ => None,
+            }
+        })
+        .expect("installed id");
+    let other = Fixture::new("Other").write(dir.path(), "other.zip");
+    let other_id = install(&session, &rx, &other);
+    run(&session, &rx, Command::SetEnabled {
+        ids:     vec![id],
+        enabled: false,
+    })
+    .1
+    .expect("disable mod");
+    std::fs::remove_file(&source).expect("remove original source");
+
+    let (_, result) = run(&session, &rx, Command::Reinstall(id));
+    result.expect("reinstall from cached archive");
+    let snap = snapshot(&session);
+    assert_eq!(
+        snap.entries
+            .iter()
+            .map(|entry| entry.id)
+            .collect::<Vec<_>>(),
+        vec![id, other_id]
+    );
+    assert!(!snap.entries[0].enabled);
+    assert_eq!(snap.entries[0].options, vec![pick]);
+    assert_eq!(
+        std::fs::read(&snap.entries[0].path).expect("read installed archive"),
+        original
+    );
+}
+
+#[test]
+fn reinstall_with_a_missing_cached_archive_leaves_the_mod_installed() {
+    let (dir, session) = temp_session();
+    let rx = session.subscribe();
+    let source = Fixture::new("Mod").write(dir.path(), "mod.zip");
+    let id = install(&session, &rx, &source);
+    let cache_dir = session.core().settings().cache_dir();
+    let manifest = std::fs::read_to_string(cache_dir.join("mods.yml")).expect("cache manifest");
+    let cache: uk_manager::preinstall::PreinstallCache =
+        uk_util::yaml::from_str(&manifest).expect("parse cache manifest");
+    std::fs::remove_file(cache.get(id.0).expect("cached archive")).expect("remove cache entry");
+
+    let (_, result) = run(&session, &rx, Command::Reinstall(id));
+    assert!(result.is_err(), "missing cache entry must be reported");
+    assert_eq!(snapshot(&session).entries[0].id, id);
+    assert!(snapshot(&session).entries[0].path.is_file());
+}
+
+#[test]
+fn inspecting_an_update_does_not_replace_the_installed_mods_cached_original() {
+    let (dir, session) = temp_session();
+    let rx = session.subscribe();
+    let source = Fixture::new("Mod")
+        .with_file("content/old.txt")
+        .write(dir.path(), "old.zip");
+    let original = std::fs::read(&source).expect("read original archive");
+    let id = install(&session, &rx, &source);
+    let update = Fixture::new("Mod")
+        .with_file("content/new.txt")
+        .write(dir.path(), "new.zip");
+
+    run(&session, &rx, Command::UpdateFromPath {
+        id,
+        path: update,
+        meta: None,
+    })
+    .1
+    .expect("inspect update without installing");
+    let manifest = std::fs::read_to_string(session.core().settings().cache_dir().join("mods.yml"))
+        .expect("cache manifest");
+    let cache: uk_manager::preinstall::PreinstallCache =
+        uk_util::yaml::from_str(&manifest).expect("parse cache manifest");
+    assert_eq!(
+        std::fs::read(cache.get(id.0).expect("cached archive")).expect("read cache"),
+        original
+    );
+}
+
+#[test]
+fn a_cached_archive_can_be_registered_under_a_new_mod_id() {
+    let (dir, session) = temp_session();
+    let source = Fixture::new("Mod").write(dir.path(), "mod.zip");
+    let cached = session
+        .core()
+        .with_preinstall_cache(|cache| {
+            cache.insert(1, source)?;
+            Ok(cache.get(1).cloned().expect("cached source"))
+        })
+        .expect("cache original");
+    let original = std::fs::read(&cached).expect("read cached source");
+    session
+        .core()
+        .with_preinstall_cache(|cache| {
+            cache.insert(2, cached.clone())?;
+            Ok(())
+        })
+        .expect("register cached source under new id");
+    session
+        .core()
+        .with_preinstall_cache(|cache| {
+            assert_eq!(
+                std::fs::read(cache.get(2).expect("new id")).expect("read new id"),
+                original
+            );
+            Ok(())
+        })
+        .expect("read cache");
+    let replacement_dir = dir.path().join("replacement");
+    std::fs::create_dir_all(&replacement_dir).expect("replacement directory");
+    let replacement = Fixture::new("Replacement").write(&replacement_dir, "mod.zip");
+    session
+        .core()
+        .with_preinstall_cache(|cache| {
+            cache.insert(1, replacement)?;
+            assert_eq!(
+                std::fs::read(cache.get(2).expect("new id")).expect("read new id"),
+                original
+            );
+            Ok(())
+        })
+        .expect("keep the new id's original archive");
+}
+
+#[test]
+fn an_unavailable_cache_does_not_block_installation() {
+    let (dir, session) = temp_session();
+    let rx = session.subscribe();
+    let source = Fixture::new("Mod").write(dir.path(), "mod.zip");
+    let cache_dir = session.core().settings().cache_dir();
+    std::fs::create_dir_all(cache_dir.parent().expect("cache parent")).expect("storage parent");
+    std::fs::write(&cache_dir, b"not a directory").expect("block cache directory");
+    let id = install(&session, &rx, &source);
+    assert_eq!(snapshot(&session).entries[0].id, id);
+}
+
+#[test]
+fn a_bnp_reinstalls_from_its_original_archive() {
+    let dir = tempfile::tempdir().expect("temporary directory");
+    let dump = uk_testkit::DumpBuilder::new(dir.path().join("dump"), Endian::Big)
+        .build()
+        .reader();
+    let settings = Settings::load_from(&dir.path().join("config/settings.yml"));
+    settings.write().wiiu_config = Some(PlatformSettings {
+        language: uk_content::constants::Language::USen,
+        profile: "Default".into(),
+        dump,
+        deploy_config: None,
+    });
+    let session =
+        Session::open(Arc::new(Manager::init_with(settings).expect("manager"))).expect("session");
+    let rx = session.subscribe();
+    let archive = dir.path().join("original.bnp");
+    let mut writer = sevenz_rust::SevenZWriter::create(&archive).expect("BNP archive");
+    for (index, (name, data)) in [
+        (
+            "info.json",
+            r#"{"name":"BNP Cache Test","desc":"test","version":"1.0.0","platform":"wiiu"}"#,
+        ),
+        ("content/CacheTest/example.txt", "example mod data"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let file = dir.path().join(format!("entry-{index}"));
+        std::fs::write(&file, data).expect("write BNP entry");
+        writer
+            .push_archive_entry(
+                sevenz_rust::SevenZArchiveEntry::from_path(&file, name.to_string()),
+                Some(std::fs::File::open(&file).expect("open BNP entry")),
+            )
+            .expect("add BNP entry");
+    }
+    writer.finish().expect("finish BNP");
+    let original = std::fs::read(&archive).expect("read BNP");
+    let id = install(&session, &rx, &archive);
+    std::fs::remove_file(&archive).expect("remove original BNP");
+
+    run(&session, &rx, Command::Reinstall(id))
+        .1
+        .expect("reinstall BNP");
+    let manifest = std::fs::read_to_string(session.core().settings().cache_dir().join("mods.yml"))
+        .expect("cache manifest");
+    let cache: uk_manager::preinstall::PreinstallCache =
+        uk_util::yaml::from_str(&manifest).expect("parse cache manifest");
+    assert_eq!(
+        std::fs::read(cache.get(id.0).expect("cached BNP")).expect("read cached BNP"),
+        original
+    );
+    assert_eq!(
+        snapshot(&session).entries[0].meta.name.as_str(),
+        "BNP Cache Test"
+    );
+}
+
 fn profile_file(session: &Session, profile: &str) -> PathBuf {
     session
         .core()

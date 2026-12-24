@@ -68,6 +68,9 @@ change is saved even if you never run `apply` yourself:
 - `ukmm add-to-profile <profile> <indices…>` — copy mods into another profile.
 - `ukmm update-from <index> <path> [-m <meta file>]` — replace an installed mod
   with a newer archive, merging in place.
+- `ukmm reinstall <index>` restores a mod from its cached original archive and
+  merges the change. Folder installs and archives installed before caching might
+  not have a cached original.
 
 ## Merging and deploying
 

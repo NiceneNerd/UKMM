@@ -190,7 +190,12 @@ impl OpenPackage {
         let ncas: Vec<_> = self
             .ncas
             .into_iter()
-            .filter(|nca| nca.content_type() == ContentType::DATA)
+            .filter(|nca| {
+                matches!(
+                    nca.content_type(),
+                    ContentType::DATA | ContentType::PUBLIC_DATA
+                )
+            })
             .collect();
         if ncas.is_empty() {
             return Err(invalid(&self.path, "No DLC data NCA found"));
@@ -533,6 +538,26 @@ mod tests {
                 .get_base_file_data(Path::new(uk_testkit::switch::PACK_TEST))
                 .expect("read plain pack"),
             uk_testkit::switch::UPDATED_PACK
+        );
+    }
+
+    #[test]
+    fn public_data_dlc_is_readable() {
+        let dir = tempfile::tempdir().expect("fixture tempdir");
+        let fixture = uk_testkit::switch::switch_packages(dir.path());
+        let reader = ResourceReader::from_packages(
+            &fixture.updated_nsp,
+            vec![],
+            vec![fixture.public_dlc_nsp],
+            &fixture.keys,
+        )
+        .expect("open public-data DLC");
+        assert_eq!(
+            reader
+                .source()
+                .get_aoc_file_data(Path::new(uk_testkit::switch::AOC_TEST))
+                .expect("read public DLC pack"),
+            uk_testkit::switch::DLC_PACK
         );
     }
 

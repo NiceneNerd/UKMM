@@ -1307,6 +1307,30 @@ fn the_deploy_card_fits_a_narrow_dock_split(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn update_preference_edits_and_resets_the_settings_draft(cx: &mut TestAppContext) {
+    cx.update(gpui_kit::init);
+    let (_dir, session) = temp_session();
+    let (window, _settings, _language) = open_settings_window(cx, Arc::new(session));
+
+    cx.update_window(window.into(), |_, window, cx| {
+        window.render_frame(cx);
+        window.scroll(
+            "settings-content",
+            gpui_kit::ScrollDelta::Pixels(gpui_kit::point(gpui_kit::px(0.), gpui_kit::px(-500.))),
+            cx,
+        );
+        window.render_frame(cx);
+        window.click("settings-update-beta", cx);
+        window.render_frame(cx);
+        assert!(window.try_find("settings-unsaved").is_some());
+        window.click("settings-reset", cx);
+        window.render_frame(cx);
+        assert!(window.try_find("settings-unsaved").is_none());
+    })
+    .expect("edit and reset update preference");
+}
+
+#[gpui_kit::test]
 fn the_settings_panel_renders_and_gates_its_actions(cx: &mut TestAppContext) {
     cx.update(gpui_kit::init);
     let (_dir, session) = temp_session();
@@ -4511,11 +4535,49 @@ fn the_mod_context_menu_exposes_every_row_action(cx: &mut TestAppContext) {
             "Extract",
             "Move to start",
             "Move to end",
+            "Reinstall",
         ] {
             visible_menu_item(window, label);
         }
     })
     .expect("inspect the context menu");
+}
+
+#[gpui_kit::test]
+fn the_reinstall_menu_action_targets_the_clicked_mod(cx: &mut TestAppContext) {
+    cx.update(gpui_kit::init);
+    let (_dir, session) = temp_session();
+    let session = Arc::new(session);
+    let events = session.subscribe();
+    let snapshot = snapshot(vec![mod_entry(123, "Cached mod", true)]);
+    let (window, _mods, _view) = open_mods_window(cx, session, snapshot);
+
+    cx.update_window(window.into(), |_, window, cx| {
+        window.render_frame(cx);
+        window.right_click(("mod-row", 123usize), cx);
+    })
+    .expect("open the context menu");
+    cx.update_window(window.into(), |_, window, cx| {
+        window.render_frame(cx);
+        visible_menu_item(window, "Reinstall");
+        window.within("popup-menu").click(9usize, cx);
+    })
+    .expect("choose Reinstall");
+
+    let mut error = None;
+    while let Ok(event) = events.recv_timeout(std::time::Duration::from_secs(2)) {
+        if let Event::JobDone {
+            result: Err(err), ..
+        } = event
+        {
+            error = Some(format!("{err:?}"));
+            break;
+        }
+    }
+    assert!(
+        error.is_some_and(|err| err.contains("123")),
+        "reinstall must target mod 123"
+    );
 }
 
 #[gpui_kit::test]

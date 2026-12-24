@@ -52,6 +52,7 @@ pub struct SwitchPackages {
     pub update_nsp: PathBuf,
     pub old_update_nsp: PathBuf,
     pub dlc_nsp: PathBuf,
+    pub public_dlc_nsp: PathBuf,
     pub keys: PathBuf,
 }
 
@@ -544,6 +545,18 @@ pub fn switch_packages(root: &Path) -> SwitchPackages {
             ("meta.cnmt.nca", meta_nca(DLC_ID, 0x82, 0, BASE_ID)),
         ]),
     );
+    let public_dlc_nsp = root.join("public-dlc.nsp");
+    let (image, _) = romfs(dlc_files);
+    write(
+        &public_dlc_nsp,
+        &nsp(&[
+            (
+                "data.nca",
+                nca(5, DLC_ID, [0; 16], 0, ivfc_section(&image, 3, false)),
+            ),
+            ("meta.cnmt.nca", meta_nca(DLC_ID, 0x82, 0, BASE_ID)),
+        ]),
+    );
 
     let keys = root.join("prod.keys");
     write(
@@ -564,6 +577,7 @@ pub fn switch_packages(root: &Path) -> SwitchPackages {
         update_nsp,
         old_update_nsp,
         dlc_nsp,
+        public_dlc_nsp,
         keys,
     }
 }

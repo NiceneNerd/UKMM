@@ -487,6 +487,30 @@ fn options_discovery_and_pick_validation() {
 }
 
 #[test]
+fn reinstall_uses_the_cached_original_after_the_source_is_removed() {
+    let (fix, source, _) = fixture();
+    let path = source.to_str().unwrap();
+    let out = ukmm(&fix, &["install", path]);
+    assert!(
+        out.status.success(),
+        "install failed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    std::fs::remove_file(&source).unwrap();
+
+    let out = ukmm(&fix, &["--json", "reinstall", "1"]);
+    assert!(
+        out.status.success(),
+        "reinstall failed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_jsonl(&out, "reinstall");
+    assert!(String::from_utf8_lossy(&out.stdout).contains("\"Updated\""));
+    let out = ukmm(&fix, &["list"]);
+    assert!(String::from_utf8_lossy(&out.stdout).contains("CLI Test Mod A"));
+}
+
+#[test]
 fn update_from_legacy_mod_with_meta_replaces_in_place() {
     let (fix, a, _b) = fixture();
     let dir = fix.config.parent().unwrap().to_path_buf();

@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- UKMM caches original mod archives after installation. Reinstall a mod from
+  its context menu or with `ukmm reinstall <index>`; its options, enabled state,
+  and load order are preserved. Folder installs are not cached.
+- The update preference is available in both frontends. Release checks honor
+  that preference and choose the highest available version.
 - Fixed installing BNPs whose drop logs target actors the mod adds itself
   (e.g. Second Wind, which failed with "File … not in vanilla files").
 
@@ -128,6 +133,79 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Fixed finding the Cemu settings file when using a portable install of Cemu.
 - Security: bumped `zip` to 9.9.0 and `rustls` to 0.23.46. The minimum
   supported Rust version is now 1.92.
+
+## [0.17.4] 2026-12-24 Merry Christmas, Reinstall Your Mods
+
+Note that this update will likely pop up for users of 0.20.0-beta.1 - this is
+because, as of this writing, 0.20.0-beta.1 serves the most recent update, not the
+highest version. If you are on 0.20.0-beta.1, you may wish to stay there until its
+changes are ready for the standard beta releases.
+
+Among other things, this update aims to provide a more holistic approach to app zoom
+scaling. It should now always respond to your monitor's scaling settings, plus
+a new setting to apply app-specific scaling *on top of* your monitor's scaling.
+
+Note that this update also adds a mod archive cache, which will contain nothing.
+You don't need to reinstall your mods on this version, but it is a good idea to,
+because it will make fixing your mods when 0.18.0 comes out *really easy*.
+
+**Added**
+
+- Zoom setting, for making the program bigger or smaller. Can be zoomed in up to 2x,
+  or zoomed out up to 10x (for Steam Deck users, in case egui still sets default
+  scaling to 10.0)
+  - Localization for this setting was machine-translated. It's probably garbage. If
+    you hate it, please help out by submitting a change to it.
+- The Update Check setting has finally been added. It always existed as a setting in
+  the config file, but now you can finally change it in the settings tab! Note that
+  I didn't generate localization for this setting, because I couldn't figure out
+  how to word the translation request in a way where I was sure that it would be
+  understandable in the language it was translating to. Sorry about that.
+  - Pro tip: If you are getting bugged by updates, and you don't want them, set
+    your Update Preference to None. You'll stop getting update popups!
+- Mod archive cache: Whenever you install a mod, it's first copied to UKMM internal
+  storage before being converted. If a future update says you installed the mod with
+  an old version, just right-click on the mod and select to reinstall. It will
+  rebuild the mod from the original archive, so you don't have to go searching the
+  internet for it again!
+  - On this branch, reinstalling preserves enabled options, enabled state, and
+    load order.
+- Switch NSP/XCI support! Adapted from `gui2` using Rust `libhac`, you can now
+  specify NSP/XCI files for your Switch dumps instead of unpacked RomFS
+
+**Changed**
+
+- Changed scaling behavior. App no longer blanket scales to 1.0 on Wayland, now
+  it scales by desktop environment scale in all DEs
+
+**Fixed**
+
+- Converting a BNP now inflates every SARC in it with the base game's files,
+  not just the ones listed in `logs/packs.json`. BNPs that leave a SARC out of
+  the pack log kept a stripped pack, which could leave the game broken.
+- Fixed game dump validation only working for the base game folder. UKMM will now
+  fail to save your settings if any of your paths is wrong, not just the first one.
+- Fixed importing BNPs with languages that your dump doesn't have.
+- Fixed not being able to scroll the mod list when dragging mods.
+- Updated zip reader to latest version (this solves some security issues but doesn't
+  really change anything about the program functionality)
+- Updated rustls to latest version (this solves some security issues but doesn't
+  really change anything about the program functionality)
+  - rustls governs UKMM's ability to handle One-Click mods. This should work fine
+    still, but since browsers refuse to send One-Click links to my computer's MIME
+    handler, I can't completely test this. Running the command that the browser
+    *should* run works fine, though, so I assume people with browsers that aren't
+    throwing tantrums should still be able to use One-Click links just fine.
+- Fixed finding the Cemu settings file when using a portable install of Cemu
+- Fixed pre-release opt-in checks so that UKMM won't ask you to update to a
+  pre-release if your settings indicate you don't want them
+- Disabling a mod option no longer leaves any files from that option inside the
+  merge location, so you no longer have to Tools -> Refresh merge when disabling
+  options sometimes
+- All SARCs are now inflated during BNP conversion, not just those that are in the
+  SARC log. This mirrors BCML's behavior of *completely ignoring the SARC log*, and
+  should fix installation of several mods that were made by hand to take advantage
+  of that quirk.
 
 ## [0.17.3] 2026-11-05
 

@@ -45,6 +45,7 @@ fn render_picker(folder: bool, ui: &mut Ui, value: &mut PathBuf) -> Response {
             }
             if res.changed() {
                 *value = path.into();
+                changed = true;
             }
             if changed {
                 res.mark_changed();
@@ -70,6 +71,7 @@ fn render_picker(folder: bool, ui: &mut Ui, value: &mut PathBuf) -> Response {
             let mut res = ui.text_edit_singleline(&mut path);
             if res.changed() {
                 *value = path.into();
+                changed = true;
             }
             if changed {
                 res.mark_changed();

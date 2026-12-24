@@ -42,6 +42,18 @@ So, you have everything set up. How does using mods actually work now?
 For Cemu users, auto deploy is recommended and the destination is usually a
 specific graphic pack folder, in which case your usual process will be only 1-3.
 
+## Reinstalling a mod
+
+UKMM keeps a copy of each original mod archive after installation. To rebuild
+an installed mod from that archive, right-click the mod and choose **Reinstall**.
+Its enabled state, options, and load order stay the same. Apply the pending
+changes afterward.
+
+Archives installed before the cache was introduced might not be available.
+UKMM reports an error if the cached archive is missing. Choose **Update** from
+the mod's context menu and select the original archive to add it to the cache.
+UKMM doesn't cache folder installs.
+
 This is the basic workflow. More details will be addressed where relevant. For
 information about how to use SDCafiine or LayeredFS to apply your mods on
 console, check [the guide on
