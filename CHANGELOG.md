@@ -51,6 +51,9 @@ because it will make fixing your mods when 0.18.0 comes out *really easy*.
 
 **Fixed**
 
+- Converting a BNP now inflates every SARC in it with the base game's files,
+  not just the ones listed in `logs/packs.json`. BNPs that leave a SARC out of
+  the pack log kept a stripped pack, which could leave the game broken.
 - Fixed game dump validation only working for the base game folder. UKMM will now
   fail to save your settings if any of your paths is wrong, not just the first one.
 - Fixed importing BNPs with languages that your dump doesn't have.
