@@ -187,7 +187,7 @@
 	"Settings_Platform_Dump_WiiU_Base": "المجلد الأساسي",
 	"Settings_Platform_Dump_WiiU_Base_Desc": "هذا المجلد هو جذر موارد BOTW v1.0 الأصلية الموجودة على القرص. إذا كنت تستخدم Cemu، فعادة ما يكون داخل مجلد MLC، في مسار مثل (مع اختلاف جزء من معرّف العنوان للإصدارات الأوروبية أو اليابانية): mlc01/usr/title/00050000/101C9400/content",
 	"Settings_Platform_Dump_Type": "نوع النسخ (Dump)",
-	"Settings_Platform_Dump_Type_Desc": "بالنسبة إلى Wii U، توجد طريقتان مدعومتان للنسخ:\n- ملفات MLC مفككة (وهو الأكثر شيوعًا)\n- ملف ‎.wua‎ (صيغة خاصة بـ Cemu)",
+	"Settings_Platform_Dump_Type_WiiU_Desc": "بالنسبة إلى Wii U، توجد طريقتان مدعومتان للنسخ:\n- ملفات MLC مفككة (وهو الأكثر شيوعًا)\n- ملف ‎.wua‎ (صيغة خاصة بـ Cemu)",
 	"Settings_Platform_Dump_Type_Unpacked": "غير مضغوط",
 	"Settings_Platform_Dump_Type_WUA": "WUA",
 	"Settings_Platform_Dump_Update": "مجلد التحديث",

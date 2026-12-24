@@ -187,7 +187,7 @@
 	"Settings_Platform_Dump_WiiU_Base": "Базовая папка",
 	"Settings_Platform_Dump_WiiU_Base_Desc": "Эта папка — корень исходных ресурсов BOTW v1.0, которые были на диске. Если вы используете Cemu, она обычно находится в папке MLC по пути вроде (часть идентификатора заголовка будет отличаться для европейских и японских версий): mlc01/usr/title/00050000/101C9400/content",
 	"Settings_Platform_Dump_Type": "Тип дампа",
-	"Settings_Platform_Dump_Type_Desc": "Для Wii U поддерживаются два варианта дампа:\n- распакованные файлы MLC (наиболее распространённый вариант)\n- файл .wua (формат, специфичный для Cemu)",
+	"Settings_Platform_Dump_Type_WiiU_Desc": "Для Wii U поддерживаются два варианта дампа:\n- распакованные файлы MLC (наиболее распространённый вариант)\n- файл .wua (формат, специфичный для Cemu)",
 	"Settings_Platform_Dump_Type_Unpacked": "Распакованный",
 	"Settings_Platform_Dump_Type_WUA": "WUA",
 	"Settings_Platform_Dump_Update": "Папка обновления",

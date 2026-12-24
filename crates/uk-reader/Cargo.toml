@@ -1,6 +1,6 @@
 [package]
 name = "uk-reader"
-edition = "2021"
+edition = "2024"
 version.workspace = true
 
 [dependencies]
@@ -10,6 +10,7 @@ dashmap = { workspace = true, features = ["serde"] }
 #fs-err = { workspace = true }
 include-flate = { workspace = true }
 join_str = { workspace = true }
+libhac = { workspace = true }
 log = { workspace = true }
 minicbor-ser = { workspace = true }
 #parking_lot = { workspace = true, features = ["serde"] }
