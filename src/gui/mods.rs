@@ -34,6 +34,7 @@ enum ContextMenuMessage {
     Extract,
     Update,
     DevUpdate,
+    Reinstall,
     Uninstall,
     Toggle(bool),
     Move(usize),
@@ -428,6 +429,10 @@ impl App {
                     ContextMenuMessage::DevUpdate => {
                         self.do_update(Message::DevUpdate);
                     }
+                    ContextMenuMessage::Reinstall => {
+                        let hash = mod_.hash();
+                        self.do_update(Message::ReinstallMod(hash))
+                    },
                     ContextMenuMessage::Uninstall => {
                         let message = "Mod_Uninstall_Confirmation".localize();
                         let vars = HashMap::from(
@@ -495,6 +500,10 @@ impl App {
         if ui.button("Mod_Dev_Update".localize()).clicked() {
             ui.close_kind(egui::UiKind::Menu);
             result = Some(ContextMenuMessage::DevUpdate);
+        }
+        if ui.button("Mod_Reinstall".localize()).clicked() {
+            ui.close_kind(egui::UiKind::Menu);
+            result = Some(ContextMenuMessage::Reinstall);
         }
         if ui.button("Mod_Uninstall".localize()).clicked() {
             ui.close_kind(egui::UiKind::Menu);

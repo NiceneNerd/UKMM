@@ -268,14 +268,14 @@ impl App {
                         let first = paths.remove(0);
                         self.install_queue.extend(paths);
                         self.error_queue.clear();
-                        self.do_task(move |core| tasks::open_mod(&core, &first, None));
+                        self.do_task(move |core| tasks::open_mod(&core, &first, None, None));
                     }
                 }
                 Message::OpenMod(path) => {
                     let core = self.core.clone();
                     let meta = self.meta_input.take();
                     ctx.request_repaint();
-                    self.do_task(move |_| tasks::open_mod(&core, &path, meta));
+                    self.do_task(move |_| tasks::open_mod(&core, &path, meta, None));
                 }
                 Message::HandleMod(mod_) => {
                     self.busy.set(false);
@@ -331,24 +331,44 @@ impl App {
                         }
                     });
                 }
-                Message::ReinstallMod(mod_) => {
-                    let maybe_path = self.preinstall.get(mod_.hash()).cloned();
-                    match maybe_path {
-                        Some(path) => {
-                            self.do_task(move |core| {
-                                core.mod_manager().del(mod_.as_map_id(), None)?;
-                                log::info!("Removed mod {} from current profile", mod_.meta.name.as_str());
-                                Ok(Message::OpenMod(path))
-                            });
+                Message::ReinstallMod(hash) => {
+                    match self.core.mod_manager().get_mod(hash) {
+                        Some(mod_) => {
+                            let maybe_path = self.core
+                                .preinstall_cache()
+                                .get(hash)
+                                .cloned();
+                            match maybe_path {
+                                Some(path) => {
+                                    self.do_task(move |core| {
+                                        let manager = core.mod_manager();
+                                        manager.del(&mod_, None)?;
+                                        log::info!(
+                                            "Removed mod {} from current profile",
+                                            mod_.meta.name.as_str()
+                                        );
+                                        manager.save()?;
+                                        tasks::open_mod(
+                                            &core,
+                                            &path,
+                                            Some(mod_.meta),
+                                            Some(mod_.enabled_options)
+                                        )
+                                    });
+                                },
+                                None => self.do_update(Message::Error(
+                                    anyhow::anyhow!(
+                                        "Could not reinstall {}, entry not found in cache.\nThis \
+                                        could be because it was installed before 0.17.4 or because \
+                                        it was not installed from a bnp, 7z, zip, or rar.",
+                                        mod_.meta.name
+                                    )
+                                )),
+                            }
                         },
-                        None => self.do_update(Message::Error(
-                            anyhow::anyhow!(
-                                "Could not reinstall {}, entry not found in cache.\nThis could be \
-                                because it was installed before 0.17.4, or because it was not \
-                                installed from a bnp, 7z, zip, or rar.",
-                                mod_.meta.name
-                            )
-                        )),
+                        None => self.do_update(Message::Error(anyhow::anyhow!(
+                            "How did we reinstall a mod that wasn't installed in the first place?"
+                        ))),
                     }
                 },
                 Message::UninstallMods(mods) => {
@@ -356,7 +376,7 @@ impl App {
                     self.do_task(move |core| {
                         let manager = core.mod_manager();
                         mods.iter().try_for_each(|m| -> Result<()> {
-                            manager.del(m.as_map_id(), None)?;
+                            manager.del(m, None)?;
                             log::info!("Removed mod {} from current profile", m.meta.name.as_str());
                             Ok(())
                         })?;
@@ -376,7 +396,7 @@ impl App {
                     {
                         let path = file.clone();
                         self.update_mod = Some(self.selected.first().unwrap().clone());
-                        self.do_task(move |core| tasks::open_mod(&core, &path, None));
+                        self.do_task(move |core| tasks::open_mod(&core, &path, None, None));
                     }
                 }
                 Message::DevUpdate => {
@@ -412,7 +432,7 @@ impl App {
                     self.do_update(Message::RefreshModsDisplay);
                     self.busy.set(false);
                     if let Some(path) = self.install_queue.pop_front() {
-                        self.do_task(move |core| tasks::open_mod(&core, &path, None));
+                        self.do_task(move |core| tasks::open_mod(&core, &path, None, None));
                     } else if !self.error_queue.is_empty() {
                         let msg = self
                             .error_queue
@@ -595,7 +615,7 @@ impl App {
                         log::warn!("More operations in queue, stashing error and continuing…");
                         self.error_queue.push_back(error);
                         if let Some(path) = self.install_queue.pop_front() {
-                            self.do_task(move |core| tasks::open_mod(&core, &path, None));
+                            self.do_task(move |core| tasks::open_mod(&core, &path, None, None));
                         }
                     }
                 }
