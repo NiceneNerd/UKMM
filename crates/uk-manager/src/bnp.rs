@@ -182,12 +182,13 @@ impl BnpConverter {
     /// Like `get_master_bytes`, but `Ok(None)` means the file is genuinely
     /// absent everywhere (a mod-added loose file, whose BNP log reference was
     /// BCML's *merged* install state, which a standalone conversion does not
-    /// have). A mapped but unreadable file is a broken dump and stays an
-    /// error.
+    /// have). Only a file outside the vanilla file map counts as absence; a
+    /// mapped but unreadable file is a broken dump and stays an error.
     fn get_master_bytes_optional(&self, path: impl AsRef<Path>) -> Result<Option<Vec<u8>>> {
+        let not_vanilla = !self.dump.has_vanilla_entry(path.as_ref());
         match self.get_master_bytes(path) {
             Ok(bytes) => Ok(Some(bytes)),
-            Err(e) if is_file_not_found(&e) => Ok(None),
+            Err(e) if not_vanilla && is_file_not_found(&e) => Ok(None),
             Err(e) => Err(e),
         }
     }
@@ -305,8 +306,12 @@ impl BnpConverter {
                     )?))
                 }
                 // A log can target a SARC the BNP does not ship; BCML creates
-                // the pack on inject, so start an empty one here.
-                Err(uk_reader::ROMError::FileNotFound(..)) => {
+                // the pack on inject, so start an empty one here. Only a
+                // mod-added pack counts as absence — a vanilla pack that
+                // cannot be read is a broken dump.
+                Err(uk_reader::ROMError::FileNotFound(..))
+                    if !self.dump.has_vanilla_entry(root_path) =>
+                {
                     log::debug!("No base game SARC at {root_path}; creating an empty pack");
                     Ok(SarcWriter::new(self.platform.into()))
                 }
@@ -338,7 +343,9 @@ impl BnpConverter {
                         .and_then(|data| Ok(Sarc::new(data).map_err(anyhow_ext::Error::from)?))
                     {
                         Ok(base_sarc) => inflate_sarc(&mut sarc, &stripped, base_sarc),
-                        Err(uk_reader::ROMError::FileNotFound(..)) => {
+                        Err(uk_reader::ROMError::FileNotFound(..))
+                            if !self.dump.has_vanilla_entry(root_path) =>
+                        {
                             log::debug!(
                                 "No base game SARC at {root_path}; leaving the mod pack uninflated"
                             );
@@ -1870,6 +1877,65 @@ mod tests {
         assert!(
             pio.object("NewObject").is_none(),
             "the log's delta must not be re-applied onto the shipped copy"
+        );
+    }
+
+    /// A log targeting a *vanilla* pack whose dump copy is missing has hit a
+    /// broken dump — that must fail, not produce an empty pack missing all
+    /// its base members.
+    #[test]
+    fn a_log_targeting_a_pack_missing_from_the_dump_fails() {
+        let dir = tempfile::tempdir().expect("create a temporary directory");
+        // An unrelated update file, so the update folder exists and the
+        // missing pack surfaces as FileNotFound rather than MissingDumpDir.
+        let dump = DumpBuilder::new(dir.path().join("dump"), Endian::Big)
+            .with_update_file("Actor/ActorInfo.product.sbyml", b"")
+            .build()
+            .reader();
+        let drops = r#"{"content/Pack/Bootup.pack//Actor/DropTable/Animal_Bear_A.bdrop":
+            {"TestTable": {"repeat_num_min":1,"repeat_num_max":1,"approach_type":1,
+             "occurrence_speed_type":1,"items":{"Item_A":0.5}}}}"#;
+        let converter = converter_with_log(&dir, dump, "logs/drops.json", drops);
+
+        let error = converter
+            .convert()
+            .expect_err("a mapped pack missing from the dump must fail the conversion");
+        assert!(
+            format!("{error:?}").contains("Pack/Bootup.pack"),
+            "the error must name the pack: {error:?}"
+        );
+    }
+
+    /// The loose-file arms must treat a mapped-but-unreadable file the same
+    /// way: a broken dump is fatal, never "apply the log to an empty file".
+    #[test]
+    fn a_loose_log_targeting_a_file_missing_from_the_dump_fails() {
+        let dir = tempfile::tempdir().expect("create a temporary directory");
+        let dump = DumpBuilder::new(dir.path().join("dump"), Endian::Big)
+            .with_update_file("Actor/ActorInfo.product.sbyml", b"")
+            .build()
+            .reader();
+        let log_path = "content/Actor/GeneralParamList/Animal_Bear_A.bgparamlist";
+        let diff = ParameterList::new().with_object(
+            "NewObject",
+            ParameterObject::new().with_parameter("NewParam", Parameter::I32(7)),
+        );
+        let log = ParameterIO::new()
+            .with_object(
+                "FileTable",
+                ParameterObject::new()
+                    .with_parameter("File0", Parameter::StringRef(log_path.into())),
+            )
+            .with_list(log_path, diff)
+            .to_text();
+        let converter = converter_with_log(&dir, dump, "logs/deepmerge.aamp", &log);
+
+        let error = converter
+            .convert()
+            .expect_err("a mapped loose file missing from the dump must fail the conversion");
+        assert!(
+            format!("{error:?}").contains("Animal_Bear_A.bgparamlist"),
+            "the error must name the resource: {error:?}"
         );
     }
 

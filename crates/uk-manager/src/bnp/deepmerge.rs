@@ -86,24 +86,27 @@ impl BnpConverter {
                             fs::write(&base_path, compress_if(&sarc.to_binary(), &root))?;
                         }
                         AampDiffEntry::Aamp(plist) => {
-                            let mut pio =
-                                match self.get_master_bytes_optional(self.trim_prefixes(&root))? {
-                                    Some(base) => ParameterIO::from_binary(base)?,
-                                    None if base_path.exists() => {
-                                        // The BNP ships its own final copy; the log
-                                        // only carries its delta against BCML's
-                                        // merged state, so keep the shipped file.
-                                        log::debug!("Keeping the BNP's own copy of {root}");
-                                        return Ok(());
-                                    }
-                                    None => {
-                                        log::warn!(
-                                            "No vanilla copy of {root} in the game dump; applying \
-                                             the log to an empty file"
-                                        );
-                                        ParameterIO::new()
-                                    }
-                                };
+                            let mut pio = match self
+                                .get_master_bytes_optional(self.trim_prefixes(&root))
+                                .with_context(|| {
+                                    format!("Failed to read base AAMP for log entry {root}")
+                                })? {
+                                Some(base) => ParameterIO::from_binary(base)?,
+                                None if base_path.exists() => {
+                                    // The BNP ships its own final copy; the log
+                                    // only carries its delta against BCML's
+                                    // merged state, so keep the shipped file.
+                                    log::debug!("Keeping the BNP's own copy of {root}");
+                                    return Ok(());
+                                }
+                                None => {
+                                    log::warn!(
+                                        "No vanilla copy of {root} in the game dump; applying the \
+                                         log to an empty file"
+                                    );
+                                    ParameterIO::new()
+                                }
+                            };
                             pio.param_root = merge_plist(&pio.param_root, &plist);
                             fs::write(base_path, pio.to_binary())?;
                         }

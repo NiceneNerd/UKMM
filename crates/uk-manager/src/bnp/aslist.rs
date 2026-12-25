@@ -89,8 +89,10 @@ impl BnpConverter {
                         AampDiffEntry::Aamp(plist) => {
                             let diff = ASList::try_from(&ParameterIO::new().with_root(plist))?;
                             let data = match self
-                                .get_master_bytes_optional(self.trim_prefixes(&root))?
-                            {
+                                .get_master_bytes_optional(self.trim_prefixes(&root))
+                                .with_context(|| {
+                                    format!("Failed to read base AS list for log entry {root}")
+                                })? {
                                 Some(base) => {
                                     let pio = ASList::try_from(&ParameterIO::from_binary(base)?)?;
                                     pio.merge(&diff)
