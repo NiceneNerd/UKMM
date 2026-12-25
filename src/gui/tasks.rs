@@ -177,7 +177,13 @@ fn is_probably_a_mod_and_has_meta(path: &Path) -> (bool, bool) {
     }
 }
 
-pub fn open_mod(core: &Manager, path: &Path, meta: Option<Meta>, options: Option<Vec<ModOption>>) -> Result<Message> {
+pub fn open_mod(
+    core: &Manager,
+    path: &Path,
+    meta: Option<Meta>,
+    options: Option<Vec<ModOption>>,
+    priority: Option<usize>,
+) -> Result<Message> {
     log::info!("Opening mod at {}", path.display());
     if is_probably_a_bnp(path) {
         let mod_path = convert_bnp(core, path).context("Failed to convert BNP to UKMM mod")?;
@@ -187,7 +193,7 @@ pub fn open_mod(core: &Manager, path: &Path, meta: Option<Meta>, options: Option
             options,
         );
         core.preinstall_cache_mut().insert(mod_.hash(), path.into());
-        return Ok(Message::HandleMod(mod_));
+        return Ok(Message::HandleMod(mod_, priority));
     }
     let mod_ = match ModReader::open_peek(path, vec![]) {
         Ok(reader) => Mod::from_reader(reader, options),
@@ -230,7 +236,7 @@ pub fn open_mod(core: &Manager, path: &Path, meta: Option<Meta>, options: Option
             }
         }
     };
-    Ok(Message::HandleMod(mod_))
+    Ok(Message::HandleMod(mod_, priority))
 }
 
 pub fn apply_changes(core: &Manager, mods: Vec<Mod>, dirty: Option<Manifest>) -> Result<Message> {
