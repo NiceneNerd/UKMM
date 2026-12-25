@@ -229,7 +229,11 @@ pub fn open_mod(
                         .context("Failed to open converted mod")?,
                     options,
                 );
-                core.preinstall_cache_mut().insert(mod_.hash(), path.into());
+                if ["7z", "zip", "rar"].contains(
+                    &path.extension().unwrap_or_default().to_string_lossy().as_ref()
+                ) {
+                    core.preinstall_cache_mut().insert(mod_.hash(), path.into());
+                }
                 mod_
             } else {
                 return Err(err.context(format!("Failed to open mod {}", path.display())));

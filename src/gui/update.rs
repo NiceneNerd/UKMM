@@ -123,7 +123,6 @@ impl App {
                 Message::MoveSelected(dest_index) => {
                     let dest_index = dest_index.clamp(0, self.mods.len() - 1);
                     if self.selected.len() == self.mods.len() {
-                        log::warn!("Could not reorder reinstall because the list was too short");
                         return;
                     }
                     self.mods.retain(|m| !self.selected.contains(m));
@@ -141,7 +140,6 @@ impl App {
                         Ok(()) => self.do_update(Message::RefreshModsDisplay),
                         Err(e) => self.do_update(Message::Error(e)),
                     };
-                    log::warn!("Finished reinstall reordering");
                 }
                 Message::FilePickerUp => {
                     let has_parent = self.picker_state.path.parent().is_some();

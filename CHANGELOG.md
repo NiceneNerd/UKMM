@@ -10,6 +10,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 **Changed**
 
 - Reinstalling a mod (from the right-click menu) preserves the mod's priority
+- Only archives go into the cache (because reinstalling folders, rules.txt, or
+  info.json will fail with the current method of reinstall)
+  - This may change sometime in the future if I can figure out how to do reinstalls
+    of non-archives cleanly
 
 **Fixed**
 
