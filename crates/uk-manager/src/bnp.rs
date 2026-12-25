@@ -280,13 +280,25 @@ impl BnpConverter {
 
         let base_sarc = self.dump.get_bytes_uncached(root_path);
         if !dest_path.exists() {
-            let base_sarc = base_sarc
-                .with_context(|| format!("Failed to get base game SARC at {root_path}"))?;
             dest_path.parent().map(fs::create_dir_all).transpose()?;
-            fs::write(dest_path, &base_sarc)?;
-            Ok(SarcWriter::from_sarc(&Sarc::new(&base_sarc).with_context(
-                || format!("Failed to parse SARC {root_path} from dump"),
-            )?))
+            match base_sarc {
+                Ok(base_sarc) => {
+                    fs::write(dest_path, &base_sarc)?;
+                    Ok(SarcWriter::from_sarc(&Sarc::new(&base_sarc).with_context(
+                        || format!("Failed to parse SARC {root_path} from dump"),
+                    )?))
+                }
+                // A log can target a SARC the BNP does not ship; BCML creates
+                // the pack on inject, so start an empty one here.
+                Err(uk_reader::ROMError::FileNotFound(..)) => {
+                    log::debug!("No base game SARC at {root_path}; creating an empty pack");
+                    Ok(SarcWriter::new(self.platform.into()))
+                }
+                Err(err) => {
+                    Err(anyhow_ext::Error::from(err))
+                        .with_context(|| format!("Failed to get base game SARC at {root_path}"))
+                }
+            }
         } else {
             self.packs.remove(dest_path);
             match Sarc::new(fs::read(dest_path)?)
@@ -1214,6 +1226,38 @@ mod tests {
             table.get("ItemName01").and_then(|p| p.as_str().ok()),
             Some("Item_A"),
             "the injected table must keep its items"
+        );
+    }
+
+    #[test]
+    fn a_drops_log_for_an_unshipped_mod_added_pack_creates_it() {
+        // A log can target a SARC that is neither shipped by the BNP nor in
+        // the dump. BCML creates the pack on inject; the conversion must too.
+        let dir = tempfile::tempdir().expect("create a temporary directory");
+        let dump = DumpBuilder::new(dir.path().join("dump"), Endian::Big)
+            .build()
+            .reader();
+        let drops = r#"{"content/Actor/Pack/BrandNew_A.sbactorpack//Actor/DropTable/BrandNew_A.bdrop":
+            {"TestTable": {"repeat_num_min":1,"repeat_num_max":1,"approach_type":1,
+             "occurrence_speed_type":1,"items":{"Item_A":0.5}}}}"#;
+        let converter = converter_with_log(&dir, dump, "logs/drops.json", drops);
+
+        converter.convert().expect("the conversion must succeed");
+
+        let pack = dir
+            .path()
+            .join("bnp/content/Actor/Pack/BrandNew_A.sbactorpack");
+        let data = std::fs::read(&pack).expect("the pack must be created");
+        let sarc = roead::sarc::Sarc::new(data).expect("parse the created pack");
+        let table_data = sarc
+            .get_data("Actor/DropTable/BrandNew_A.bdrop")
+            .expect("the injected drop table");
+        let pio = ParameterIO::from_binary(table_data).expect("parse the drop table");
+        let table = pio.object("TestTable").expect("the converted table");
+        assert_eq!(
+            table.get("ItemName01").and_then(|p| p.as_str().ok()),
+            Some("Item_A"),
+            "the new pack must carry the logged drop table"
         );
     }
 
