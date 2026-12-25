@@ -1190,6 +1190,53 @@ mod tests {
     }
 
     #[test]
+    fn an_underride_referencing_a_mod_added_drop_table_skips_the_item() {
+        // A mod can add its own drop table and still use UNDERRIDE_CONST, whose
+        // reference point is BCML's *merged* install state — which a standalone
+        // conversion does not have. Absence from the dump must skip the
+        // underride item, not fail the whole conversion.
+        let dir = tempfile::tempdir().expect("create a temporary directory");
+        let dump = DumpBuilder::new(dir.path().join("dump"), Endian::Big)
+            .build()
+            .reader();
+        let drops = r#"{"content/Actor/Pack/BrandNew_B.sbactorpack//Actor/DropTable/BrandNew_B.bdrop":
+            {"TestTable": {"repeat_num_min":1,"repeat_num_max":1,"approach_type":1,
+             "occurrence_speed_type":1,"items":{"Item_A":"UNDERRIDE_CONST","Item_B":0.5}}}}"#;
+        let converter = converter_with_log(&dir, dump, "logs/drops.json", drops);
+
+        converter.convert().expect("the conversion must succeed");
+
+        let pack = dir
+            .path()
+            .join("bnp/content/Actor/Pack/BrandNew_B.sbactorpack");
+        let data = std::fs::read(&pack).expect("read the created pack");
+        let sarc = roead::sarc::Sarc::new(data).expect("parse the created pack");
+        let table_data = sarc
+            .get_data("Actor/DropTable/BrandNew_B.bdrop")
+            .expect("the injected drop table");
+        let pio = ParameterIO::from_binary(table_data).expect("parse the drop table");
+        let table = pio
+            .object("TestTable")
+            .expect("the converted table")
+            .clone();
+        assert_eq!(
+            table.get("ColumnNum").and_then(|p| p.as_int().ok()),
+            Some(1),
+            "only the resolvable item may be written"
+        );
+        assert_eq!(
+            table.get("ItemName01").and_then(|p| p.as_str().ok()),
+            Some("Item_B"),
+            "the underride item must be skipped, not written"
+        );
+        assert_eq!(
+            table.get("ItemProbability01").and_then(|p| p.as_f32().ok()),
+            Some(0.5),
+            "the plain item must keep its probability"
+        );
+    }
+
+    #[test]
     fn a_drops_log_for_a_mod_added_actor_pack_converts() {
         // A mod like Second Wind ships its own custom actor pack and a drops
         // log entry targeting it. No vanilla pack exists to inflate from, so

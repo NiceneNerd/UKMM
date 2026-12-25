@@ -46,25 +46,36 @@ impl BnpConverter {
                             .any(|prob| matches!(prob, ProbabilityValue::Underride(_)))
                     });
                     let ref_drop = if needs_refs {
-                        let resource = self
-                            .dump
-                            .get_data(path.split("//").last().context("Bad drop diff")?)
-                            .with_context(|| {
+                        let member = path.split("//").last().context("Bad drop diff")?;
+                        // The underride reference is BCML's *merged* install
+                        // state, which a standalone conversion does not have;
+                        // a table absent from the vanilla file map just has
+                        // no underride values to inherit. Anything mapped
+                        // but unreadable is a broken dump and stays fatal.
+                        if self.dump.has_vanilla_entry(member) {
+                            let resource = self.dump.get_data(member).with_context(|| {
                                 format!(
                                     "Failed to read the stock drop table for {path}, referenced \
                                      by an UNDERRIDE entry"
                                 )
                             })?;
-                        match resource.as_mergeable() {
-                            Some(uk_content::resource::MergeableResource::DropTable(d)) => {
-                                Some(d.clone())
+                            match resource.as_mergeable() {
+                                Some(uk_content::resource::MergeableResource::DropTable(d)) => {
+                                    Some(d.clone())
+                                }
+                                _ => {
+                                    anyhow_ext::bail!(
+                                        "Failed to parse the stock drop table for {path}, \
+                                         referenced by an UNDERRIDE entry"
+                                    )
+                                }
                             }
-                            _ => {
-                                anyhow_ext::bail!(
-                                    "Failed to parse the stock drop table for {path}, referenced \
-                                     by an UNDERRIDE entry"
-                                )
-                            }
+                        } else {
+                            log::warn!(
+                                "No stock drop table at {member} for {path}; skipping UNDERRIDE \
+                                 items"
+                            );
+                            None
                         }
                     } else {
                         None
