@@ -50,7 +50,7 @@ impl TabViewer for super::App {
                         if let Some(info::Message::RequestOptions) =
                             info::ModInfo(mod_).show(ui).inner
                         {
-                            self.do_update(super::Message::RequestOptions(mod_.clone(), true));
+                            self.do_update(super::Message::RequestOptions(mod_.clone(), true, None));
                         }
                     } else {
                         ui.centered_and_justified(|ui| {

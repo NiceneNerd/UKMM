@@ -123,6 +123,7 @@ impl App {
                 Message::MoveSelected(dest_index) => {
                     let dest_index = dest_index.clamp(0, self.mods.len() - 1);
                     if self.selected.len() == self.mods.len() {
+                        log::warn!("Could not reorder reinstall because the list was too short");
                         return;
                     }
                     self.mods.retain(|m| !self.selected.contains(m));
@@ -140,6 +141,7 @@ impl App {
                         Ok(()) => self.do_update(Message::RefreshModsDisplay),
                         Err(e) => self.do_update(Message::Error(e)),
                     };
+                    log::warn!("Finished reinstall reordering");
                 }
                 Message::FilePickerUp => {
                     let has_parent = self.picker_state.path.parent().is_some();
@@ -304,17 +306,12 @@ impl App {
                             self.platform()
                         )));
                     } else if !mod_.meta.options.is_empty() {
-                        self.do_update(Message::RequestOptions(mod_, false));
-                    } else if let Some(position) = priority {
-                        self.do_update(Message::InstallMod(mod_.clone()));
-                        self.selected.clear();
-                        self.selected.push(mod_);
-                        self.do_update(Message::MoveSelected(position));
+                        self.do_update(Message::RequestOptions(mod_, false, priority));
                     } else {
-                        self.do_update(Message::InstallMod(mod_));
+                        self.do_update(Message::InstallMod(mod_, priority));
                     }
                 }
-                Message::InstallMod(tmp_mod_) => {
+                Message::InstallMod(tmp_mod_, priority) => {
                     let update_mod = self.update_mod.take();
                     self.do_task(move |core| {
                         let mods = core.mod_manager();
@@ -334,7 +331,7 @@ impl App {
                             mods.save()?;
                             log::info!("Added mod {} to current profile", mod_.meta.name.as_str());
                             let mod_ = unsafe { mods.get_mod(hash).unwrap_unchecked() };
-                            Ok(Message::AddMod(mod_))
+                            Ok(Message::AddMod(mod_, priority))
                         }
                     });
                 }
@@ -436,12 +433,18 @@ impl App {
                         Err(e) => self.do_update(Message::Error(e)),
                     };
                 }
-                Message::AddMod(mod_) => {
+                Message::AddMod(mod_, priority) => {
                     if let Ok(manifest) = mod_.manifest() {
                         self.dirty_mut().extend(&manifest);
                     }
                     self.mods = self.core.mod_manager().all_mods().collect();
-                    self.do_update(Message::RefreshModsDisplay);
+                    if let Some(position) = priority {
+                        self.selected.clear();
+                        self.selected.push(mod_);
+                        self.do_update(Message::MoveSelected(position));
+                    } else {
+                        self.do_update(Message::RefreshModsDisplay);
+                    }
                     self.busy.set(false);
                     if let Some(path) = self.install_queue.pop_front() {
                         self.do_task(move |core|
@@ -590,11 +593,11 @@ impl App {
                     self.do_update(Message::ClearSelect);
                     self.do_update(Message::ResetMods(None));
                 }
-                Message::RequestOptions(mut mod_, update) => {
+                Message::RequestOptions(mut mod_, update, priority) => {
                     if !update {
                         mod_.enable_default_options();
                     }
-                    self.options_mod = Some((mod_, update));
+                    self.options_mod = Some((mod_, update, priority));
                 }
                 Message::UpdateOptions(mod_) => {
                     let opts = mod_.enabled_options.clone();

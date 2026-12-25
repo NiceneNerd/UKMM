@@ -142,7 +142,7 @@ impl Sort {
 
 #[derive(Debug)]
 pub enum Message {
-    AddMod(Mod),
+    AddMod(Mod, Option<usize>),
     AddToProfile(smartstring::alias::String),
     AddProfile,
     Apply,
@@ -174,7 +174,7 @@ pub enum Message {
     HandleMod(Mod, Option<usize>),
     HandleSettings,
     ImportCemu,
-    InstallMod(Mod),
+    InstallMod(Mod, Option<usize>),
     MigrateBcml,
     ModUpdate,
     MoveSelected(usize),
@@ -190,7 +190,7 @@ pub enum Message {
     RemoveMods(Vec<Mod>),
     RenameProfile(String, String),
     RequestMeta(PathBuf),
-    RequestOptions(Mod, bool),
+    RequestOptions(Mod, bool, Option<usize>),
     ResetMods(Option<Manifest>),
     ResetPacker,
     ResetPending,
@@ -269,7 +269,7 @@ pub struct App {
     show_package_deps: bool,
     opt_folders: Option<Mutex<FxHashSet<PathBuf>>>,
     dirty: RwLock<HashMap<String, Manifest>>,
-    options_mod: Option<(Mod, bool)>,
+    options_mod: Option<(Mod, bool, Option<usize>)>,
     temp_settings: Settings,
     toasts: egui_notify::Toasts,
     theme: visuals::Theme,

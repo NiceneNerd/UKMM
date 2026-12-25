@@ -103,11 +103,11 @@ impl App {
                     ui.add_space(2.);
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         if ui.add_enabled(done, Button::new("Generic_OK".localize())).clicked() {
-                            let (mod_, update) = self.options_mod.take().unwrap();
+                            let (mod_, update, priority) = self.options_mod.take().unwrap();
                             if update {
                                 self.do_update(Message::UpdateOptions(mod_));
                             } else {
-                                self.do_update(Message::InstallMod(mod_));
+                                self.do_update(Message::InstallMod(mod_, priority));
                             }
                         }
                         if ui.button("Generic_Cancel".localize()).clicked() {
