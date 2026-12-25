@@ -142,7 +142,7 @@ impl Sort {
 
 #[derive(Debug)]
 pub enum Message {
-    AddMod(Mod),
+    AddMod(Mod, Option<usize>),
     AddToProfile(smartstring::alias::String),
     AddProfile,
     Apply,
@@ -171,10 +171,10 @@ pub enum Message {
     FilePickerSet(Option<PathBuf>),
     FilePickerUp,
     GetPackagingOptions,
-    HandleMod(Mod),
+    HandleMod(Mod, Option<usize>),
     HandleSettings,
     ImportCemu,
-    InstallMod(Mod),
+    InstallMod(Mod, Option<usize>),
     MigrateBcml,
     ModUpdate,
     MoveSelected(usize),
@@ -190,7 +190,7 @@ pub enum Message {
     RemoveMods(Vec<Mod>),
     RenameProfile(String, String),
     RequestMeta(PathBuf),
-    RequestOptions(Mod, bool),
+    RequestOptions(Mod, bool, Option<usize>),
     ResetMods(Option<Manifest>),
     ResetPacker,
     ResetPending,
@@ -269,7 +269,7 @@ pub struct App {
     show_package_deps: bool,
     opt_folders: Option<Mutex<FxHashSet<PathBuf>>>,
     dirty: RwLock<HashMap<String, Manifest>>,
-    options_mod: Option<(Mod, bool)>,
+    options_mod: Option<(Mod, bool, Option<usize>)>,
     temp_settings: Settings,
     toasts: egui_notify::Toasts,
     theme: visuals::Theme,
@@ -444,11 +444,11 @@ impl App {
     fn handle_drops(&mut self, ctx: &egui::Context) {
         let files = ctx.input(|i| i.raw.dropped_files.clone());
         if !(self.modal_open() || files.is_empty()) {
-            let first = files.first().and_then(|f| Some(f.path().to_owned())).unwrap();
+            let first = files.first().map(|f| f.path().to_owned()).unwrap();
             self.install_queue
-                .extend(files.iter().skip(1).filter_map(|f| Some(f.path().to_owned())));
+                .extend(files.iter().skip(1).map(|f| f.path().to_owned()));
             self.error_queue.clear();
-            self.do_task(move |core| tasks::open_mod(&core, &first, None, None));
+            self.do_task(move |core| tasks::open_mod(&core, &first, None, None, None));
         }
     }
 

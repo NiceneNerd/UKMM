@@ -41,6 +41,8 @@ impl Manager {
             mods::Manager::init(&self.settings).context("Failed to initialize mod manager")?;
         *self.deploy_manager.write() = deploy::Manager::init(&self.settings, &self.mod_manager)
             .context("Failed to initialize deployment manager")?;
+        *self.preinstall_cache.write() = PreinstallCache::init(&self.settings)
+            .context("Failed to initialize preinstall cache")?;
         Ok(())
     }
 

@@ -268,16 +268,18 @@ impl App {
                         let first = paths.remove(0);
                         self.install_queue.extend(paths);
                         self.error_queue.clear();
-                        self.do_task(move |core| tasks::open_mod(&core, &first, None, None));
+                        self.do_task(move |core|
+                            tasks::open_mod(&core, &first, None, None, None)
+                        );
                     }
                 }
                 Message::OpenMod(path) => {
                     let core = self.core.clone();
                     let meta = self.meta_input.take();
                     ctx.request_repaint();
-                    self.do_task(move |_| tasks::open_mod(&core, &path, meta, None));
+                    self.do_task(move |_| tasks::open_mod(&core, &path, meta, None, None));
                 }
-                Message::HandleMod(mod_) => {
+                Message::HandleMod(mod_, priority) => {
                     self.busy.set(false);
                     log::debug!("{:#?}", &mod_);
                     for (hash, (name, version)) in mod_.meta.masters.iter() {
@@ -302,12 +304,12 @@ impl App {
                             self.platform()
                         )));
                     } else if !mod_.meta.options.is_empty() {
-                        self.do_update(Message::RequestOptions(mod_, false));
+                        self.do_update(Message::RequestOptions(mod_, false, priority));
                     } else {
-                        self.do_update(Message::InstallMod(mod_));
+                        self.do_update(Message::InstallMod(mod_, priority));
                     }
                 }
-                Message::InstallMod(tmp_mod_) => {
+                Message::InstallMod(tmp_mod_, priority) => {
                     let update_mod = self.update_mod.take();
                     self.do_task(move |core| {
                         let mods = core.mod_manager();
@@ -327,7 +329,7 @@ impl App {
                             mods.save()?;
                             log::info!("Added mod {} to current profile", mod_.meta.name.as_str());
                             let mod_ = unsafe { mods.get_mod(hash).unwrap_unchecked() };
-                            Ok(Message::AddMod(mod_))
+                            Ok(Message::AddMod(mod_, priority))
                         }
                     });
                 }
@@ -340,6 +342,8 @@ impl App {
                                 .cloned();
                             match maybe_path {
                                 Some(path) => {
+                                    let priority = self.mods.iter()
+                                        .position(|m| m.hash() == hash);
                                     self.do_task(move |core| {
                                         let manager = core.mod_manager();
                                         manager.del(&mod_, None)?;
@@ -352,7 +356,8 @@ impl App {
                                             &core,
                                             &path,
                                             Some(mod_.meta),
-                                            Some(mod_.enabled_options)
+                                            Some(mod_.enabled_options),
+                                            priority
                                         )
                                     });
                                 },
@@ -396,7 +401,9 @@ impl App {
                     {
                         let path = file.clone();
                         self.update_mod = Some(self.selected.first().unwrap().clone());
-                        self.do_task(move |core| tasks::open_mod(&core, &path, None, None));
+                        self.do_task(move |core|
+                            tasks::open_mod(&core, &path, None, None, None)
+                        );
                     }
                 }
                 Message::DevUpdate => {
@@ -424,15 +431,23 @@ impl App {
                         Err(e) => self.do_update(Message::Error(e)),
                     };
                 }
-                Message::AddMod(mod_) => {
+                Message::AddMod(mod_, priority) => {
                     if let Ok(manifest) = mod_.manifest() {
                         self.dirty_mut().extend(&manifest);
                     }
                     self.mods = self.core.mod_manager().all_mods().collect();
-                    self.do_update(Message::RefreshModsDisplay);
+                    if let Some(position) = priority {
+                        self.selected.clear();
+                        self.selected.push(mod_);
+                        self.do_update(Message::MoveSelected(position));
+                    } else {
+                        self.do_update(Message::RefreshModsDisplay);
+                    }
                     self.busy.set(false);
                     if let Some(path) = self.install_queue.pop_front() {
-                        self.do_task(move |core| tasks::open_mod(&core, &path, None, None));
+                        self.do_task(move |core|
+                            tasks::open_mod(&core, &path, None, None, None)
+                        );
                     } else if !self.error_queue.is_empty() {
                         let msg = self
                             .error_queue
@@ -576,11 +591,11 @@ impl App {
                     self.do_update(Message::ClearSelect);
                     self.do_update(Message::ResetMods(None));
                 }
-                Message::RequestOptions(mut mod_, update) => {
+                Message::RequestOptions(mut mod_, update, priority) => {
                     if !update {
                         mod_.enable_default_options();
                     }
-                    self.options_mod = Some((mod_, update));
+                    self.options_mod = Some((mod_, update, priority));
                 }
                 Message::UpdateOptions(mod_) => {
                     let opts = mod_.enabled_options.clone();
@@ -616,7 +631,9 @@ impl App {
                         log::warn!("More operations in queue, stashing error and continuing…");
                         self.error_queue.push_back(error);
                         if let Some(path) = self.install_queue.pop_front() {
-                            self.do_task(move |core| tasks::open_mod(&core, &path, None, None));
+                            self.do_task(move |core|
+                                tasks::open_mod(&core, &path, None, None, None)
+                            );
                         }
                     }
                 }

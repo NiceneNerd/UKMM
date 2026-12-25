@@ -5,6 +5,21 @@ All notable changes to UKMM will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## Unreleased
+
+**Changed**
+
+- Reinstalling a mod (from the right-click menu) preserves the mod's priority
+- Only archives go into the cache (because reinstalling folders, rules.txt, or
+  info.json will fail with the current method of reinstall)
+  - This may change sometime in the future if I can figure out how to do reinstalls
+    of non-archives cleanly
+
+**Fixed**
+
+- Changing UKMM from Switch mode to WiiU mode (or vice versa) no longer causes
+  reinstalls to fail
+
 ## [0.17.4] 2026-12-24 Merry Christmas, Reinstall Your Mods
 
 Note that this update will likely pop up for users of 0.20.0-beta.1 - this is
