@@ -1548,6 +1548,130 @@ mod tests {
         );
     }
 
+    /// An effects log in the root and another in an option. BCML consolidates
+    /// the two before merging, so the option's copy must be built on top of
+    /// the root's converted pack — otherwise deploying with the option
+    /// enabled silently drops the root's changes.
+    #[test]
+    fn an_option_effects_log_includes_the_roots_changes() {
+        let dir = tempfile::tempdir().expect("create a temporary directory");
+        let stock = Byml::Array(vec![Byml::Map(Default::default())]).to_binary(RoeadEndian::Big);
+        let dump = dump_with_bootup_member(&dir, "Ecosystem/StatusEffectList.sbyml", &stock);
+        let root = dir.path().join("bnp");
+        std::fs::create_dir_all(root.join("logs")).expect("create the logs folder");
+        std::fs::write(root.join("logs/effects.yml"), "RootEffect:\n  A: 1\n")
+            .expect("write the root log");
+        let option = root.join("options/opt1/logs");
+        std::fs::create_dir_all(&option).expect("create the option logs folder");
+        std::fs::write(option.join("effects.yml"), "OptionEffect:\n  B: 2\n")
+            .expect("write the option log");
+
+        let converter = BnpConverter {
+            platform: Platform::WiiU,
+            game_lang: Language::USen,
+            dump,
+            content: "content",
+            aoc: "aoc/0010",
+            packs: Default::default(),
+            parent_packs: Default::default(),
+            current_root: root.clone(),
+            path: root.clone(),
+            opt_master_cache: Default::default(),
+            root_maps: Default::default(),
+            opt_maps: Default::default(),
+        };
+        converter.convert().expect("the conversion must succeed");
+
+        let pack = root.join("options/opt1/content/Pack/Bootup.pack");
+        let data = std::fs::read(&pack).expect("read the option's pack");
+        let sarc = roead::sarc::Sarc::new(data).expect("parse the option's pack");
+        let effects = Byml::from_binary(roead::yaz0::decompress_if(
+            sarc.get_data("Ecosystem/StatusEffectList.sbyml")
+                .expect("the effects member"),
+        ))
+        .expect("parse the effects member")
+        .into_array()
+        .expect("the effects member is an array")
+        .remove(0)
+        .into_map()
+        .expect("the first entry is a map");
+        assert!(
+            effects.contains_key("RootEffect"),
+            "the option's copy must carry the root's changes: {effects:?}"
+        );
+        assert!(
+            effects.contains_key("OptionEffect"),
+            "the option's own changes must be present: {effects:?}"
+        );
+    }
+
+    /// The same union for quests: the option's quest pack must include the
+    /// root's quest edits, not just its own.
+    #[test]
+    fn an_option_quests_log_includes_the_roots_changes() {
+        let dir = tempfile::tempdir().expect("create a temporary directory");
+        let stock = Byml::Array(vec![map! {"Name" => Byml::String("StockQuest".into())}])
+            .to_binary(RoeadEndian::Big);
+        let dump = DumpBuilder::new(dir.path().join("dump"), Endian::Big)
+            .with_update_file(
+                "Pack/TitleBG.pack",
+                sarc_bytes(&[("Quest/QuestProduct.sbquestpack", &stock)]),
+            )
+            .build()
+            .reader();
+        let root = dir.path().join("bnp");
+        std::fs::create_dir_all(root.join("logs")).expect("create the logs folder");
+        std::fs::write(root.join("logs/quests.yml"), "add:\n  - Name: RootQuest\n")
+            .expect("write the root log");
+        let option = root.join("options/opt1/logs");
+        std::fs::create_dir_all(&option).expect("create the option logs folder");
+        std::fs::write(option.join("quests.yml"), "add:\n  - Name: OptQuest\n")
+            .expect("write the option log");
+
+        let converter = BnpConverter {
+            platform: Platform::WiiU,
+            game_lang: Language::USen,
+            dump,
+            content: "content",
+            aoc: "aoc/0010",
+            packs: Default::default(),
+            parent_packs: Default::default(),
+            current_root: root.clone(),
+            path: root.clone(),
+            opt_master_cache: Default::default(),
+            root_maps: Default::default(),
+            opt_maps: Default::default(),
+        };
+        converter.convert().expect("the conversion must succeed");
+
+        let pack = root.join("options/opt1/content/Pack/TitleBG.pack");
+        let data = std::fs::read(&pack).expect("read the option's pack");
+        let sarc = roead::sarc::Sarc::new(data).expect("parse the option's pack");
+        let quests = Byml::from_binary(roead::yaz0::decompress_if(
+            sarc.get_data("Quest/QuestProduct.sbquestpack")
+                .expect("the quest member"),
+        ))
+        .expect("parse the quest member")
+        .into_array()
+        .expect("the quest member is an array");
+        let names = quests
+            .iter()
+            .filter_map(|quest| {
+                quest
+                    .as_map()
+                    .ok()
+                    .and_then(|m| m.get("Name"))
+                    .and_then(|n| n.as_string().ok().cloned())
+            })
+            .collect::<Vec<_>>();
+        for expected in ["StockQuest", "RootQuest", "OptQuest"] {
+            assert!(
+                names.iter().any(|n| n.as_str() == expected),
+                "the option's quest pack must contain {expected}: {names:?}"
+            );
+        }
+    }
+
     /// A stock static map: an empty `Objs` array, yaz0-compressed.
     fn stock_static_map() -> Vec<u8> {
         let byml = map! { "Objs" => Byml::Array(vec![]) };

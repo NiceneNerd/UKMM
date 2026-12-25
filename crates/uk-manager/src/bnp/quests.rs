@@ -1,4 +1,4 @@
-use anyhow_ext::Result;
+use anyhow_ext::{Context, Result};
 use fs_err as fs;
 use roead::{byml::Byml, yaz0::compress};
 use rustc_hash::FxHashMap;
@@ -12,10 +12,16 @@ impl BnpConverter {
         if quests_path.exists() {
             log::debug!("Processing quests log");
             let mut diff = Byml::from_text(fs::read_to_string(quests_path)?)?.into_map()?;
-            let mut quests = Byml::from_binary(self.dump.get_bytes_from_sarc(
-                "Pack/TitleBG.pack//Quest/QuestProduct.sbquestpack",
-                false,
-            )?)?
+            // Read through the master helper so an option's diff lands on top
+            // of the root's already-converted pack, like every other handler
+            // that injects into TitleBG.pack.
+            let mut quests = Byml::from_binary(
+                self.get_from_master_sarc("Pack/TitleBG.pack//Quest/QuestProduct.sbquestpack")
+                    .context(
+                        "Failed to read stock Quest/QuestProduct.sbquestpack from \
+                         Pack/TitleBG.pack",
+                    )?,
+            )?
             .into_array()?;
             let quest_hashes: FxHashMap<String, usize> = quests
                 .iter()
