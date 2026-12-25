@@ -87,13 +87,30 @@ impl BnpConverter {
                             fs::write(&base_path, compress_if(&sarc.to_binary(), &root))?;
                         }
                         AampDiffEntry::Aamp(plist) => {
-                            let pio = ASList::try_from(&ParameterIO::from_binary(
-                                self.get_master_bytes(self.trim_prefixes(&root))?,
-                            )?)?;
                             let diff = ASList::try_from(&ParameterIO::new().with_root(plist))?;
-                            let data = pio
-                                .merge(&diff)
-                                .into_binary(uk_content::prelude::Endian::Little);
+                            let data = match self
+                                .get_master_bytes_optional(self.trim_prefixes(&root))?
+                            {
+                                Some(base) => {
+                                    let pio = ASList::try_from(&ParameterIO::from_binary(base)?)?;
+                                    pio.merge(&diff)
+                                }
+                                None if base_path.exists() => {
+                                    // The BNP ships its own final copy; the log
+                                    // only carries its delta against BCML's
+                                    // merged state, so keep the shipped file.
+                                    log::debug!("Keeping the BNP's own copy of {root}");
+                                    return Ok(());
+                                }
+                                None => {
+                                    log::warn!(
+                                        "No vanilla copy of {root} in the game dump; applying the \
+                                         log to an empty file"
+                                    );
+                                    ASList::default().merge(&diff)
+                                }
+                            };
+                            let data = data.into_binary(uk_content::prelude::Endian::Little);
                             let data = compress_if(&data, &root);
                             fs::write(base_path, data)?;
                         }

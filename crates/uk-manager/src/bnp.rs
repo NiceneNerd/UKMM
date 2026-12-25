@@ -179,6 +179,19 @@ impl BnpConverter {
         }
     }
 
+    /// Like `get_master_bytes`, but `Ok(None)` means the file is genuinely
+    /// absent everywhere (a mod-added loose file, whose BNP log reference was
+    /// BCML's *merged* install state, which a standalone conversion does not
+    /// have). A mapped but unreadable file is a broken dump and stays an
+    /// error.
+    fn get_master_bytes_optional(&self, path: impl AsRef<Path>) -> Result<Option<Vec<u8>>> {
+        match self.get_master_bytes(path) {
+            Ok(bytes) => Ok(Some(bytes)),
+            Err(e) if is_file_not_found(&e) => Ok(None),
+            Err(e) => Err(e),
+        }
+    }
+
     // This is only ever used to get from base game
     // If it ever needs to be used for DLC, adjust get_bytes_from_sarc args
     fn get_from_master_sarc(&self, path: &str) -> Result<Vec<u8>> {
@@ -536,6 +549,11 @@ impl BnpConverter {
             .context("Failed to clear temp map state for root")?;
         Ok(self.current_root)
     }
+}
+
+fn is_file_not_found(e: &anyhow_ext::Error) -> bool {
+    e.downcast_ref::<uk_reader::ROMError>()
+        .is_some_and(|r| matches!(r, uk_reader::ROMError::FileNotFound(..)))
 }
 
 fn find_sarcs(root: &Path, content: &str, aoc: &str) -> Vec<PathBuf> {
@@ -1733,6 +1751,125 @@ mod tests {
             c.get("d.bgparamlist")
                 .is_some_and(|e| matches!(e, AampDiffEntry::Aamp(_))),
             "the deepest path must be a member of c.ssarc, not a bogus top-level entry"
+        );
+    }
+
+    /// A deepmerge log whose target is a loose AAMP the mod added itself
+    /// (BCML's log references its merged install state, which a standalone
+    /// conversion does not have). The log alone defines the file, so the
+    /// conversion must build it instead of failing.
+    #[test]
+    fn a_deepmerge_log_for_a_mod_added_loose_aamp_converts() {
+        let dir = tempfile::tempdir().expect("create a temporary directory");
+        let dump = DumpBuilder::new(dir.path().join("dump"), Endian::Big)
+            .build()
+            .reader();
+        let log_path = "content/Actor/New/New.bgparamlist";
+        let diff = ParameterList::new().with_object(
+            "NewObject",
+            ParameterObject::new().with_parameter("NewParam", Parameter::I32(7)),
+        );
+        let log = ParameterIO::new()
+            .with_object(
+                "FileTable",
+                ParameterObject::new()
+                    .with_parameter("File0", Parameter::StringRef(log_path.into())),
+            )
+            .with_list(log_path, diff)
+            .to_binary();
+        let root = dir.path().join("bnp");
+        std::fs::create_dir_all(root.join("logs")).expect("create the logs folder");
+        std::fs::write(root.join("logs/deepmerge.aamp"), log).expect("write the log");
+
+        let converter = BnpConverter {
+            platform: Platform::WiiU,
+            game_lang: Language::USen,
+            dump,
+            content: "content",
+            aoc: "aoc/0010",
+            packs: Default::default(),
+            parent_packs: Default::default(),
+            current_root: root.clone(),
+            path: root.clone(),
+            opt_master_cache: Default::default(),
+            root_maps: Default::default(),
+            opt_maps: Default::default(),
+        };
+        converter.convert().expect("the conversion must succeed");
+
+        let data = std::fs::read(root.join(log_path)).expect("the file must be created");
+        let pio = ParameterIO::from_binary(data).expect("parse the created file");
+        assert_eq!(
+            pio.object("NewObject")
+                .and_then(|o| o.get("NewParam"))
+                .and_then(|p| p.as_int().ok()),
+            Some(7),
+            "the created file must carry the log's diff"
+        );
+    }
+
+    /// The same log, but the BNP ships its own full copy of the file. The log
+    /// only carries the delta against BCML's merged state, so the shipped
+    /// copy — not the delta — is authoritative and must be left alone.
+    #[test]
+    fn a_deepmerge_log_leaves_a_shipped_mod_added_loose_file_alone() {
+        let dir = tempfile::tempdir().expect("create a temporary directory");
+        let dump = DumpBuilder::new(dir.path().join("dump"), Endian::Big)
+            .build()
+            .reader();
+        let log_path = "content/Actor/New/New.bgparamlist";
+        let diff = ParameterList::new().with_object(
+            "NewObject",
+            ParameterObject::new().with_parameter("NewParam", Parameter::I32(7)),
+        );
+        let log = ParameterIO::new()
+            .with_object(
+                "FileTable",
+                ParameterObject::new()
+                    .with_parameter("File0", Parameter::StringRef(log_path.into())),
+            )
+            .with_list(log_path, diff)
+            .to_binary();
+        let root = dir.path().join("bnp");
+        std::fs::create_dir_all(root.join("logs")).expect("create the logs folder");
+        std::fs::write(root.join("logs/deepmerge.aamp"), log).expect("write the log");
+        let shipped = ParameterIO::new()
+            .with_object(
+                "ExtraObject",
+                ParameterObject::new().with_parameter("ExtraParam", Parameter::I32(9)),
+            )
+            .to_binary();
+        std::fs::create_dir_all(root.join("content/Actor/New")).expect("create the file's folder");
+        std::fs::write(root.join(log_path), shipped).expect("write the shipped copy");
+
+        let converter = BnpConverter {
+            platform: Platform::WiiU,
+            game_lang: Language::USen,
+            dump,
+            content: "content",
+            aoc: "aoc/0010",
+            packs: Default::default(),
+            parent_packs: Default::default(),
+            current_root: root.clone(),
+            path: root.clone(),
+            opt_master_cache: Default::default(),
+            root_maps: Default::default(),
+            opt_maps: Default::default(),
+        };
+        converter.convert().expect("the conversion must succeed");
+
+        let data = std::fs::read(root.join(log_path)).expect("the shipped file must survive");
+        let pio = ParameterIO::from_binary(data).expect("parse the shipped file");
+        assert_eq!(
+            pio.object("ExtraObject")
+                .and_then(|o| o.get("ExtraParam"))
+                .and_then(|p| p.as_int().ok()),
+            Some(9),
+            "the shipped copy's own content must survive the conversion"
+        );
+        assert!(
+            pio.object("NewObject").is_none(),
+            "the log's delta must not be re-applied onto the shipped copy"
         );
     }
 
