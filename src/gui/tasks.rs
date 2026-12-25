@@ -218,17 +218,18 @@ pub fn open_mod(core: &Manager, path: &Path, meta: Option<Meta>, options: Option
                                 .unwrap_or_default()
                         )
                     })?;
-                Mod::from_reader(
+                let mod_ = Mod::from_reader(
                     ModReader::open_peek(converted_path, vec![])
                         .context("Failed to open converted mod")?,
                     options,
-                )
+                );
+                core.preinstall_cache_mut().insert(mod_.hash(), path.into());
+                mod_
             } else {
                 return Err(err.context(format!("Failed to open mod {}", path.display())));
             }
         }
     };
-    core.preinstall_cache_mut().insert(mod_.hash(), path.into());
     Ok(Message::HandleMod(mod_))
 }
 
