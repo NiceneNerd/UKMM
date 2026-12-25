@@ -17,15 +17,19 @@ fn handle_diff_entry(
     sarc: &mut SarcWriter,
     nest_root: &str,
     contents: &AampDiffEntry,
+    endian: roead::Endian,
 ) -> Result<()> {
-    let nested_bytes = sarc
-        .get_file(nest_root)
-        .with_context(|| format!("SARC missing file at {nest_root}"))?;
+    let nested_bytes = sarc.get_file(nest_root);
     match contents {
         AampDiffEntry::Sarc(nest_map) => {
-            let mut nest_sarc = SarcWriter::from_sarc(&Sarc::new(nested_bytes)?);
+            // A log can add a brand-new nested SARC; BCML deletes nested
+            // members its logs can reproduce, so absence means "create it".
+            let mut nest_sarc = match nested_bytes {
+                Some(nested_bytes) => SarcWriter::from_sarc(&Sarc::new(nested_bytes)?),
+                None => SarcWriter::new(endian),
+            };
             for (nested_file, nested_contents) in nest_map {
-                handle_diff_entry(&mut nest_sarc, nested_file, nested_contents)
+                handle_diff_entry(&mut nest_sarc, nested_file, nested_contents, endian)
                     .with_context(|| format!("Failed to process {}", nested_file))?;
             }
             let data = nest_sarc.to_binary();
@@ -33,7 +37,10 @@ fn handle_diff_entry(
             sarc.files.insert(nest_root.into(), data.to_vec());
         }
         AampDiffEntry::Aamp(plist) => {
-            let pio = ASList::try_from(&ParameterIO::from_binary(nested_bytes)?)?;
+            let pio = match nested_bytes {
+                Some(nested_bytes) => ASList::try_from(&ParameterIO::from_binary(nested_bytes)?)?,
+                None => ASList::default(),
+            };
             let diff = ASList::try_from(&ParameterIO::new().with_root(plist.clone()))?;
             let data = pio
                 .merge(&diff)
@@ -67,9 +74,15 @@ impl BnpConverter {
                                     )
                                 })?;
                             map.iter().try_for_each(|(nest_root, contents)| {
-                                handle_diff_entry(&mut sarc, nest_root, contents).with_context(
-                                    || format!("Failed to process {} in {}", nest_root, root),
+                                handle_diff_entry(
+                                    &mut sarc,
+                                    nest_root,
+                                    contents,
+                                    self.platform.into(),
                                 )
+                                .with_context(|| {
+                                    format!("Failed to process {} in {}", nest_root, root)
+                                })
                             })?;
                             fs::write(&base_path, compress_if(&sarc.to_binary(), &root))?;
                         }

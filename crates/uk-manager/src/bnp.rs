@@ -637,7 +637,7 @@ mod tests {
 
     use roead::{
         Endian as RoeadEndian,
-        aamp::{Parameter, ParameterIO, ParameterListing, ParameterObject},
+        aamp::{Parameter, ParameterIO, ParameterList, ParameterListing, ParameterObject},
         byml::{Byml, map},
         sarc::SarcWriter,
         yaz0::compress,
@@ -1258,6 +1258,246 @@ mod tests {
             table.get("ItemName01").and_then(|p| p.as_str().ok()),
             Some("Item_A"),
             "the new pack must carry the logged drop table"
+        );
+    }
+
+    /// An aslist log adding a brand-new `.baslist` member to a stock actor
+    /// pack. BCML deletes nested members its logs can reproduce, so the
+    /// member exists in neither the shipped pack nor the base.
+    #[test]
+    fn an_aslist_log_adding_a_new_member_converts() {
+        let dir = tempfile::tempdir().expect("create a temporary directory");
+        let dump = DumpBuilder::new(dir.path().join("dump"), Endian::Big)
+            .with_update_file(
+                "Actor/Pack/Animal_Bear_A.sbactorpack",
+                sarc_bytes(&[(
+                    "Actor/GeneralParamList/Animal_Bear_A.bgparamlist",
+                    b"unrelated",
+                )]),
+            )
+            .build()
+            .reader();
+        let root = dir.path().join("bnp");
+        let pack = root.join("content/Actor/Pack/Animal_Bear_A.sbactorpack");
+        write_sarc(&pack, &[(
+            "Actor/GeneralParamList/Animal_Bear_A.bgparamlist",
+            b"mod",
+        )]);
+        let member_path =
+            "content/Actor/Pack/Animal_Bear_A.sbactorpack//Actor/ASList/Animal_Bear_A.baslist";
+        let diff = ParameterList::new()
+            .with_list("AddReses", ParameterList::new())
+            .with_list(
+                "ASDefines",
+                ParameterList::new().with_object(
+                    "ASDefine_0",
+                    ParameterObject::new()
+                        .with_parameter("Name", Parameter::String64(Box::new("NewAnim".into())))
+                        .with_parameter(
+                            "Filename",
+                            Parameter::String64(Box::new("NewAnim.bas".into())),
+                        ),
+                ),
+            );
+        let log = ParameterIO::new()
+            .with_object(
+                "FileTable",
+                ParameterObject::new()
+                    .with_parameter("File0", Parameter::StringRef(member_path.into())),
+            )
+            .with_list(member_path, diff)
+            .to_binary();
+        std::fs::create_dir_all(root.join("logs")).expect("create the logs folder");
+        std::fs::write(root.join("logs/aslist.aamp"), log).expect("write the log");
+
+        let converter = BnpConverter {
+            platform: Platform::WiiU,
+            game_lang: Language::USen,
+            dump,
+            content: "content",
+            aoc: "aoc/0010",
+            packs: Default::default(),
+            parent_packs: Default::default(),
+            current_root: root.clone(),
+            path: root.clone(),
+            opt_master_cache: Default::default(),
+            root_maps: Default::default(),
+            opt_maps: Default::default(),
+        };
+        converter.convert().expect("the conversion must succeed");
+
+        let data = std::fs::read(&pack).expect("read the converted pack");
+        let sarc = roead::sarc::Sarc::new(data).expect("parse the converted pack");
+        let baslist = sarc
+            .get_data("Actor/ASList/Animal_Bear_A.baslist")
+            .expect("the new AS list member");
+        let aslist = uk_content::resource::ASList::try_from(
+            &ParameterIO::from_binary(baslist).expect("parse the new AS list"),
+        )
+        .expect("the new AS list is valid");
+        assert_eq!(
+            aslist
+                .as_defines
+                .get(uk_content::prelude::String64::from("NewAnim"))
+                .map(|f| f.as_str()),
+            Some("NewAnim.bas"),
+            "the new member must carry the log's AS define"
+        );
+        assert!(
+            sarc.get_data("Actor/GeneralParamList/Animal_Bear_A.bgparamlist")
+                .is_some(),
+            "the pack must keep its other members"
+        );
+    }
+
+    /// A shop log adding a brand-new `.bshop` member to a stock actor pack.
+    #[test]
+    fn a_shop_log_adding_a_new_member_converts() {
+        let dir = tempfile::tempdir().expect("create a temporary directory");
+        let dump = DumpBuilder::new(dir.path().join("dump"), Endian::Big)
+            .with_update_file(
+                "Actor/Pack/Npc_TripMaster_00.sbactorpack",
+                sarc_bytes(&[(
+                    "Actor/GeneralParamList/Npc_TripMaster_00.bgparamlist",
+                    b"unrelated",
+                )]),
+            )
+            .build()
+            .reader();
+        let root = dir.path().join("bnp");
+        let pack = root.join("content/Actor/Pack/Npc_TripMaster_00.sbactorpack");
+        write_sarc(&pack, &[(
+            "Actor/GeneralParamList/Npc_TripMaster_00.bgparamlist",
+            b"mod",
+        )]);
+        let member_path = "content/Actor/Pack/Npc_TripMaster_00.sbactorpack//Actor/ShopData/\
+                           Npc_TripMaster_00.bshop";
+        let diff = ParameterList::new()
+            .with_list(
+                "Additions",
+                ParameterList::new().with_list(
+                    "Normal",
+                    ParameterList::new().with_object(
+                        "Item_A",
+                        ParameterObject::new()
+                            .with_parameter(
+                                "ItemName",
+                                Parameter::String64(Box::new("Item_A".into())),
+                            )
+                            .with_parameter("ItemNum", Parameter::I32(1))
+                            .with_parameter("ItemAdjustPrice", Parameter::I32(0))
+                            .with_parameter("ItemLookGetFlg", Parameter::Bool(false))
+                            .with_parameter("ItemAmount", Parameter::I32(1)),
+                    ),
+                ),
+            )
+            .with_list("Removals", ParameterList::new());
+        let log = ParameterIO::new()
+            .with_object(
+                "Filenames",
+                ParameterObject::new()
+                    .with_parameter("File0", Parameter::StringRef(member_path.into())),
+            )
+            .with_list(member_path, diff)
+            .to_binary();
+        std::fs::create_dir_all(root.join("logs")).expect("create the logs folder");
+        std::fs::write(root.join("logs/shop.aamp"), log).expect("write the log");
+
+        let converter = BnpConverter {
+            platform: Platform::WiiU,
+            game_lang: Language::USen,
+            dump,
+            content: "content",
+            aoc: "aoc/0010",
+            packs: Default::default(),
+            parent_packs: Default::default(),
+            current_root: root.clone(),
+            path: root.clone(),
+            opt_master_cache: Default::default(),
+            root_maps: Default::default(),
+            opt_maps: Default::default(),
+        };
+        converter.convert().expect("the conversion must succeed");
+
+        let data = std::fs::read(&pack).expect("read the converted pack");
+        let sarc = roead::sarc::Sarc::new(data).expect("parse the converted pack");
+        let bshop = sarc
+            .get_data("Actor/ShopData/Npc_TripMaster_00.bshop")
+            .expect("the new shop member");
+        let shop = uk_content::actor::params::shop::ShopData::from_binary(bshop)
+            .expect("parse the new shop");
+        let table = shop
+            .0
+            .get(&uk_content::prelude::String64::from("Normal"))
+            .and_then(|t| t.as_ref())
+            .expect("the new shop's table");
+        let item = table
+            .get(&uk_content::prelude::String64::from("Item_A"))
+            .expect("the added item");
+        assert_eq!(item.num, 1, "the new item must keep its values");
+    }
+
+    /// A deepmerge log adding a brand-new nested SARC to a stock pack.
+    #[test]
+    fn a_deepmerge_log_adding_a_new_nested_sarc_converts() {
+        let dir = tempfile::tempdir().expect("create a temporary directory");
+        let dump = DumpBuilder::new(dir.path().join("dump"), Endian::Big)
+            .with_update_file("Pack/Bootup.pack", sarc_bytes(&[("a.txt", b"base")]))
+            .build()
+            .reader();
+        let root = dir.path().join("bnp");
+        let pack = root.join("content/Pack/Bootup.pack");
+        let member_path = "content/Pack/Bootup.pack//Ecosystem/New.ssarc//Data/New.bgparamlist";
+        let diff = ParameterList::new().with_object(
+            "NewObject",
+            ParameterObject::new().with_parameter("NewParam", Parameter::I32(7)),
+        );
+        let log = ParameterIO::new()
+            .with_object(
+                "FileTable",
+                ParameterObject::new()
+                    .with_parameter("File0", Parameter::StringRef(member_path.into())),
+            )
+            .with_list(member_path, diff)
+            .to_binary();
+        std::fs::create_dir_all(root.join("logs")).expect("create the logs folder");
+        std::fs::write(root.join("logs/deepmerge.aamp"), log).expect("write the log");
+
+        let converter = BnpConverter {
+            platform: Platform::WiiU,
+            game_lang: Language::USen,
+            dump,
+            content: "content",
+            aoc: "aoc/0010",
+            packs: Default::default(),
+            parent_packs: Default::default(),
+            current_root: root.clone(),
+            path: root.clone(),
+            opt_master_cache: Default::default(),
+            root_maps: Default::default(),
+            opt_maps: Default::default(),
+        };
+        converter.convert().expect("the conversion must succeed");
+
+        let data = std::fs::read(&pack).expect("read the converted pack");
+        let sarc = roead::sarc::Sarc::new(data).expect("parse the converted pack");
+        let nested = roead::yaz0::decompress_if(
+            sarc.get_data("Ecosystem/New.ssarc")
+                .expect("the new nested SARC"),
+        );
+        let nested = roead::sarc::Sarc::new(nested).expect("parse the nested SARC");
+        let pio = ParameterIO::from_binary(
+            nested
+                .get_data("Data/New.bgparamlist")
+                .expect("the new member"),
+        )
+        .expect("parse the new member");
+        assert_eq!(
+            pio.object("NewObject")
+                .and_then(|o| o.get("NewParam"))
+                .and_then(|p| p.as_int().ok()),
+            Some(7),
+            "the new member must carry the log's diff"
         );
     }
 
