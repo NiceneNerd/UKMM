@@ -69,23 +69,26 @@ pub fn parse_aamp_diff(header_name: &str, pio: &ParameterIO) -> Result<AampDiffM
                     anyhow_ext::bail!("Why are there no diff path parts?");
                 }
                 let root_path = parts[0];
-                let root = acc
-                    .entry(root_path.to_string())
-                    .or_insert_with(|| AampDiffEntry::Sarc(Default::default()))
-                    .as_mut_sarc();
-                let parent = if parts.len() == 3 {
-                    root.entry(parts[1].into())
-                        .or_insert_with(|| AampDiffEntry::Sarc(Default::default()))
-                        .as_mut_sarc()
-                } else if parts.len() == 2 {
-                    root
-                } else {
-                    &mut acc
-                };
                 let plist = pio
                     .list(file)
                     .cloned()
                     .context("Missing entry in deepmerge log")?;
+                if parts.len() == 1 {
+                    acc.insert(root_path.to_string(), AampDiffEntry::Aamp(plist));
+                    return Ok(acc);
+                }
+                let root = acc
+                    .entry(root_path.to_string())
+                    .or_insert_with(|| AampDiffEntry::Sarc(Default::default()))
+                    .as_mut_sarc();
+                // BCML logs paths as deep as the SARC nesting goes; walk every
+                // middle segment so a path nested N levels deep lands in its
+                // real parent instead of a bogus top-level entry.
+                let parent = parts[1..parts.len() - 1].iter().fold(root, |map, part| {
+                    map.entry(part.to_string())
+                        .or_insert_with(|| AampDiffEntry::Sarc(Default::default()))
+                        .as_mut_sarc()
+                });
                 parent.insert(
                     parts[parts.len() - 1].to_string(),
                     AampDiffEntry::Aamp(plist),
@@ -651,7 +654,17 @@ mod tests {
     use uk_reader::ResourceReader;
     use uk_testkit::DumpBuilder;
 
-    use super::{BnpConverter, find_sarcs, is_sarc_file, unpack_bnp};
+    use super::{
+        AampDiffEntry, AampDiffMap, BnpConverter, find_sarcs, is_sarc_file, parse_aamp_diff,
+        unpack_bnp,
+    };
+
+    fn aamp_diff_sarc(entry: &AampDiffEntry) -> Option<&AampDiffMap> {
+        match entry {
+            AampDiffEntry::Sarc(map) => Some(map),
+            _ => None,
+        }
+    }
     use crate::settings::{Platform, PlatformSettings, Settings};
 
     fn sarc_bytes(files: &[(&str, &[u8])]) -> Vec<u8> {
@@ -1670,6 +1683,57 @@ mod tests {
                 "the option's quest pack must contain {expected}: {names:?}"
             );
         }
+    }
+
+    #[test]
+    fn aamp_diff_paths_nest_arbitrarily_deep() {
+        // BCML's deepmerge logs paths as deep as the SARC nesting goes, and
+        // one root's entries nest at different depths.
+        let paths = [
+            "loose.baflist",
+            "a.pack//b.ssarc//c.bgparamlist",
+            "a.pack//b.ssarc//c.ssarc//d.bgparamlist",
+        ];
+        let pio = ParameterIO::new()
+            .with_object(
+                "FileTable",
+                ParameterObject::new().with_parameters(
+                    paths
+                        .iter()
+                        .enumerate()
+                        .map(|(i, p)| (format!("File{i}"), Parameter::StringRef((*p).into()))),
+                ),
+            )
+            .with_lists(
+                paths
+                    .iter()
+                    .map(|p| ((*p).to_string(), ParameterList::new())),
+            );
+
+        let diff = parse_aamp_diff("FileTable", &pio).expect("parse the diff table");
+
+        assert!(
+            matches!(diff.get("loose.baflist"), Some(AampDiffEntry::Aamp(_))),
+            "a loose file is a top-level AAMP entry: {:?}",
+            diff.keys().collect::<Vec<_>>()
+        );
+        let a = diff.get("a.pack").and_then(aamp_diff_sarc);
+        let b = a.and_then(|m| m.get("b.ssarc").and_then(aamp_diff_sarc));
+        let b = b.expect("a.pack//b.ssarc must be a nested SARC entry");
+        assert!(
+            b.get("c.bgparamlist")
+                .is_some_and(|e| matches!(e, AampDiffEntry::Aamp(_))),
+            "a three-part path must stay a member of b.ssarc"
+        );
+        let c = b
+            .get("c.ssarc")
+            .and_then(aamp_diff_sarc)
+            .expect("a four-part path must nest one level deeper");
+        assert!(
+            c.get("d.bgparamlist")
+                .is_some_and(|e| matches!(e, AampDiffEntry::Aamp(_))),
+            "the deepest path must be a member of c.ssarc, not a bogus top-level entry"
+        );
     }
 
     /// A stock static map: an empty `Objs` array, yaz0-compressed.
