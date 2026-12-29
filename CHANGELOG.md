@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+This release contains multiple *breaking changes*, namely to the formats for bshop
+files and for MainField/Static.smubin. Any mods that contain these files will need
+to be reinstalled from bnps or ROM-format 7z, zip, or rar archives. (Did you
+reinstall your mods on 0.17.4? If so, you can right-click on the mod entry in the
+mod list and select reinstall to fix the broken mods for almost zero effort!)
+
 **Changed**
 
 - Reinstalling a mod (from the right-click menu) preserves the mod's priority
@@ -19,6 +25,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Changing UKMM from Switch mode to WiiU mode (or vice versa) no longer causes
   reinstalls to fail
+- Fixed MainField/Static.smubin merging: keys that are not critical are no longer
+  returned to the file when a mod deletes them.
+  - This fixes, for example, mods that remove the ability to teleport to certain map
+    locations
+- Fixed bshop merging: If a shop table has no changes, that table is no longer
+  completely deleted from the merged bshop
+  - This fixes, for example, mods that edit the Normal table but not the Rain table,
+    which would previously result in a broken NPC shop that had nothing in it
 
 ## [0.17.4] 2026-12-24 Merry Christmas, Reinstall Your Mods
 
