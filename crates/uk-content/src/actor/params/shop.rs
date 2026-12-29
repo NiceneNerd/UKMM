@@ -4,7 +4,8 @@ use roead::aamp::*;
 use serde::{Deserialize, Serialize};
 use uk_util::OptionResultExt;
 
-use crate::{actor::ParameterResource, prelude::*, util::IndexMap, Result, UKError};
+use crate::{actor::ParameterResource, prelude::*, Result, UKError};
+use crate::util::DeleteMap;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Deserialize, Serialize)]
 
@@ -14,31 +15,20 @@ pub struct ShopItem {
     pub adjust_price: i32,
     pub look_get_flag: bool,
     pub amount: i32,
-    pub delete: bool,
 }
 
-impl ShopItem {
-    fn with_delete(mut self) -> Self {
-        self.delete = true;
-        self
-    }
-}
-
-pub type ShopTable = IndexMap<String64, ShopItem>;
+pub type ShopTable = DeleteMap<String64, ShopItem>;
 
 fn merge_table(base: &ShopTable, diff: &ShopTable) -> ShopTable {
     base.iter()
         .chain(diff.iter())
         .map(|(name, item)| (*name, *item))
-        .collect::<IndexMap<_, _>>()
-        .into_iter()
-        .filter(|(_, item)| !item.delete)
-        .collect()
+        .collect::<DeleteMap<_, _>>()
+        .and_delete()
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Deserialize, Serialize)]
-
-pub struct ShopData(pub IndexMap<String64, Option<ShopTable>>);
+pub struct ShopData(pub DeleteMap<String64, ShopTable>);
 
 impl TryFrom<ParameterIO> for ShopData {
     type Error = UKError;
@@ -56,8 +46,7 @@ impl TryFrom<&ParameterIO> for ShopData {
             .object("Header")
             .ok_or(UKError::MissingAampKey("Shop data missing header", Box::from(None)))?;
         let tables: Vec<_> = header.iter().filter_map(|(_, v)| v.as_str().ok()).collect();
-        let mut shop_tables = IndexMap::default();
-        shop_tables.reserve(tables.len());
+        let mut shop_tables = DeleteMap::with_capacity(tables.len());
         for table_name in tables {
             let table_obj = pio.object(table_name).ok_or_else(|| {
                 UKError::MissingAampKeyD(jstr!("Table {&table_name} in shop data missing"))
@@ -115,17 +104,16 @@ impl TryFrom<&ParameterIO> for ShopData {
                                     Box::from(None),
                                 ))?
                                 .as_int()?,
-                            delete: false,
                         }))
                     })
                     .collect::<Result<ShopTable>>()
             };
             shop_tables.insert(
-                table_name.into(),
-                Some(process(column_num).or_else(|e| {
+                table_name,
+                process(column_num).or_else(|e| {
                     let column_num = (table_obj.len() - 1) / 6;
                     process(column_num).context(e)
-                })?),
+                })?,
             );
         }
         Ok(Self(shop_tables))
@@ -149,9 +137,7 @@ impl From<ShopData> for ParameterIO {
         );
         val.0
             .into_iter()
-            .filter_map(|(name, table)| table.map(|t| (name, t)))
-            .for_each(|(name, mut table)| {
-                table.retain(|_, item| !item.delete);
+            .for_each(|(name, table)| {
                 pio.objects_mut().insert(
                     name.as_str(),
                     [("ColumnNum".into(), Parameter::I32(table.len() as i32))]
@@ -185,75 +171,12 @@ impl From<ShopData> for ParameterIO {
 
 impl Mergeable for ShopData {
     fn diff(&self, other: &Self) -> Self {
-        Self(
-            other
-                .0
-                .iter()
-                .filter_map(|(name, table)| {
-                    if let Some(Some(self_table)) = self.0.get(name) {
-                        if let Some(other_table) = table {
-                            if self_table != other_table {
-                                Some((
-                                    *name,
-                                    Some(
-                                        other_table
-                                            .iter()
-                                            .filter_map(|(item, data)| {
-                                                if self_table
-                                                    .get(item)
-                                                    .map(|sd| sd == data)
-                                                    .unwrap_or(false)
-                                                {
-                                                    None
-                                                } else {
-                                                    Some((*item, *data))
-                                                }
-                                            })
-                                            .chain(self_table.iter().filter_map(|(item, data)| {
-                                                if other_table.contains_key(item) {
-                                                    None
-                                                } else {
-                                                    Some((*item, (*data).with_delete()))
-                                                }
-                                            }))
-                                            .collect(),
-                                    ),
-                                ))
-                            } else {
-                                None
-                            }
-                        } else {
-                            Some((*name, None))
-                        }
-                    } else {
-                        Some((*name, table.clone()))
-                    }
-                })
-                .collect(),
-        )
+        Self(self.0.deep_diff(&other.0))
     }
 
     #[allow(clippy::filter_map_bool_then)]
     fn merge(&self, diff: &Self) -> Self {
-        Self(
-            self.0
-                .iter()
-                .filter_map(|(base_name, base_table)| {
-                    if let Some(base_table) = base_table {
-                        if let Some(Some(diff_table)) = diff.0.get(base_name) {
-                            Some((*base_name, Some(merge_table(base_table, diff_table))))
-                        } else {
-                            None
-                        }
-                    } else {
-                        Some((*base_name, diff.0.get(base_name).cloned().flatten()))
-                    }
-                })
-                .chain(diff.0.iter().filter_map(|(diff_name, diff_table)| {
-                    (!self.0.contains_key(diff_name)).then(|| (*diff_name, diff_table.clone()))
-                }))
-                .collect(),
-        )
+        Self(self.0.deep_merge(&diff.0))
     }
 }
 

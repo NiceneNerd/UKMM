@@ -27,7 +27,7 @@ fn update_name_table(list: &ParameterList, base: Option<&ShopData>) {
         update_name_table(list, None);
     }
     if let Some(base) = base {
-        for table in base.0.values().flatten() {
+        for table in base.0.values() {
             for name in table.keys() {
                 name_table.add_name(name.as_str().to_string());
             }
@@ -45,7 +45,7 @@ fn merge(data: &mut ShopData, diff: &ParameterList) -> Result<()> {
     {
         let name = String64::from(name.expect("Bad shop diff").as_ref());
         #[allow(unstable_name_collisions)]
-        let base = data.0.entry(name).or_default().get_or_insert_default();
+        let base = data.0.get_or_insert_default(name);
         for (i, (name, params)) in table.objects.iter_by_name().enumerate() {
             let name = name
                 .ok()
@@ -88,7 +88,6 @@ fn merge(data: &mut ShopData, diff: &ParameterList) -> Result<()> {
                             .context("Shop diff item missing look_get_flag")?
                             .as_bool()?,
                         amount: amount.context("Shop diff item missing amount")?.as_int()?,
-                        delete: false,
                     });
                 }
             }
@@ -101,12 +100,10 @@ fn merge(data: &mut ShopData, diff: &ParameterList) -> Result<()> {
         .iter_by_name()
     {
         let name = String64::from(name.expect("Bad shop diff").as_ref());
-        if let Some(base) = data.0.get_mut(&name).and_then(|n| n.as_mut()) {
+        if let Some(base) = data.0.get_mut(&name) {
             for name in table.objects.iter_by_name().filter_map(|(k, _)| k.ok()) {
                 let name = String64::from(name.as_ref());
-                if let Some(base) = base.get_mut(&name) {
-                    base.delete = true;
-                }
+                base.set_delete(&name);
             }
         }
     }
