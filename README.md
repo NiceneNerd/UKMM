@@ -65,6 +65,17 @@ Distribution builds package GPUI in `ukmm` and EGUI in `ukmm-legacy`. A local
 build with both binaries can be produced with
 `cargo build --release --features gui-gpui`.
 
+## AI Note
+
+AI was used for many of the 0.17.x -> 0.20.x changes, most of this being the
+GUI overhaul, though some libraries and outstanding bugs/feature requests were
+also handled. This was a **one-off** transition. As of 2027, no further
+AI-generated code will be added, whether by myself (Nicene Nerd) or the patient
+and reliable Ginger (who never would anyway), and no contributions that appear
+overtly AI-generated will be accepted without a manual review and rewrite. The
+rationale for this policy will be addressed soon
+[on my Substack](https://calebsmith.substack.com).
+
 ## Contributing 
 
 Issues: <https://github.com/NiceneNerd/UKMM/issues>
