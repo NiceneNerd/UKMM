@@ -9,3 +9,5 @@ dump.bin
 nest_map.json
 /.cargo/
 /.idea
+/.opencode/
+/.serena/
